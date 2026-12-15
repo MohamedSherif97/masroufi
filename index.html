@@ -807,7 +807,7 @@ function vPlan(fam, items) {
       return `<div style="padding:10px 0;border-top:1px solid var(--line)"><div class="li" style="padding:0"><span class="sp"><b>${esc(b.catName)}</b> (${pct}%)</span><span>${fmt(spentP)} / ${fmt(b.limitP)}</span><button type="button" class="x" data-del-budget="${esc(b.id)}">✕</button></div><div class="bar ${cls}"><i style="width:${Math.min(100, pct)}%"></i></div><div class="mut" style="margin-top:4px">${remP >= 0 ? 'فاضل معاك: ' + fmt(remP) : 'عدّيت السقف بـ: ' + fmt(Math.abs(remP))}</div></div>`;
     }).join('') + `</div>`;
   } else if (planSub === 'rec') {
-    h += `<div class="card"><h2>🔁 ضيف مصروف بيتكرر</h2><div class="grid" style="gap:8px"><input id="r-title" placeholder="مثلاً: الإيجار أو باقة النت"><div class="row"><input id="r-amt" type="number" placeholder="المبلغ (ج.م)"><select id="r-freq"><option value="monthly">كل شهر</option><option value="weekly">كل أسبوع</option><option value="yearly">كل سنة</option></select></div><div class="row"><select id="r-cat">${activeCats.map(c => `<option value="${esc(c.id)}">${esc(c.name)}</option>`).join('')}</select><select id="r-mem">${activeMems.map(m => `<option value="${esc(m.id)}">${esc(m.name)}</option>`).join('')}</select></div><input id="r-due" type="date" value="${today()}"></div><button type="button" class="go" id="addRecBtn" style="margin-top:10px">إضافة</button></div>`;
+    h += `<div class="card"><h2>🔁 ضيف مصروف بيتكرر</h2><div class="grid" style="gap:8px"><input id="r-title" placeholder="مثلاً: الإيجار أو باقة النت"><div class="row"><input id="r-amt" type="number" placeholder="المبلغ (ج.م)"><select id="r-freq"><option value="monthly">كل شهر</option><option value="weekly">كل أسبوع</option><option value="yearly">كل سنة</option></select></div><div class="row"><select id="r-cat">${activeCats.map(c => `<option value="${esc(c.id)}">${esc(c.name)}</option>`).join('')}</select><select id="r-mem">${activeMems.map(m => `<option value="${esc(m.id)}"${currentMembership()?.id === m.id ? ' selected' : ''}>${esc(m.name)}</option>`).join('')}</select></div><input id="r-due" type="date" value="${today()}"></div><button type="button" class="go" id="addRecBtn" style="margin-top:10px">إضافة</button></div>`;
     h += `<div class="card"><h2>📅 مصاريف بتتكرر (لازم تأكيدك)</h2>${!(fam.recurring || []).length ? `<div class="empty">مفيش مصاريف متكررة متسجلة.</div>` : fam.recurring.map(r => `<div class="tx"><div class="sp"><div style="font-weight:700">${esc(r.title)} · ${fmtExact(r.amountP)}</div><div class="mut">${esc(r.catName)} · ${esc(r.memName)} · المعاد الجاي: ${dl(r.nextDueDate)}</div></div><button type="button" class="btn-ok" data-confirm-rec="${esc(r.id)}">أكّد وسجّل</button><button type="button" class="x" data-del-rec="${esc(r.id)}">✕</button></div>`).join('')}</div>`;
   } else if (planSub === 'debts') {
     const totB = (fam.debts || []).filter(d => d.direction === 'borrowed').reduce((s, d) => s + (d.totalP - d.paidP), 0);
@@ -936,7 +936,12 @@ function fillSheetSelects(selectedCat, selectedSub, selectedMem) {
   const activeMems = fam.members.filter(m => !m.archived);
   $('#f-cat').innerHTML = activeCats.map(c => `<option value="${esc(c.id)}"${c.name === selectedCat ? ' selected' : ''}>${esc(c.name)}</option>`).join('');
   updateSubsSelect(selectedSub);
-  $('#f-mem').innerHTML = activeMems.map(m => `<option value="${esc(m.id)}"${m.name === selectedMem ? ' selected' : ''}>${esc(m.name)}</option>`).join('');
+  // الافتراضي: العضو اللي داخل دلوقتي، وإلا أول عضو (نفس السلوك القديم)
+  const meMemberId = currentMembership()?.id || null;
+  $('#f-mem').innerHTML = activeMems.map(m => {
+    const isSel = selectedMem ? (m.name === selectedMem) : (meMemberId ? m.id === meMemberId : false);
+    return `<option value="${esc(m.id)}"${isSel ? ' selected' : ''}>${esc(m.name)}</option>`;
+  }).join('');
 }
 function updateSubsSelect(selectedSub) {
   const fam = activeFamily();
