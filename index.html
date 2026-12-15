@@ -137,7 +137,9 @@ label{display:block;font-size:12px;color:var(--mut);margin:10px 0 4px;font-weigh
 .alert-pop .x{background:none;border:0;color:inherit;font-size:16px;line-height:1;padding:0 2px;cursor:pointer}
 nav button{position:relative}
 nav button .ndot{position:absolute;top:4px;inset-inline-end:22%;width:8px;height:8px;border-radius:50%;background:var(--r);display:none}
-nav button.has-alert .ndot{display:block}
+nav button.has-rec .ndot{display:block;background:var(--w)}
+nav button.has-alert .ndot{display:block;background:var(--r)}
+.rec-due{color:var(--r);font-weight:800}
 .tbl{width:100%;border-collapse:collapse;font-size:13px}
 .tbl th,.tbl td{padding:9px 8px;border-bottom:1px solid var(--line);text-align:right}
 .tbl th{color:var(--mut);font-weight:700}
@@ -364,7 +366,7 @@ async function syncFromSupabase() {
         ts: new Date(t.created_at).getTime(), syncStatus: 'synced'
       })),
       budgets: (bRes.data || []).map(b => ({ id: b.id, catId: b.category_id, catName: catMap.get(b.category_id) || 'أخرى', limitP: b.limit_piasters })),
-      recurring: (rRes.data || []).map(r => ({
+      recurring: (rRes.data || []).filter(r => r.is_active !== false).map(r => ({
         id: r.id, title: r.title, amountP: r.amount_piasters, catId: r.category_id, memId: r.member_id,
         catName: catMap.get(r.category_id) || 'أخرى', subName: 'فواتير', memName: memMap.get(r.member_id) || '—',
         freq: r.frequency, nextDueDate: r.next_due_date
@@ -506,6 +508,57 @@ function periods(fam) {
 function itemsInPeriod(fam, p) {
   return fam.tx.filter(t => !t.deletedAt && t.date >= p.f && t.date < p.t)
     .sort((a, b) => b.date < a.date ? -1 : b.date > a.date ? 1 : (b.ts || 0) - (a.ts || 0));
+}
+// ===== المصاريف المتكررة: حساب الميعاد الجاي والتنبيهات =====
+function addDaysUTC(dateStr, days) {
+  const [y, m, d] = dateStr.split('-').map(Number);
+  const t = new Date(Date.UTC(y, m - 1, d));
+  t.setUTCDate(t.getUTCDate() + days);
+  return t.toISOString().slice(0, 10);
+}
+function addMonthsUTC(dateStr, months) {
+  const [y, m, d] = dateStr.split('-').map(Number);
+  const first = new Date(Date.UTC(y, m - 1 + months, 1));
+  const lastDay = new Date(Date.UTC(first.getUTCFullYear(), first.getUTCMonth() + 1, 0)).getUTCDate();
+  first.setUTCDate(Math.min(d, lastDay));
+  return first.toISOString().slice(0, 10);
+}
+function advanceDueDate(dateStr, freq) {
+  if (freq === 'weekly') return addDaysUTC(dateStr, 7);
+  if (freq === 'yearly') return addMonthsUTC(dateStr, 12);
+  return addMonthsUTC(dateStr, 1);
+}
+function dueRecurring(fam) {
+  const t = today();
+  return (fam.recurring || []).filter(r => r && r.nextDueDate && r.nextDueDate <= t);
+}
+function recFreqLabel(f) { return f === 'weekly' ? 'كل أسبوع' : f === 'yearly' ? 'كل سنة' : 'كل شهر'; }
+// تنبيه نظام مرة واحدة لكل ميعاد، وأيضًا شارة على تاب التخطيط
+function checkRecurringReminders() {
+  const fam = activeFamily();
+  if (!fam) return [];
+  const due = dueRecurring(fam);
+  if (!state.recNotified) state.recNotified = {};
+  const fresh = due.filter(r => state.recNotified[r.id] !== r.nextDueDate);
+  if (!fresh.length) return [];
+  fresh.forEach(r => { state.recNotified[r.id] = r.nextDueDate; });
+  saveCache();
+  if ('Notification' in window && Notification.permission === 'granted') {
+    fresh.forEach(r => {
+      try {
+        new Notification('مصروفي — ' + r.title, {
+          body: `${fmtExact(r.amountP)} · ${r.catName} · معاده ${dl(r.nextDueDate)} — افتح التطبيق وأكّده`,
+          tag: 'rec-' + r.id + '-' + r.nextDueDate
+        });
+      } catch (_) {}
+    });
+  }
+  return fresh;
+}
+function askNotificationPermission() {
+  if (!('Notification' in window)) return;
+  if (Notification.permission !== 'default') return;
+  try { Notification.requestPermission().catch(() => {}); } catch (_) {}
 }
 function sumByPiasters(items, keyFn) {
   const m = {}; items.forEach(t => { const k = keyFn(t) || '—'; m[k] = (m[k] || 0) + (t.amountP || 0); });
@@ -868,7 +921,7 @@ function vPlan(fam, items) {
     }).join('') + `</div>`;
   } else if (planSub === 'rec') {
     h += `<div class="card"><h2>🔁 ضيف مصروف بيتكرر</h2><div class="grid" style="gap:8px"><input id="r-title" placeholder="مثلاً: الإيجار أو باقة النت"><div class="row"><input id="r-amt" type="number" placeholder="المبلغ (ج.م)"><select id="r-freq"><option value="monthly">كل شهر</option><option value="weekly">كل أسبوع</option><option value="yearly">كل سنة</option></select></div><div class="row"><select id="r-cat">${activeCats.map(c => `<option value="${esc(c.id)}">${esc(c.name)}</option>`).join('')}</select><select id="r-mem">${activeMems.map(m => `<option value="${esc(m.id)}"${currentMembership()?.id === m.id ? ' selected' : ''}>${esc(m.name)}</option>`).join('')}</select></div><input id="r-due" type="date" value="${today()}"></div><button type="button" class="go" id="addRecBtn" style="margin-top:10px">إضافة</button></div>`;
-    h += `<div class="card"><h2>📅 مصاريف بتتكرر (لازم تأكيدك)</h2>${!(fam.recurring || []).length ? `<div class="empty">مفيش مصاريف متكررة متسجلة.</div>` : fam.recurring.map(r => `<div class="tx"><div class="sp"><div style="font-weight:700">${esc(r.title)} · ${fmtExact(r.amountP)}</div><div class="mut">${esc(r.catName)} · ${esc(r.memName)} · المعاد الجاي: ${dl(r.nextDueDate)}</div></div><button type="button" class="btn-ok" data-confirm-rec="${esc(r.id)}">أكّد وسجّل</button><button type="button" class="x" data-del-rec="${esc(r.id)}">✕</button></div>`).join('')}</div>`;
+    h += `<div class="card"><h2>📅 مصاريف بتتكرر (لازم تأكيدك)</h2>${!(fam.recurring || []).length ? `<div class="empty">مفيش مصاريف متكررة متسجلة.</div>` : fam.recurring.map(r => `<div class="tx"><div class="sp"><div style="font-weight:700">${esc(r.title)} · ${fmtExact(r.amountP)}</div><div class="mut">${esc(r.catName)} · ${esc(r.memName)} · ${r.nextDueDate <= today() ? '<span class="rec-due">مستني تأكيدك — معاده ' + dl(r.nextDueDate) + '</span>' : 'المعاد الجاي: ' + dl(r.nextDueDate)}</div></div><button type="button" class="btn-ok" data-confirm-rec="${esc(r.id)}">أكّد وسجّل</button><button type="button" class="x" data-del-rec="${esc(r.id)}">✕</button></div>`).join('')}</div>`;
   } else if (planSub === 'debts') {
     const totB = (fam.debts || []).filter(d => d.direction === 'borrowed').reduce((s, d) => s + (d.totalP - d.paidP), 0);
     const totL = (fam.debts || []).filter(d => d.direction === 'lent').reduce((s, d) => s + (d.totalP - d.paidP), 0);
@@ -976,6 +1029,7 @@ function render(preserveInput) {
   document.querySelectorAll('nav [data-t]').forEach(b => b.classList.toggle('on', b.dataset.t === tab));
   const planBtn = document.querySelector('nav [data-t="plan"]');
   if (planBtn) planBtn.classList.toggle('has-alert', showApp && currentBudgetAlerts().length > 0);
+  if (planBtn) planBtn.classList.toggle('has-rec', showApp && dueRecurring(activeFamily()).length > 0);
 
   if (preserveInput && document.activeElement && document.activeElement.closest('#view')) return;
   $('#view').innerHTML = tab === 'sum' ? vSum(fam, p, P, items) : tab === 'log' ? vLog(fam, items) : tab === 'plan' ? vPlan(fam, items) : vMore(fam, p, P, items);
@@ -1392,6 +1446,43 @@ document.addEventListener('click', async e => {
     else { fam.tx = fam.tx.filter(t => t.id !== d.del); saveCache(); render(false); }
     toast('اتمسحت الحركة', 'ok');
   }
+  else if (b.id === 'addRecBtn') {
+    const title = ($('#r-title').value || '').trim();
+    const amountP = toPiasters(parseFloat($('#r-amt').value));
+    const freq = $('#r-freq').value;
+    const catId = $('#r-cat').value, catObj = fam.cats.find(c => c.id === catId);
+    const memId = $('#r-mem').value, memObj = fam.members.find(m => m.id === memId);
+    const due = $('#r-due').value || today();
+    if (!title) { toast('اكتب اسم المصروف المتكرر', 'err'); return; }
+    if (!(amountP > 0)) { toast('اكتب مبلغ صح أكبر من صفر', 'err'); return; }
+    if (!memObj) { toast('ضيف فرد عيلة الأول من الإعدادات', 'err'); return; }
+    const rec = { id: uuid(), title, amountP, catId, catName: catObj ? catObj.name : 'أخرى', memId, memName: memObj.name, freq, nextDueDate: due };
+    fam.recurring.push(rec); saveCache(); render(false);
+    toast('اتضاف — هنفكّرك في ' + dl(due), 'ok');
+    askNotificationPermission();
+    if (state.mode === 'cloud' && sb) await cloudWriteThenSync({ table: 'recurring_transactions', op: 'insert', payload: { id: rec.id, family_id: fam.id, title, type: 'out', amount_piasters: amountP, category_id: catId || null, member_id: memId, frequency: freq, next_due_date: due, requires_confirmation: true, is_active: true, created_by: state.cloudUser.id } }, 'اتحفظ على الموبايل وهيتـرفع لما النت يرجع');
+  }
+  else if (d.confirmRec) {
+    const r = (fam.recurring || []).find(x => x.id === d.confirmRec); if (!r) return;
+    const txId = uuid(), idem = uuid(), date = r.nextDueDate || today();
+    const next = advanceDueDate(date, r.freq);
+    fam.tx.push({ id: txId, idempotencyKey: idem, type: 'out', amountP: r.amountP, cat: r.catName, sub: 'أخرى', mem: r.memName, date, note: r.title, ts: Date.now(), syncStatus: 'synced' });
+    r.nextDueDate = next;
+    saveCache(); render(false);
+    toast('اتسجلت الحركة · الميعاد الجاي ' + dl(next), 'ok');
+    announceBudgetAlerts();
+    if (state.mode === 'cloud' && sb) {
+      await cloudWriteThenSync({ table: 'transactions', op: 'upsert', onConflict: 'family_id,idempotency_key', payload: { id: txId, family_id: fam.id, type: 'out', amount_piasters: r.amountP, category_id: r.catId || null, member_id: r.memId || null, tx_date: date, note: r.title, is_salary: false, starts_new_period: false, idempotency_key: idem, created_by: state.cloudUser.id, updated_by: state.cloudUser.id } }, 'اتحفظ على الموبايل وهيتـرفع لما النت يرجع');
+      await cloudWriteThenSync({ table: 'recurring_transactions', op: 'update', payload: { next_due_date: next }, match: [['id', r.id]] }, 'الميعاد الجاي هيتحدّث لما النت يرجع');
+    }
+  }
+  else if (d.delRec) {
+    if (!b.dataset.sure) { b.dataset.sure = '1'; b.classList.add('danger'); b.textContent = 'متأكد؟'; setTimeout(() => { b.dataset.sure = ''; b.classList.remove('danger'); b.textContent = '✕'; }, 2500); return; }
+    fam.recurring = fam.recurring.filter(x => x.id !== d.delRec);
+    saveCache(); render(false);
+    toast('اتشال من المتكرر', 'ok');
+    if (state.mode === 'cloud' && sb) await cloudWriteThenSync({ table: 'recurring_transactions', op: 'update', payload: { is_active: false }, match: [['id', d.delRec]] }, 'هيتشال من السحابة لما النت يرجع');
+  }
   else if (b.id === 'addBudgetBtn') {
     const catId = $('#b-cat').value, catObj = fam.cats.find(c => c.id === catId), limitP = toPiasters(parseFloat($('#b-lim').value));
     if (!(limitP > 0)) return;
@@ -1458,6 +1549,8 @@ $('#sheet').addEventListener('click', e => { if (e.target.id === 'sheet') $('#sh
   }
   render(false);
   announceBudgetAlerts();
+  checkRecurringReminders();
+  document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') { render(false); checkRecurringReminders(); } });
   if (SpeechRec) { const mb = $('#micBtn'); if (mb) mb.style.display = ''; }
   if ('serviceWorker' in navigator) navigator.serviceWorker.register('./sw.js').catch(() => {});
 })();
