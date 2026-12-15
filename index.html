@@ -1084,21 +1084,23 @@ function startVoiceEntry() {
     speechBusy = false; speechRec = null;
     if (btn) { btn.dataset.listening = ''; btn.textContent = '🎤 بالصوت'; }
   };
+  let finished = false;
+  const finish = () => { if (finished) return; finished = true; done(); };
   rec.onresult = ev => {
     const text = ev.results && ev.results[0] && ev.results[0][0] ? ev.results[0][0].transcript : '';
-    done();
+    finish();
     if (text) applySpokenExpense(text);
     else toast('مسمعتش حاجة، جرب تاني', 'err');
   };
   rec.onerror = ev => {
-    done();
     const code = ev && ev.error;
+    finish();
     if (code === 'not-allowed' || code === 'service-not-allowed') toast('محتاج إذن الميكروفون من إعدادات المتصفح', 'err');
     else if (code === 'no-speech') toast('مسمعتش حاجة، جرب تاني', 'err');
     else if (code === 'aborted') { /* اتقفل بمزاجنا */ }
     else toast('المايك مش شغال دلوقتي، اكتب المبلغ بنفسك', 'err');
   };
-  rec.onend = () => { if (speechBusy) done(); };
+  rec.onend = () => { if (!finished) { finish(); toast('مسمعتش حاجة، جرب تاني أو اكتب المبلغ بنفسك', 'err'); } };
   try { rec.start(); } catch (_) { done(); toast('المايك مش شغال دلوقتي، اكتب المبلغ بنفسك', 'err'); }
 }
 
