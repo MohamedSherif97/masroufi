@@ -909,6 +909,14 @@ document.addEventListener('click', async e => {
     const famName = $('#setup-fam').value.trim() || ('عيلة ' + ownerName);
     if (!ownerName) { toast('اكتب اسمك الأول', 'err'); $('#setup-owner').focus(); return; }
     if (state.mode === 'cloud' && sb) {
+      const { data: sess } = await sb.auth.getSession();
+      if (!sess || !sess.session) {
+        state.cloudUser = null;
+        render(false);
+        toast('الجلسة مش موجودة. ادخل بالإيميل وكلمة السر تاني وبعدين ابدأ', 'err');
+        return;
+      }
+      state.cloudUser = sess.session.user;
       const { data: newFamId, error } = await sb.rpc('create_family_with_owner', { p_family_name: famName, p_owner_display_name: ownerName });
       if (error) { toast(error.message, 'err'); return; }
       if (setupDraftMembers.length && newFamId) {
@@ -935,8 +943,17 @@ document.addEventListener('click', async e => {
       const full_name = $('#a-name').value.trim() || email.split('@')[0];
       const { data, error } = await sb.auth.signUp({ email, password, options: { data: { full_name } } });
       if (error) { toast(error.message, 'err'); return; }
-      state.cloudUser = data.user;
-      toast('اتعمل الحساب! لو طلب تأكيد إيميل راجع بريدك', 'ok');
+      if (!data || !data.session) {
+        // الحساب اتعمل بس مفيش جلسة (تأكيد الإيميل مطلوب). من غير جلسة مفيش صلاحية،
+        // فمش بنعتبره داخل ومش بنوديه شاشة الإعداد عشان مايشوفش خطأ سيرفر.
+        state.cloudUser = null;
+        authMode = 'signin';
+        render(false);
+        toast('اتعمل الحساب بس محتاج تأكيد الإيميل. افتح اللينك اللي في بريدك وبعدين ادخل بالإيميل وكلمة السر', 'err');
+        return;
+      }
+      state.cloudUser = data.session.user || data.user;
+      toast('اتعمل الحساب ودخلت على طول', 'ok');
       await syncFromSupabase(); render(false);
     } else {
       const { data, error } = await sb.auth.signInWithPassword({ email, password });
