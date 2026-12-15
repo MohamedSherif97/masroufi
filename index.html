@@ -1026,7 +1026,7 @@ document.addEventListener('click', async e => {
   else if (b.id === 'themeBtn') toggleTheme();
   else if (b.id === 'useLocalBtn') { state.mode = 'local'; saveCache(); render(false); }
   else if (b.id === 'goCloudBtn') { state.mode = 'cloud'; render(false); }
-  else if (b.id === 'logoutBtn' || b.id === 'logoutTopBtn') { if (sb) await sb.auth.signOut(); state.cloudUser = null; state.cloudFamily = null; setupMode = 'choose'; render(false); }
+  else if (b.id === 'logoutBtn' || b.id === 'logoutTopBtn') { if (sb) await sb.auth.signOut(); state.cloudUser = null; state.cloudFamily = null; setupMode = 'choose'; authMode = 'login'; render(false); }
   else if (b.id === 'goCloudTopBtn') { state.mode = 'cloud'; render(false); }
   else if (b.id === 'setupNewModeBtn') { setupMode = 'new'; render(false); }
   else if (b.id === 'setupJoinModeBtn') { setupMode = 'join'; render(false); }
