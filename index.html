@@ -856,7 +856,7 @@ function vSum(fam, p, P, items) {
   let h = `<div class="card hero">
     <small>${netP >= 0 ? 'وفرت من المرتب' : 'استلفت / عجز'} · ${esc(fam.name)}</small>
     <div class="big ${heroMoneyState(netP)}">${netP < 0 ? '−' + fmtExact(Math.abs(netP)) : fmtExact(netP)}</div>
-    ${carryP > 0 ? `<div class="hero-carry">الدخل ${fmtNum(incP)} − ${fmtNum(carryP)} عليك من الفترة اللي فاتت = ${fmt(incP - carryP)}</div>` : ''}
+    ${carryP > 0 ? `<div class="hero-carry">${fmtNum(incP)} − ${fmtNum(carryP)} عليك من اللي فات${outP > 0 ? ' − ' + fmtNum(outP) + ' مصروف' : ''} = ${fmt(netP)}</div>` : ''}
     <div class="row" style="margin-top:12px">
       <div class="kpi in"><small>اللي قبضته</small>${fmtExact(incP)}</div>
       <div class="kpi out"><small>اللي صرفته</small>${fmtExact(outP)}</div>
