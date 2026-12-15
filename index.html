@@ -595,12 +595,10 @@ function vAuth() {
   </div>`;
 }
 
-function vFirstSetup(isCloudMode) {
-  const defaultOwnerName = isCloudMode ? (activeUser().name || '') : '';
-  return `<div class="card" style="max-width:520px;margin:14px auto">
-    <h2>👋 أهلاً بك في مصروفي — يلا نجهز عيلتك</h2>
-    <p class="mut">قبل ما تبدأ، قولنا اسمك وأسماء أفراد عيلتك (وتقدر تعدلهم أو تضيف وتلغي أي حد بعدين من الإعدادات).</p>
+let setupMode = 'choose';   // choose | new | join | waiting
 
+function setupNewFamilyForm(defaultOwnerName) {
+  return `
     <label for="setup-owner">اسمك إنت</label>
     <input id="setup-owner" value="${esc(defaultOwnerName)}" placeholder="مثلاً: محمد">
 
@@ -618,16 +616,60 @@ function vFirstSetup(isCloudMode) {
       <button type="button" id="setupAddMemBtn">ضيف</button>
     </div>
 
-    <button type="button" class="go ac" id="finishSetupBtn" style="margin-top:18px">ابدأ مصروفي دلوقتي 🚀</button>
+    <button type="button" class="go ac" id="finishSetupBtn" style="margin-top:18px">ابدأ مصروفي دلوقتي 🚀</button>`;
+}
 
-    ${isCloudMode ? `
-      <div style="margin-top:18px;border-top:1px solid var(--line);padding-top:14px">
-        <label for="ob-code">أو عندك كود دعوة لعيلة موجودة؟</label>
-        <div class="add"><input id="ob-code" placeholder="كود الدعوة"><button type="button" id="obJoinFamBtn">ابعت طلب</button></div>
-        <button type="button" class="btn-sec" id="logoutBtn" style="margin-top:12px">تسجيل الخروج</button>
-      </div>` : `
+function vFirstSetup(isCloudMode) {
+  const defaultOwnerName = isCloudMode ? (activeUser().name || '') : '';
+  const logoutLine = `<button type="button" class="btn-sec" id="logoutBtn" style="width:100%;margin-top:12px">تسجيل الخروج</button>`;
+
+  if (!isCloudMode) {
+    return `<div class="card" style="max-width:520px;margin:14px auto">
+      <h2>👋 أهلاً بك في مصروفي — يلا نجهز عيلتك</h2>
+      <p class="mut">قبل ما تبدأ، قولنا اسمك وأسماء أفراد عيلتك (وتقدر تعدلهم أو تضيف وتلغي أي حد بعدين من الإعدادات).</p>
+      ${setupNewFamilyForm('')}
       <button type="button" class="btn-sec" id="goCloudBtn" style="width:100%;margin-top:10px">أو ادخل بحساب السحابة (Supabase)</button>
-    `}
+    </div>`;
+  }
+
+  if (setupMode === 'waiting') {
+    return `<div class="card" style="max-width:520px;margin:14px auto">
+      <h2>⏳ طلبك اتبعت</h2>
+      <p class="mut">طلبك اتبعت، استنى موافقة صاحب العيلة. أول ما يقبل، حدّث الصفحة وهتلاقي عيلتك جاهزة.</p>
+      <button type="button" class="btn-sec" id="setupBackBtn" style="width:100%">رجوع</button>
+      ${logoutLine}
+    </div>`;
+  }
+
+  if (setupMode === 'join') {
+    return `<div class="card" style="max-width:520px;margin:14px auto">
+      <h2>🔗 عندي كود دعوة من عيلة</h2>
+      <p class="mut">اكتب كود الدعوة اللي صاحب العيلة بعتهولك، وهو هيوافق على طلبك.</p>
+      <label for="ob-code">كود الدعوة</label>
+      <div class="add"><input id="ob-code" placeholder="كود الدعوة"><button type="button" id="obJoinFamBtn">ابعت طلب</button></div>
+      <button type="button" class="btn-sec" id="setupNewModeBtn" style="width:100%;margin-top:10px">أو ابدأ عيلة جديدة</button>
+      ${logoutLine}
+    </div>`;
+  }
+
+  if (setupMode === 'new') {
+    return `<div class="card" style="max-width:520px;margin:14px auto">
+      <h2>🏠 عيلة جديدة</h2>
+      <p class="mut">قولنا اسمك واسم البيت وأفراد عيلتك (وتقدر تعدلهم أو تضيف وتلغي أي حد بعدين من الإعدادات).</p>
+      ${setupNewFamilyForm(defaultOwnerName)}
+      <button type="button" class="btn-sec" id="setupBackBtn" style="width:100%;margin-top:10px">رجوع للاختيار</button>
+      ${logoutLine}
+    </div>`;
+  }
+
+  return `<div class="card" style="max-width:520px;margin:14px auto">
+    <h2>👋 أهلاً بك في مصروفي</h2>
+    <p class="mut">عايز تبدأ عيلة جديدة، ولا معاك كود دعوة من عيلتك؟</p>
+    <div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:6px">
+      <button type="button" class="go ac" id="setupNewModeBtn" style="flex:1;min-width:170px">🏠 عيلة جديدة</button>
+      <button type="button" class="btn-sec" id="setupJoinModeBtn" style="flex:1;min-width:170px">🔗 عندي كود دعوة من عيلة</button>
+    </div>
+    ${logoutLine}
   </div>`;
 }
 
@@ -787,6 +829,12 @@ function vMore(fam, p, P, items) {
     <button type="button" class="${moreSub === 'fam' ? 'on' : ''}" data-msub="fam">👪 العيلة والحساب</button>
     <button type="button" class="${moreSub === 'set' ? 'on' : ''}" data-msub="set">⚙️ الإعدادات</button>
   </div>`;
+
+  h += `<div class="card"><div class="li" style="padding:0"><h2 class="sp" style="margin:0">👤 الحساب</h2>${
+    state.mode === 'cloud'
+      ? `<button type="button" class="btn-sec" id="logoutTopBtn">تسجيل الخروج</button>`
+      : `<button type="button" class="btn-sec" id="goCloudTopBtn">دخول بحساب السحابة</button>`
+  }</div></div>`;
 
   if (moreSub === 'reports') {
     const repItems = reportMode === 'period' ? items : fam.tx.filter(t => !t.deletedAt);
@@ -978,7 +1026,11 @@ document.addEventListener('click', async e => {
   else if (b.id === 'themeBtn') toggleTheme();
   else if (b.id === 'useLocalBtn') { state.mode = 'local'; saveCache(); render(false); }
   else if (b.id === 'goCloudBtn') { state.mode = 'cloud'; render(false); }
-  else if (b.id === 'logoutBtn') { if (sb) await sb.auth.signOut(); state.cloudUser = null; state.cloudFamily = null; render(false); }
+  else if (b.id === 'logoutBtn' || b.id === 'logoutTopBtn') { if (sb) await sb.auth.signOut(); state.cloudUser = null; state.cloudFamily = null; setupMode = 'choose'; render(false); }
+  else if (b.id === 'goCloudTopBtn') { state.mode = 'cloud'; render(false); }
+  else if (b.id === 'setupNewModeBtn') { setupMode = 'new'; render(false); }
+  else if (b.id === 'setupJoinModeBtn') { setupMode = 'join'; render(false); }
+  else if (b.id === 'setupBackBtn') { setupMode = 'choose'; render(false); }
   else if (b.id === 'setupAddMemBtn') {
     const v = $('#setup-mem-inp').value.trim();
     if (v && !setupDraftMembers.includes(v)) { setupDraftMembers.push(v); render(false); }
@@ -1043,10 +1095,17 @@ document.addEventListener('click', async e => {
     }
   }
   else if (b.id === 'obJoinFamBtn') {
-    const code = $('#ob-code').value.trim(); if (!code) return;
+    const code = $('#ob-code').value.trim(); if (!code) { toast('اكتب كود الدعوة الأول', 'err'); return; }
     const { error } = await sb.rpc('request_family_join', { p_invite_code: code, p_display_name: activeUser().name });
-    if (error) { toast(error.message, 'err'); return; }
-    toast('اتبعت الطلب ومستني موافقة صاحب البيت', 'ok');
+    if (error) {
+      console.error('[join]', error.message);
+      const m = error.message || '';
+      toast(/code|invite|كود/i.test(m) ? 'الكود مش صح أو مش موجود — اتأكد منه وجرب تاني' : m, 'err');
+      return;
+    }
+    setupMode = 'waiting';
+    render(false);
+    toast('طلبك اتبعت، استنى موافقة صاحب العيلة', 'ok');
   }
   else if (b.id === 'saveFamNameBtn') {
     const v = $('#famNameEdit').value.trim(); if (!v) return;
