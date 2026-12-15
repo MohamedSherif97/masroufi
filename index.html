@@ -63,7 +63,10 @@ header select{width:auto;max-width:230px;font-size:13px;padding:8px 12px;font-we
 .grid-2 .card{margin-bottom:0}
 .hero{background:linear-gradient(135deg,var(--ac),var(--ac2));color:#fff;border:0}
 .hero small{opacity:.88;font-size:13px}
-.hero .big{font-size:32px;font-weight:800;line-height:1.25;margin-top:2px}
+.hero .big{font-size:32px;font-weight:800;line-height:1.25;margin-top:2px;text-shadow:0 1px 3px rgba(15,23,42,.38)}
+.hero .big.ok{color:#86EFAC}
+.hero .big.warn{color:#FDE047}
+.hero .big.neg{color:#FCA5A5}
 .row{display:flex;gap:10px}.row>*{flex:1}
 .kpi{border-radius:16px;padding:12px;font-weight:700}
 .kpi small{display:block;font-weight:600;opacity:.9;font-size:12px;margin-bottom:2px}
@@ -263,6 +266,7 @@ function addInterval(dateStr, freq) {
 const defaultLocalState = () => ({
   mode: sb ? 'cloud' : 'local',
   authChecked: false,
+  yellowThresholdP: 0,
   setupDone: false,
   online: navigator.onLine !== false,
   cloudUser: null,
@@ -803,6 +807,13 @@ function vFirstSetup(isCloudMode) {
   </div>`;
 }
 
+// لون الفلوس في الشاشة الرئيسية: أخضر فيه فلوس، أصفر تحت الحد اللي المستخدم ظبطه، أحمر خلصت
+function heroMoneyState(netP) {
+  const thP = Number(state.yellowThresholdP) || 0;
+  if (netP <= 0) return 'neg';
+  if (thP > 0 && netP <= thP) return 'warn';
+  return 'ok';
+}
 function vSum(fam, p, P, items) {
   const incP = items.filter(t => t.type === 'in').reduce((a, t) => a + t.amountP, 0);
   const outs = items.filter(t => t.type === 'out');
@@ -812,7 +823,7 @@ function vSum(fam, p, P, items) {
 
   let h = `<div class="card hero">
     <small>${netP >= 0 ? 'وفرت من المرتب' : 'استلفت / عجز'} · ${esc(fam.name)}</small>
-    <div class="big">${fmtExact(Math.abs(netP))}</div>
+    <div class="big ${heroMoneyState(netP)}">${fmtExact(Math.abs(netP))}</div>
     <div class="row" style="margin-top:12px">
       <div class="kpi in"><small>اللي قبضته</small>${fmtExact(incP)}</div>
       <div class="kpi out"><small>اللي صرفته</small>${fmtExact(outP)}</div>
@@ -1017,6 +1028,13 @@ function vMore(fam, p, P, items) {
   }
 
   const owner = isOwner(), activeCats = fam.cats.filter(c => !c.archived);
+  h += `<div class="card"><h2>لون الفلوس في الشاشة الرئيسية</h2>
+    <p class="mut">الأخضر معناها لسه فيه فلوس من المرتب، والأحمر معناها المرتب خلص وبقيت بتستلف. ولو عايز تنبيه أصفر قبل ما يخلص، حدد المبلغ اللي تحتّه يبقى أصفر.</p>
+    <label for="yellowThr">نبّهني بالأصفر لما يفضل من المرتب أقل من</label>
+    <div class="add" style="margin-top:0"><input id="yellowThr" type="number" inputmode="decimal" min="0" placeholder="مثلاً: 500" value="${state.yellowThresholdP ? esc(fromPiasters(state.yellowThresholdP)) : ''}"><button type="button" id="saveYellowThr">حفظ</button></div>
+    <div class="mut" style="margin-top:8px">${state.yellowThresholdP ? 'التنبيه الأصفر شغال لحد ' + fmt(state.yellowThresholdP) + ' — تحت كده اللون يبقى أصفر.' : 'مفيش حد أصفر متظبط، يعني أخضر وأحمر بس.'}</div>
+    ${state.yellowThresholdP ? '<button type="button" class="btn-sec" id="clearYellowThr" style="width:100%;margin-top:8px">إلغاء التنبيه الأصفر</button>' : ''}
+  </div>`;
   h += `<div class="card"><h2>🏠 اسم العيلة</h2>
     <div class="add" style="margin-top:0"><input id="famNameEdit" value="${esc(fam.name)}" placeholder="اسم العيلة"><button type="button" id="saveFamNameBtn">حفظ</button></div>
   </div>`;
@@ -1433,6 +1451,18 @@ document.addEventListener('click', async e => {
     setupMode = 'waiting';
     render(false);
     toast('طلبك اتبعت، استنى موافقة صاحب العيلة', 'ok');
+  }
+  else if (b.id === 'saveYellowThr') {
+    const v = parseFloat($('#yellowThr').value);
+    if (!(v > 0)) { toast('اكتب مبلغ أكبر من صفر، أو الغي التنبيه الأصفر', 'err'); return; }
+    state.yellowThresholdP = toPiasters(v);
+    saveCache(); render(false);
+    toast('اتحفظ — هيبقى أصفر لما يفضل أقل من ' + fmt(state.yellowThresholdP), 'ok');
+  }
+  else if (b.id === 'clearYellowThr') {
+    state.yellowThresholdP = 0;
+    saveCache(); render(false);
+    toast('اتلغى التنبيه الأصفر — أخضر وأحمر بس', 'ok');
   }
   else if (b.id === 'saveFamNameBtn') {
     const v = $('#famNameEdit').value.trim(); if (!v) return;
