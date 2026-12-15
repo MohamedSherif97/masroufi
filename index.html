@@ -451,7 +451,6 @@ async function cloudWriteThenSync(item, queuedMsg) {
 
 let flushInFlight = false;
 async function flushCloudQueue() {
-  console.log('[flush] enter', JSON.stringify({mode:state.mode, online:state.online, len:(state.syncQueue||[]).length, fam: !!state.cloudFamily, inflight: flushInFlight, sb: !!sb}));
   if (!sb || state.mode !== 'cloud' || !state.online || !state.syncQueue.length || !state.cloudFamily) return;
   if (flushInFlight) return;   // حارس: مفيش اتنين flush في نفس الوقت
   flushInFlight = true;
@@ -462,7 +461,6 @@ async function flushCloudQueue() {
         const { error } = q.cloudRow
           ? await sb.from('transactions').upsert(q.cloudRow, { onConflict: 'family_id,idempotency_key' })
           : await execCloudWrite(q);
-        if (error) console.log('[flush] item-error', JSON.stringify({t:q.table||'tx', msg:error.message, code:error.code}));
         if (!error || isDuplicateError(error)) flushed++; else remaining.push(q);
       } catch (_) { remaining.push(q); }
     }
