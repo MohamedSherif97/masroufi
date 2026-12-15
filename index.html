@@ -1207,6 +1207,24 @@ function vMore(fam, p, P, items) {
 }
 
 function render(preserveInput) {
+  try { renderInner(preserveInput); }
+  catch (e) {
+    // أي خطأ في رسم شاشة مينفعش يخلّي التطبيق واقف على "لحظة…"
+    console.error('[render]', e);
+    try { renderFallback(); } catch (_) {}
+  }
+}
+function renderFallback() {
+  const nav = $('#bottomNav'), per = $('#per'), view = $('#view');
+  if (nav) nav.style.display = state.authChecked ? 'flex' : 'none';
+  if (per) per.style.display = 'none';
+  if (view) view.innerHTML = `<div class="card" style="margin:14px auto;max-width:520px">
+    <h2>⚠️ حصلت مشكلة في عرض الشاشة</h2>
+    <p class="mut">بياناتك على الموبايل موجودة ومحفوظة، بس الشاشة مش عارفة تعرضها دلوقتي. جرّب تحديث الصفحة.</p>
+    <button type="button" class="go ac" id="reloadAppBtn" style="width:100%">حدّث الصفحة</button>
+  </div>`;
+}
+function renderInner(preserveInput) {
   if (!state.authChecked) {
     $('#bottomNav').style.display = 'none';
     $('#per').style.display = 'none';
@@ -1516,7 +1534,7 @@ async function saveTx() {
       { const ar = ty === 'in' ? carryArithmetic(date) : null; toast(ar || msg, ar ? 'ok' : 'err'); }
       announceBudgetAlerts();
     };
-    if (!state.online) {
+    if (!state.online || !(state.cloudUser && state.cloudUser.id)) {
       keepPending('اتحفظت على الموبايل وهتترفع لما النت يرجع');
       return;
     }
@@ -1572,6 +1590,7 @@ document.addEventListener('click', async e => {
   else if (b.id === 'micBtn') startVoiceEntry();
   else if (b.id === 'save') await saveTx();
   else if (b.id === 'themeBtn') toggleTheme();
+  else if (b.id === 'reloadAppBtn') { location.reload(); }
   else if (b.id === 'retryNetBtn') {
     state.online = navigator.onLine !== false;
     render(false);
@@ -1892,62 +1911,79 @@ function setupAuthListener() {
 }
 
 function afterBoot() {
-  announceBudgetAlerts();
-  checkRecurringReminders();
+  try { announceBudgetAlerts(); } catch (e) { console.error('[alerts]', e); }
+  try { checkRecurringReminders(); } catch (e) { console.error('[recurring]', e); }
   document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') { render(false); checkRecurringReminders(); } });
   if (SpeechRec) { const mb = $('#micBtn'); if (mb) mb.style.display = ''; }
   if ('serviceWorker' in navigator) navigator.serviceWorker.register('./sw.js').catch(() => {});
 }
 
+function ownerNameOf(fam) {
+  const m = (fam && fam.members || []).find(x => x.role === 'owner' && x.name);
+  return m ? m.name : '';
+}
+
 (async () => {
-  loadCache();
-  state.authChecked = false;
-
-  const cachedFamily = (state.cloudFamily && state.cloudFamily.id) ? state.cloudFamily : null;
-  const cachedUser = state.cloudUser || null;
-
-  // ١) لو فيه صورة محفوظة على الموبايل، اعرضها فورًا.
-  //    ده اللي بيمنع الشاشة الفاضية والانتظار ١١ ثانية وإنت من غير نت.
-  if (cachedFamily && cachedUser) {
-    state.mode = 'cloud';
-    state.cloudUser = cachedUser;
+  let bootDone = false;
+  // حارس: لو الفتحة اتأخرت، اعرض اللي على الموبايل ومتسيبش الشاشة على "لحظة…" للأبد
+  const watchdog = setTimeout(() => {
+    if (bootDone) return;
+    console.warn('[boot] watchdog');
     state.authChecked = true;
-    render(false);
-  } else {
-    render(false);           // شاشة "لحظة… بنفتح حسابك"
-  }
+    try { render(false); } catch (_) {}
+  }, 8000);
 
-  // ٢) الجهاز نفسه شايف إن مفيش شبكة: مفيش داعي نستنى أي طلب
-  if (sb && navigator.onLine === false) {
-    state.online = false;
-    state.authChecked = true;
-    render(false);
-    setupAuthListener();
-    afterBoot();
-    return;
-  }
+  try {
+    loadCache();
+    state.authChecked = false;
 
-  if (sb) {
+    const cachedFamily = (state.cloudFamily && state.cloudFamily.id) ? state.cloudFamily : null;
+    const cachedUser = state.cloudUser || null;
+
+    // ١) فيه صورة محفوظة؟ اعرضها فورًا.
+    //    حتى لو مفيش user id محفوظ (كاش النسخة القديمة كان بيشيله) — البيانات بتتعرض،
+    //    والكتابة بتتسجل وتترفع لما الجلسة ترجع.
+    if (cachedFamily) {
+      state.mode = 'cloud';
+      state.cloudUser = cachedUser || { id: null, email: '', user_metadata: { full_name: ownerNameOf(cachedFamily) } };
+      state.authChecked = true;
+      render(false);
+    } else {
+      render(false);           // شاشة "لحظة… بنفتح حسابك"
+    }
+
+    // ٢) الجهاز شايف إن مفيش شبكة: مفيش داعي نستنى أي طلب
+    if (!sb) return;
+    if (navigator.onLine === false) { state.online = false; return; }
+
+    // ٣) فيه شبكة: طابق مع السيرفر
     const r = await restoreSession();
     if (r.user) { state.cloudUser = r.user; state.mode = 'cloud'; }
     else if (r.networkError) {
       // الشبكة بايظة مش الحساب: نكمّل بالكاش ومش بنطلع المستخدم بره
-      if (cachedFamily) { state.cloudUser = cachedUser; state.mode = 'cloud'; }
+      if (cachedFamily) { state.mode = 'cloud'; if (cachedUser) state.cloudUser = cachedUser; }
       state.online = false;
     } else {
       // مفيش جلسة حقيقية (اتسجل خروج أو التوكن اترفض) — هنا بس شاشة الدخول
       state.cloudUser = null;
     }
     state.authChecked = true;
-    if (state.cloudUser) { await syncFromSupabase(); flushCloudQueue(); }
-  } else {
-    // مكتبة السحابة مش محمّلة: نكمّل بالكاش بدل شاشة دخول
-    if (cachedFamily) { state.mode = 'cloud'; state.cloudUser = cachedUser; }
+    render(false);
+    if (state.cloudUser && state.cloudUser.id) {
+      await syncFromSupabase();
+      flushCloudQueue();
+    }
+  } catch (e) {
+    console.error('[boot]', e);
+  } finally {
+    // مفيش أي مسار بيخلص من غير ما يرسم
+    bootDone = true;
+    clearTimeout(watchdog);
     state.authChecked = true;
+    try { render(false); } catch (_) {}
+    setupAuthListener();
+    afterBoot();
   }
-  render(false);
-  setupAuthListener();
-  afterBoot();
 })();
 </script>
 </body>
