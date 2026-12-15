@@ -288,7 +288,7 @@ let setupDraftMembers = [];
 let editingMemberId = null;
 let tab = 'sum', planSub = 'budgets', moreSub = 'reports', reportMode = 'period', authMode = 'login';
 let pi = 0, ty = 'out', editId = null, smartAnswer = null, rtChannel = null;
-let filters = { q: '', type: 'all', mem: 'all', cat: 'all', sort: 'newest' };
+let filters = { q: '', type: 'all', mem: 'all', cat: 'all', sort: 'newest', from: '', to: '', min: '', max: '' };
 
 function activeUser() {
   if (state.mode === 'cloud' && state.cloudUser) return { id: state.cloudUser.id, name: state.cloudUser.user_metadata?.full_name || state.cloudUser.email };
@@ -857,16 +857,25 @@ function vSum(fam, p, P, items) {
 function vLog(fam, items) {
   const allCats = [...new Set(items.filter(t => t.type === 'out').map(t => t.cat))];
   const allMems = [...new Set(items.map(t => t.mem))];
+  const minP = filters.min ? toPiasters(parseFloat(filters.min)) : 0;
+  const maxP = filters.max ? toPiasters(parseFloat(filters.max)) : 0;
   let filtered = items.filter(t => {
     if (filters.type !== 'all' && t.type !== filters.type) return false;
     if (filters.mem !== 'all' && t.mem !== filters.mem) return false;
     if (filters.cat !== 'all' && t.cat !== filters.cat) return false;
+    if (filters.from && t.date < filters.from) return false;
+    if (filters.to && t.date > filters.to) return false;
+    if (minP > 0 && (t.amountP || 0) < minP) return false;
+    if (maxP > 0 && (t.amountP || 0) > maxP) return false;
     if (filters.q) {
       const hay = `${t.cat || ''} ${t.sub || ''} ${t.mem || ''} ${t.note || ''}`.toLowerCase();
       if (!hay.includes(filters.q.toLowerCase())) return false;
     }
     return true;
   });
+  const outSumP = filtered.filter(t => t.type === 'out').reduce((a, t) => a + (t.amountP || 0), 0);
+  const inSumP = filtered.filter(t => t.type === 'in').reduce((a, t) => a + (t.amountP || 0), 0);
+  const anyFilter = !!(filters.q || filters.from || filters.to || filters.min || filters.max || filters.type !== 'all' || filters.mem !== 'all' || filters.cat !== 'all' || filters.sort !== 'newest');
   if (filters.sort === 'oldest') filtered = [...filtered].reverse();
   else if (filters.sort === 'highest') filtered = [...filtered].sort((a, b) => b.amountP - a.amountP);
 
@@ -877,7 +886,17 @@ function vLog(fam, items) {
       <select id="flt-mem"><option value="all">كل الأفراد</option>${allMems.map(m => `<option value="${esc(m)}"${filters.mem === m ? ' selected' : ''}>${esc(m)}</option>`).join('')}</select>
       <select id="flt-sort"><option value="newest"${filters.sort === 'newest' ? ' selected' : ''}>الأجدد الأول</option><option value="oldest"${filters.sort === 'oldest' ? ' selected' : ''}>الأقدم الأول</option><option value="highest"${filters.sort === 'highest' ? ' selected' : ''}>الأعلى مبلغ</option></select>
     </div>
+    <div class="row" style="gap:8px;margin-bottom:8px">
+      <label class="mut" style="flex:0 0 auto">من تاريخ</label><input id="flt-from" type="date" value="${esc(filters.from)}">
+      <label class="mut" style="flex:0 0 auto">لحد</label><input id="flt-to" type="date" value="${esc(filters.to)}">
+    </div>
+    <div class="row" style="gap:8px;margin-bottom:10px">
+      <input id="flt-min" type="number" inputmode="decimal" min="0" placeholder="أقل مبلغ" value="${esc(filters.min)}">
+      <input id="flt-max" type="number" inputmode="decimal" min="0" placeholder="أكبر مبلغ" value="${esc(filters.max)}">
+    </div>
     ${allCats.length ? `<div style="margin-bottom:10px"><select id="flt-cat"><option value="all">كل الأقسام</option>${allCats.map(c => `<option value="${esc(c)}"${filters.cat === c ? ' selected' : ''}>${esc(c)}</option>`).join('')}</select></div>` : ''}
+    ${anyFilter ? `<button type="button" class="btn-sec" id="flt-clear" style="width:100%;margin-bottom:10px">امسح الفلاتر</button>` : ''}
+    <div class="mut" style="margin-bottom:8px">${filtered.length} حركة · مصروف ${fmt(outSumP)}${inSumP ? ' · دخل ' + fmt(inSumP) : ''}</div>
     ${!filtered.length ? `<div class="empty">مفيش حركات بالوصف ده في الفترة دي.</div>` : filtered.map(t => {
       const isIn = t.type === 'in';
       const title = isIn ? (t.sal ? (t.startsPeriod === false ? 'مرتب إضافي' : 'المرتب (بداية شهر)') : 'دخل إضافي') : `${esc(t.sub)} <span class="mut">· ${esc(t.cat)}</span>`;
@@ -1043,6 +1062,10 @@ function bindDynamicInputs() {
   if ($('#flt-mem')) $('#flt-mem').onchange = e => { filters.mem = e.target.value; render(false); };
   if ($('#flt-cat')) $('#flt-cat').onchange = e => { filters.cat = e.target.value; render(false); };
   if ($('#flt-sort')) $('#flt-sort').onchange = e => { filters.sort = e.target.value; render(false); };
+  ['from', 'to', 'min', 'max'].forEach(k => {
+    const el = $('#flt-' + k);
+    if (el) el.onchange = e => { filters[k] = e.target.value; render(false); };
+  });
   if ($('#repModeSel')) $('#repModeSel').onchange = e => { reportMode = e.target.value; render(false); };
 }
 
@@ -1438,6 +1461,7 @@ document.addEventListener('click', async e => {
       await cloudWriteThenSync({ op: 'rpc', rpcName: 'approve_family_invitation', rpcArgs: { p_invitation_id: d.invOk || d.invNo, p_approve: !!d.invOk } }, 'اتحفظ على الموبايل وهيتـرفع لما النت يرجع');
     }
   }
+  else if (b.id === 'flt-clear') { filters = { q: '', type: 'all', mem: 'all', cat: 'all', sort: 'newest', from: '', to: '', min: '', max: '' }; render(false); }
   else if (d.ty) setTy(d.ty);
   else if (d.edit) { const item = fam.tx.find(x => x.id === d.edit); if (item) openSheet(item); }
   else if (d.del) {
