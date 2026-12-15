@@ -132,6 +132,12 @@ label{display:block;font-size:12px;color:var(--mut);margin:10px 0 4px;font-weigh
 .toast{position:fixed;top:14px;inset-inline:14px;max-width:520px;margin:0 auto;z-index:50;border-radius:14px;padding:11px 14px;font-size:13px;font-weight:700;box-shadow:var(--sh)}
 .toast.err{background:var(--rs);color:var(--r);border:1px solid rgba(225,29,72,.25)}
 .toast.ok{background:var(--gs);color:var(--g);border:1px solid rgba(22,163,74,.25)}
+.alert-pop{position:fixed;top:14px;inset-inline:14px;max-width:520px;margin:0 auto;z-index:60;border-radius:16px;padding:12px 14px;font-size:13px;font-weight:700;background:var(--ws);color:var(--w);border:1px solid rgba(217,119,6,.35);box-shadow:var(--sh)}
+.alert-pop.danger{background:var(--rs);color:var(--r);border-color:rgba(225,29,72,.35)}
+.alert-pop .x{background:none;border:0;color:inherit;font-size:16px;line-height:1;padding:0 2px;cursor:pointer}
+nav button{position:relative}
+nav button .ndot{position:absolute;top:4px;inset-inline-end:22%;width:8px;height:8px;border-radius:50%;background:var(--r);display:none}
+nav button.has-alert .ndot{display:block}
 .tbl{width:100%;border-collapse:collapse;font-size:13px}
 .tbl th,.tbl td{padding:9px 8px;border-bottom:1px solid var(--line);text-align:right}
 .tbl th{color:var(--mut);font-weight:700}
@@ -161,7 +167,7 @@ label{display:block;font-size:12px;color:var(--mut);margin:10px 0 4px;font-weigh
   <button type="button" data-t="sum" class="on"><b>📊</b>الملخص</button>
   <button type="button" data-t="log"><b>🧾</b>السجل</button>
   <button type="button" id="fab" aria-label="سجل حركة جديدة">+</button>
-  <button type="button" data-t="plan"><b>🎯</b>التخطيط</button>
+  <button type="button" data-t="plan"><b>🎯</b>التخطيط<i class="ndot"></i></button>
   <button type="button" data-t="more"><b>☰</b>المزيد</button>
 </nav>
 
@@ -514,17 +520,68 @@ function largestRemainderPercents(entries, totalP) {
   for (let k = 0; k < rem && k < order.length; k++) floors[order[k].i] += 1;
   return floors;
 }
-function computeBudgetAlerts(fam, items) {
-  const outs = items.filter(t => t.type === 'out');
-  const alerts = [];
+function budgetAlertList(fam, items) {
+  const outs = (items || []).filter(t => t.type === 'out');
+  const out = [];
   (fam.budgets || []).forEach(b => {
     const spentP = outs.filter(t => t.cat === b.catName).reduce((s, t) => s + t.amountP, 0);
-    const pct = Math.round((spentP / b.limitP) * 100);
-    if (pct >= 100) alerts.push({ level: 'danger', text: `عدّيت ميزانية "${b.catName}" (${pct}% — صرفت ${fmt(spentP)} من ${fmt(b.limitP)})` });
-    else if (pct >= 90) alerts.push({ level: 'danger', text: `ميزانية "${b.catName}" قربت تخلص خالص (${pct}%)` });
-    else if (pct >= 75) alerts.push({ level: 'warn', text: `استهلكت ${pct}% من ميزانية "${b.catName}"` });
+    const pct = b.limitP > 0 ? Math.round((spentP / b.limitP) * 100) : 0;
+    const level = pct >= 100 ? 100 : pct >= 90 ? 90 : pct >= 75 ? 75 : 0;
+    if (!level) return;
+    const leftP = Math.max(0, b.limitP - spentP);
+    const text = level === 100
+      ? `عدّيت ميزانية «${b.catName}» — صرفت ${fmt(spentP)} من ${fmt(b.limitP)} (${pct}%)`
+      : level === 90
+        ? `ميزانية «${b.catName}» على وش خلاص — استهلكت ${pct}% وفاضل ${fmt(leftP)}`
+        : `استهلكت ${pct}% من ميزانية «${b.catName}» — فاضل ${fmt(leftP)}`;
+    out.push({ budgetId: b.id, catName: b.catName, level, pct, spentP, limitP: b.limitP, leftP, text });
   });
-  return alerts;
+  return out.sort((a, b) => b.level - a.level);
+}
+function computeBudgetAlerts(fam, items) {
+  return budgetAlertList(fam, items).map(a => ({ level: a.level >= 90 ? 'danger' : 'warn', text: a.text }));
+}
+// مفتاح الفترة الحالية (شهر بداية الفترة) — عشان التنبيه يتكرر تاني الشهر اللي بعده
+function budgetAlertPeriodKey(fam) {
+  const P = periods(fam);
+  const cur = P[0];
+  return cur && cur.f !== '0000-01-01' ? cur.f.slice(0, 7) : today().slice(0, 7);
+}
+function currentBudgetAlerts() {
+  const fam = activeFamily();
+  if (!fam) return [];
+  return budgetAlertList(fam, itemsInPeriod(fam, periods(fam)[0]));
+}
+function showAlertPop(alerts) {
+  document.querySelectorAll('.alert-pop').forEach(n => n.remove());
+  const danger = alerts.some(a => a.level >= 90);
+  const d = document.createElement('div');
+  d.className = 'alert-pop' + (danger ? ' danger' : '');
+  d.innerHTML = `<div style="display:flex;align-items:flex-start;gap:8px"><div class="sp">` +
+    alerts.map((a, i) => `<div style="margin-bottom:${i === alerts.length - 1 ? 0 : 6}px">⚠️ ${esc(a.text)}</div>`).join('') +
+    `</div><button type="button" class="x" aria-label="اقفل التنبيه">✕</button></div>`;
+  d.querySelector('button').onclick = () => d.remove();
+  document.body.appendChild(d);
+  setTimeout(() => { if (d.parentNode) d.remove(); }, 12000);
+}
+// بينبّه مرة واحدة بس لكل مستوى (٧٥/٩٠/١٠٠) لكل ميزانية في الشهر
+function announceBudgetAlerts() {
+  const fam = activeFamily();
+  if (!fam || !(fam.budgets || []).length) return [];
+  const ym = budgetAlertPeriodKey(fam);
+  if (!state.budgetAlertSeen) state.budgetAlertSeen = {};
+  const fresh = [];
+  currentBudgetAlerts().forEach(a => {
+    const rec = state.budgetAlertSeen[a.budgetId] || {};
+    if ((rec[ym] || 0) >= a.level) return;
+    rec[ym] = a.level;
+    state.budgetAlertSeen[a.budgetId] = rec;
+    fresh.push(a);
+  });
+  if (!fresh.length) return [];
+  saveCache();
+  showAlertPop(fresh);
+  return fresh;
 }
 function runSmartArabicSearch(fam, query) {
   const q = (query || '').trim(); if (!q) return null;
@@ -917,6 +974,8 @@ function render(preserveInput) {
   const p = P[pi], items = itemsInPeriod(fam, p);
   $('#per').innerHTML = P.map((x, i) => `<option value="${i}"${i === pi ? ' selected' : ''}>${esc(x.l)}</option>`).join('');
   document.querySelectorAll('nav [data-t]').forEach(b => b.classList.toggle('on', b.dataset.t === tab));
+  const planBtn = document.querySelector('nav [data-t="plan"]');
+  if (planBtn) planBtn.classList.toggle('has-alert', showApp && currentBudgetAlerts().length > 0);
 
   if (preserveInput && document.activeElement && document.activeElement.closest('#view')) return;
   $('#view').innerHTML = tab === 'sum' ? vSum(fam, p, P, items) : tab === 'log' ? vLog(fam, items) : tab === 'plan' ? vPlan(fam, items) : vMore(fam, p, P, items);
@@ -1144,12 +1203,12 @@ async function saveTx() {
       state.syncQueue.push({ idempotencyKey: idemKey, cloudRow });
       fam.tx.unshift({ id: editId || uuid(), idempotencyKey: idemKey, type: ty, amountP, cat: catObj?.name || 'أخرى', sub: subName, mem: memObj.name, date, note, sal: isSal, startsPeriod: startsNew, ts: Date.now(), syncStatus: 'pending' });
       saveCache(); $('#sheet').classList.remove('show'); render(false);
-      toast('اتحفظت على الموبايل وهتترفع لما النت يرجع', 'err'); return;
+      toast('اتحفظت على الموبايل وهتترفع لما النت يرجع', 'err'); announceBudgetAlerts(); return;
     }
     const { error } = await sb.from('transactions').upsert(cloudRow, { onConflict: 'family_id,idempotency_key' });
     if (error) { toast('مشكلة في الحفظ: ' + error.message, 'err'); return; }
     $('#sheet').classList.remove('show'); await syncFromSupabase();
-    toast('اتسجلت واتبعتت للعيلة تمام', 'ok'); return;
+    toast('اتسجلت واتبعتت للعيلة تمام', 'ok'); announceBudgetAlerts(); return;
   }
 
   const payload = { id: editId || uuid(), idempotencyKey: idemKey, type: ty, amountP, mem: memObj.name, date, note, ts: Date.now(), syncStatus: 'synced' };
@@ -1157,7 +1216,7 @@ async function saveTx() {
   else { payload.sal = isSal; payload.startsPeriod = startsNew; }
   if (editId) { const idx = fam.tx.findIndex(x => x.id === editId); if (idx !== -1) fam.tx[idx] = payload; }
   else { fam.tx.push(payload); if (isSal && startsNew) pi = 0; }
-  saveCache(); $('#sheet').classList.remove('show'); render(false); toast('اتحفظت تمام', 'ok');
+  saveCache(); $('#sheet').classList.remove('show'); render(false); toast('اتحفظت تمام', 'ok'); announceBudgetAlerts();
 }
 
 function toast(msg, kind) {
@@ -1336,8 +1395,8 @@ document.addEventListener('click', async e => {
   else if (b.id === 'addBudgetBtn') {
     const catId = $('#b-cat').value, catObj = fam.cats.find(c => c.id === catId), limitP = toPiasters(parseFloat($('#b-lim').value));
     if (!(limitP > 0)) return;
-    if (state.mode === 'cloud' && sb) { const newBudgetId = uuid(); fam.budgets.push({ id: newBudgetId, catId, catName: catObj.name, limitP }); saveCache(); render(false); await cloudWriteThenSync({ table: 'budgets', op: 'insert', payload: { id: newBudgetId, family_id: fam.id, category_id: catId, limit_piasters: limitP, created_by: state.cloudUser.id } }, 'اتحفظ على الموبايل وهيتـرفع لما النت يرجع'); }
-    else { fam.budgets.push({ id: uuid(), catId, catName: catObj.name, limitP }); saveCache(); render(false); }
+    if (state.mode === 'cloud' && sb) { const newBudgetId = uuid(); fam.budgets.push({ id: newBudgetId, catId, catName: catObj.name, limitP }); saveCache(); render(false); await cloudWriteThenSync({ table: 'budgets', op: 'insert', payload: { id: newBudgetId, family_id: fam.id, category_id: catId, limit_piasters: limitP, created_by: state.cloudUser.id } }, 'اتحفظ على الموبايل وهيتـرفع لما النت يرجع'); announceBudgetAlerts(); }
+    else { fam.budgets.push({ id: uuid(), catId, catName: catObj.name, limitP }); saveCache(); render(false); announceBudgetAlerts(); }
   }
   else if (d.delBudget) {
     if (state.mode === 'cloud' && sb) { fam.budgets = fam.budgets.filter(x => x.id !== d.delBudget); saveCache(); render(false); await cloudWriteThenSync({ table: 'budgets', op: 'delete', match: [['id', d.delBudget]] }, 'اتمسح على الموبايل وهيتـمسح من السحابة لما النت يرجع'); }
@@ -1398,6 +1457,7 @@ $('#sheet').addEventListener('click', e => { if (e.target.id === 'sheet') $('#sh
     if (state.cloudUser) { await syncFromSupabase(); flushCloudQueue(); }
   }
   render(false);
+  announceBudgetAlerts();
   if (SpeechRec) { const mb = $('#micBtn'); if (mb) mb.style.display = ''; }
   if ('serviceWorker' in navigator) navigator.serviceWorker.register('./sw.js').catch(() => {});
 })();
