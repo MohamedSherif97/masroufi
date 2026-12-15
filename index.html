@@ -8,6 +8,14 @@
 <link rel="manifest" href="./manifest.json">
 <link rel="apple-touch-icon" href="./icon-192.png">
 <link href="https://fonts.googleapis.com/css2?family=Cairo:wght@400;600;700;800&display=swap" rel="stylesheet">
+<script>
+// تسجيل الـservice worker أول حاجة خالص وقبل أي كود تاني.
+// من غيره مفيش كاش للصفحة، ومعنى كده إن التطبيق مش هيفتح أصلاً من غير نت.
+// في <head> لوحده عشان أي خطأ بعد كده ميمنعوش.
+if ('serviceWorker' in navigator) {
+  try { navigator.serviceWorker.register('./sw.js').catch(function () {}); } catch (e) {}
+}
+</script>
 <script src="./supabase.min.js"></script>
 <style>
 :root{
@@ -951,6 +959,17 @@ function heroMoneyState(netP) {
   if (thP > 0 && netP <= thP) return 'warn';
   return 'ok';
 }
+// تنبيه مرة واحدة: التطبيق مش هيفتح من غير نت قبل ما الـservice worker يتسجل مرة وهو أونلاين
+function swReadyHint() {
+  if (!('serviceWorker' in navigator)) return '';
+  if (navigator.serviceWorker.controller) { try { localStorage.setItem('masroufi_sw_ready', '1'); } catch (_) {} return ''; }
+  try { if (localStorage.getItem('masroufi_sw_hint_off') === '1') return ''; } catch (_) {}
+  return `<div class="card" style="border-right:4px solid var(--w);background:var(--ws);color:var(--w);font-weight:700;line-height:1.6">
+    📴 عشان التطبيق يفتح من غير نت: افتحه مرة واحدة والنت شغال، واستنى ثانية. بعد كده هيفتح لوحده حتى لو النت مقطوع.
+    <button type="button" class="x" id="swHintOff" style="float:left">✕</button>
+  </div>`;
+}
+
 function vSum(fam, p, P, items) {
   const outs = items.filter(t => t.type === 'out');
   const lg = periodLedger(fam)[pi] || { incP: 0, outP: 0, carryP: 0, remainingP: 0 };
@@ -960,7 +979,7 @@ function vSum(fam, p, P, items) {
   const netP = lg.remainingP;   // الدخل ناقص العجز المتحصّل ناقص المصروف
   const ratio = incP > 0 ? Math.min(999, Math.round((outP / incP) * 100)) : (outP > 0 ? 100 : 0);
 
-  let h = `<div class="card hero">
+  let h = swReadyHint() + `<div class="card hero">
     <small>${netP >= 0 ? 'وفرت من المرتب' : 'استلفت / عجز'} · ${esc(fam.name)}</small>
     <div class="big ${heroMoneyState(netP)}">${netP < 0 ? '−' + fmtExact(Math.abs(netP)) : fmtExact(netP)}</div>
     ${carryP > 0 ? `<div class="hero-carry">${fmtNum(incP)} − ${fmtNum(carryP)} عليك من اللي فات${outP > 0 ? ' − ' + fmtNum(outP) + ' مصروف' : ''} = ${netP < 0 ? '−' + fmtExact(Math.abs(netP)) : fmtExact(netP)}</div>` : ''}
@@ -1591,6 +1610,7 @@ document.addEventListener('click', async e => {
   else if (b.id === 'save') await saveTx();
   else if (b.id === 'themeBtn') toggleTheme();
   else if (b.id === 'reloadAppBtn') { location.reload(); }
+  else if (b.id === 'swHintOff') { try { localStorage.setItem('masroufi_sw_hint_off', '1'); } catch (_) {} render(false); }
   else if (b.id === 'retryNetBtn') {
     state.online = navigator.onLine !== false;
     render(false);
@@ -1915,7 +1935,6 @@ function afterBoot() {
   try { checkRecurringReminders(); } catch (e) { console.error('[recurring]', e); }
   document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') { render(false); checkRecurringReminders(); } });
   if (SpeechRec) { const mb = $('#micBtn'); if (mb) mb.style.display = ''; }
-  if ('serviceWorker' in navigator) navigator.serviceWorker.register('./sw.js').catch(() => {});
 }
 
 function ownerNameOf(fam) {
