@@ -1,5 +1,5 @@
-const CACHE_NAME = 'masroufi-cache-v2';
-const ASSETS = ['./index.html', './manifest.json'];
+const CACHE_NAME = 'masroufi-cache-v3';
+const ASSETS = ['./index.html', './manifest.json', './icon-192.png', './icon-512.png', './icon-512-maskable.png'];
 
 self.addEventListener('install', event => {
   event.waitUntil(
