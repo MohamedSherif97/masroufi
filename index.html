@@ -371,14 +371,81 @@ async function syncFromSupabase() {
   }
 }
 
+let rtTimer = null, rtInFlight = false, rtPending = false;
+// أي حدث realtime بيجمع نفسه 800ms، ومش بنعمل سحب جديد لو فيه سحب شغال
+function scheduleRealtimeSync() {
+  if (rtTimer) clearTimeout(rtTimer);
+  rtTimer = setTimeout(async () => {
+    rtTimer = null;
+    if (rtInFlight) { rtPending = true; return; }
+    rtInFlight = true;
+    try { await syncFromSupabase(); }
+    finally {
+      rtInFlight = false;
+      if (rtPending) { rtPending = false; scheduleRealtimeSync(); }
+    }
+  }, 800);
+}
+
 function subscribeRealtime(fid) {
   if (!sb || rtChannel) return;
   rtChannel = sb.channel('masroufi-fam-' + fid)
-    .on('postgres_changes', { event: '*', schema: 'public', table: 'transactions', filter: `family_id=eq.${fid}` }, () => syncFromSupabase())
-    .on('postgres_changes', { event: '*', schema: 'public', table: 'family_members', filter: `family_id=eq.${fid}` }, () => syncFromSupabase())
-    .on('postgres_changes', { event: '*', schema: 'public', table: 'invitations', filter: `family_id=eq.${fid}` }, () => syncFromSupabase())
-    .on('postgres_changes', { event: '*', schema: 'public', table: 'budgets', filter: `family_id=eq.${fid}` }, () => syncFromSupabase())
+    .on('postgres_changes', { event: '*', schema: 'public', table: 'transactions', filter: `family_id=eq.${fid}` }, () => scheduleRealtimeSync())
+    .on('postgres_changes', { event: '*', schema: 'public', table: 'family_members', filter: `family_id=eq.${fid}` }, () => scheduleRealtimeSync())
+    .on('postgres_changes', { event: '*', schema: 'public', table: 'invitations', filter: `family_id=eq.${fid}` }, () => scheduleRealtimeSync())
+    .on('postgres_changes', { event: '*', schema: 'public', table: 'budgets', filter: `family_id=eq.${fid}` }, () => scheduleRealtimeSync())
     .subscribe();
+}
+
+function applyMatch(builder, match) {
+  (match || []).forEach(pair => { builder = builder.eq(pair[0], pair[1]); });
+  return builder;
+}
+
+function isDuplicateError(err) {
+  if (!err) return false;
+  return err.code === '23505' || /duplicate key/i.test(err.message || '');
+}
+
+// كل كتابة للسحابة بتتنفذ من هنا: نفس الشكل لكل الجداول {table, op, payload, match}
+async function execCloudWrite(item) {
+  if (!sb) return { error: { message: 'مفيش اتصال' } };
+  if (item.op === 'rpc') return await sb.rpc(item.rpcName, item.rpcArgs || {});
+  const t = sb.from(item.table);
+  if (item.op === 'insert') return await t.insert(item.payload);
+  if (item.op === 'upsert') return await t.upsert(item.payload, item.onConflict ? { onConflict: item.onConflict } : undefined);
+  if (item.op === 'update') return await applyMatch(t.update(item.payload), item.match);
+  if (item.op === 'delete') return await applyMatch(t.delete(), item.match);
+  return { error: { message: 'عملية غير معروفة: ' + item.op } };
+}
+
+function queueWrite(item) {
+  state.syncQueue.push(item);
+  saveCache();
+  render(false);
+}
+
+// لو النت موجود بتحاول فورًا، ولو مفيش نت أو فشلت بتحفظها في الطابور
+async function runCloudWrite(item) {
+  if (!sb || state.mode !== 'cloud' || !state.cloudFamily) return 'local';
+  if (!state.online) { queueWrite(item); return 'queued'; }
+  try {
+    const res = await execCloudWrite(item);
+    if (res && res.error) {
+      if (isDuplicateError(res.error)) return 'done';
+      queueWrite(item); return 'queued';
+    }
+    return 'done';
+  } catch (_) {
+    queueWrite(item); return 'queued';
+  }
+}
+
+async function cloudWriteThenSync(item, queuedMsg) {
+  const r = await runCloudWrite(item);
+  if (r === 'done') { await syncFromSupabase(); return true; }
+  if (r === 'queued') { toast(queuedMsg || 'اتحفظ على الموبايل وهيتـرفع لما النت يرجع', 'err'); render(false); }
+  return false;
 }
 
 async function flushCloudQueue() {
@@ -386,12 +453,15 @@ async function flushCloudQueue() {
   const remaining = []; let flushed = 0;
   for (const q of state.syncQueue) {
     try {
-      const { error } = await sb.from('transactions').upsert(q.cloudRow, { onConflict: 'family_id,idempotency_key' });
-      if (error) remaining.push(q); else flushed++;
+      const { error } = q.cloudRow
+        ? await sb.from('transactions').upsert(q.cloudRow, { onConflict: 'family_id,idempotency_key' })
+        : await execCloudWrite(q);
+      if (!error || isDuplicateError(error)) flushed++; else remaining.push(q);
     } catch (_) { remaining.push(q); }
   }
   state.syncQueue = remaining; saveCache();
-  if (flushed > 0) { toast(`اترفعت ${flushed} حركة للسحابة تمام`, 'ok'); await syncFromSupabase(); }
+  if (flushed > 0) { toast(`اترفع ${flushed} تغيير للسحابة تمام`, 'ok'); await syncFromSupabase(); }
+  else render(false);
 }
 
 window.addEventListener('online', () => { state.online = true; flushCloudQueue(); render(false); });
@@ -969,7 +1039,7 @@ document.addEventListener('click', async e => {
   }
   else if (b.id === 'saveFamNameBtn') {
     const v = $('#famNameEdit').value.trim(); if (!v) return;
-    if (state.mode === 'cloud' && sb) { await sb.from('families').update({ name: v }).eq('id', fam.id); await syncFromSupabase(); }
+    if (state.mode === 'cloud' && sb) { fam.name = v; saveCache(); render(false); await cloudWriteThenSync({ table: 'families', op: 'update', payload: { name: v }, match: [['id', fam.id]] }, 'اتعدل اسم العيلة على الموبايل وهيتـرفع لما النت يرجع'); }
     else { fam.name = v; saveCache(); render(false); }
     toast('اتعدل اسم العيلة', 'ok');
   }
@@ -980,8 +1050,10 @@ document.addEventListener('click', async e => {
     const m = fam.members.find(x => x.id === d.saveMem); if (!m) return;
     const oldName = m.name;
     if (state.mode === 'cloud' && sb) {
-      await sb.from('family_members').update({ display_name: newName }).eq('id', m.id);
-      editingMemberId = null; await syncFromSupabase();
+      m.name = newName;
+      fam.tx.forEach(t => { if (t.mem === oldName) t.mem = newName; });
+      editingMemberId = null; saveCache(); render(false);
+      await cloudWriteThenSync({ table: 'family_members', op: 'update', payload: { display_name: newName }, match: [['id', m.id]] }, 'اتعدل على الموبايل وهيتـرفع لما النت يرجع');
     } else {
       m.name = newName;
       fam.tx.forEach(t => { if (t.mem === oldName) t.mem = newName; });
@@ -992,23 +1064,28 @@ document.addEventListener('click', async e => {
   else if (d.toggleMem) {
     const m = fam.members.find(x => x.id === d.toggleMem); if (!m || m.role === 'owner') return;
     const used = fam.tx.some(t => t.mem === m.name);
+    const wasArchived = m.archived;
     if (state.mode === 'cloud' && sb) {
-      if (!m.archived && !used) await sb.from('family_members').delete().eq('id', m.id);
-      else await sb.from('family_members').update({ status: m.archived ? 'active' : 'archived' }).eq('id', m.id);
-      await syncFromSupabase();
+      let item;
+      if (!m.archived && !used) { fam.members = fam.members.filter(x => x.id !== m.id); item = { table: 'family_members', op: 'delete', match: [['id', m.id]] }; }
+      else { m.archived = !m.archived; item = { table: 'family_members', op: 'update', payload: { status: m.archived ? 'archived' : 'active' }, match: [['id', m.id]] }; }
+      saveCache(); render(false);
+      await cloudWriteThenSync(item, 'اتحفظ على الموبايل وهيتـرفع لما النت يرجع');
     } else {
       if (!m.archived && !used) fam.members = fam.members.filter(x => x.id !== m.id);
       else m.archived = !m.archived;
       saveCache(); render(false);
     }
-    toast(m.archived ? 'رجع للقائمة' : (used ? 'اتأرشف عشان سجلاته القديمة متضيعش' : 'اتمسح من العيلة'), 'ok');
+    toast(wasArchived ? 'رجع للقائمة' : (used ? 'اتأرشف عشان سجلاته القديمة متضيعش' : 'اتمسح من العيلة'), 'ok');
   }
   else if (d.am !== undefined) {
     const v = $('#nm').value.trim(); if (!v) return;
     if (fam.members.some(m => m.name === v && !m.archived)) { toast('الاسم موجود بالفعل', 'err'); return; }
     if (state.mode === 'cloud' && sb) {
-      await sb.from('family_members').insert({ family_id: fam.id, display_name: v, role: 'member', status: 'active' });
-      await syncFromSupabase();
+      const newMemberId = uuid();
+      fam.members.push({ id: newMemberId, userId: null, name: v, role: 'member', archived: false });
+      saveCache(); render(false);
+      await cloudWriteThenSync({ table: 'family_members', op: 'insert', payload: { id: newMemberId, family_id: fam.id, display_name: v, role: 'member', status: 'active' } }, 'اتضاف على الموبايل وهيتـرفع لما النت يرجع');
     } else {
       fam.members.push({ id: uuid(), userId: null, name: v, role: 'member', archived: false });
       saveCache(); render(false);
@@ -1019,56 +1096,60 @@ document.addEventListener('click', async e => {
   else if (b.id === 'exportPdfBtn') window.print();
   else if (b.id === 'copyInvBtn') { if (navigator.clipboard) navigator.clipboard.writeText(fam.inviteCode).catch(() => {}); toast('اتنسخ الكود: ' + fam.inviteCode, 'ok'); }
   else if (d.invOk || d.invNo) {
-    if (state.mode === 'cloud' && sb) { await sb.rpc('approve_family_invitation', { p_invitation_id: d.invOk || d.invNo, p_approve: !!d.invOk }); await syncFromSupabase(); }
+    if (state.mode === 'cloud' && sb) {
+      const inv = (fam.invitations || []).find(x => x.id === (d.invOk || d.invNo));
+      if (inv) { inv.status = d.invOk ? 'approved' : 'rejected'; saveCache(); render(false); }
+      await cloudWriteThenSync({ op: 'rpc', rpcName: 'approve_family_invitation', rpcArgs: { p_invitation_id: d.invOk || d.invNo, p_approve: !!d.invOk } }, 'اتحفظ على الموبايل وهيتـرفع لما النت يرجع');
+    }
   }
   else if (d.ty) setTy(d.ty);
   else if (d.edit) { const item = fam.tx.find(x => x.id === d.edit); if (item) openSheet(item); }
   else if (d.del) {
     if (!b.dataset.sure) { b.dataset.sure = '1'; b.classList.add('danger'); b.textContent = 'متأكد؟'; setTimeout(() => { b.dataset.sure = ''; b.classList.remove('danger'); b.textContent = '✕'; }, 2500); return; }
-    if (state.mode === 'cloud' && sb) { await sb.from('transactions').update({ deleted_at: new Date().toISOString() }).eq('id', d.del); await syncFromSupabase(); }
+    if (state.mode === 'cloud' && sb) { fam.tx = fam.tx.filter(t => t.id !== d.del); saveCache(); render(false); await cloudWriteThenSync({ table: 'transactions', op: 'update', payload: { deleted_at: new Date().toISOString() }, match: [['id', d.del]] }, 'اتمسحت على الموبايل وهتتمسح من السحابة لما النت يرجع'); }
     else { fam.tx = fam.tx.filter(t => t.id !== d.del); saveCache(); render(false); }
     toast('اتمسحت الحركة', 'ok');
   }
   else if (b.id === 'addBudgetBtn') {
     const catId = $('#b-cat').value, catObj = fam.cats.find(c => c.id === catId), limitP = toPiasters(parseFloat($('#b-lim').value));
     if (!(limitP > 0)) return;
-    if (state.mode === 'cloud' && sb) { await sb.from('budgets').insert({ family_id: fam.id, category_id: catId, limit_piasters: limitP, created_by: state.cloudUser.id }); await syncFromSupabase(); }
+    if (state.mode === 'cloud' && sb) { const newBudgetId = uuid(); fam.budgets.push({ id: newBudgetId, catId, catName: catObj.name, limitP }); saveCache(); render(false); await cloudWriteThenSync({ table: 'budgets', op: 'insert', payload: { id: newBudgetId, family_id: fam.id, category_id: catId, limit_piasters: limitP, created_by: state.cloudUser.id } }, 'اتحفظ على الموبايل وهيتـرفع لما النت يرجع'); }
     else { fam.budgets.push({ id: uuid(), catId, catName: catObj.name, limitP }); saveCache(); render(false); }
   }
   else if (d.delBudget) {
-    if (state.mode === 'cloud' && sb) { await sb.from('budgets').delete().eq('id', d.delBudget); await syncFromSupabase(); }
+    if (state.mode === 'cloud' && sb) { fam.budgets = fam.budgets.filter(x => x.id !== d.delBudget); saveCache(); render(false); await cloudWriteThenSync({ table: 'budgets', op: 'delete', match: [['id', d.delBudget]] }, 'اتمسح على الموبايل وهيتـمسح من السحابة لما النت يرجع'); }
     else { fam.budgets = fam.budgets.filter(x => x.id !== d.delBudget); saveCache(); render(false); }
   }
   else if (b.id === 'addDebtBtn') {
     const person = $('#d-person').value.trim(), totalP = toPiasters(parseFloat($('#d-amt').value));
     if (!person || !(totalP > 0)) return;
-    if (state.mode === 'cloud' && sb) { await sb.from('debts').insert({ family_id: fam.id, direction: $('#d-dir').value, person_name: person, total_piasters: totalP, debt_date: today(), due_date: $('#d-due').value || today(), created_by: state.cloudUser.id, updated_by: state.cloudUser.id }); await syncFromSupabase(); }
+    if (state.mode === 'cloud' && sb) { const newDebtId = uuid(); fam.debts.push({ id: newDebtId, direction: $('#d-dir').value, person, totalP, paidP: 0, date: today(), dueDate: $('#d-due').value || today() }); saveCache(); render(false); await cloudWriteThenSync({ table: 'debts', op: 'insert', payload: { id: newDebtId, family_id: fam.id, direction: $('#d-dir').value, person_name: person, total_piasters: totalP, debt_date: today(), due_date: $('#d-due').value || today(), created_by: state.cloudUser.id, updated_by: state.cloudUser.id } }, 'اتحفظ على الموبايل وهيتـرفع لما النت يرجع'); }
     else { fam.debts.push({ id: uuid(), direction: $('#d-dir').value, person, totalP, paidP: 0, date: today(), dueDate: $('#d-due').value || today() }); saveCache(); render(false); }
   }
   else if (d.payDebt) {
     const db = fam.debts.find(x => x.id === d.payDebt); if (!db) return;
     const newPaid = Math.min(db.totalP, db.paidP + Math.max(10000, Math.round(db.totalP / 2)));
-    if (state.mode === 'cloud' && sb) { await sb.from('debts').update({ paid_piasters: newPaid, status: newPaid >= db.totalP ? 'settled' : 'open' }).eq('id', d.payDebt); await syncFromSupabase(); }
+    if (state.mode === 'cloud' && sb) { db.paidP = newPaid; saveCache(); render(false); await cloudWriteThenSync({ table: 'debts', op: 'update', payload: { paid_piasters: newPaid, status: newPaid >= db.totalP ? 'settled' : 'open' }, match: [['id', d.payDebt]] }, 'اتحفظ على الموبايل وهيتـرفع لما النت يرجع'); }
     else { db.paidP = newPaid; saveCache(); render(false); }
   }
   else if (d.delDebt) {
-    if (state.mode === 'cloud' && sb) { await sb.from('debts').delete().eq('id', d.delDebt); await syncFromSupabase(); }
+    if (state.mode === 'cloud' && sb) { fam.debts = fam.debts.filter(x => x.id !== d.delDebt); saveCache(); render(false); await cloudWriteThenSync({ table: 'debts', op: 'delete', match: [['id', d.delDebt]] }, 'اتمسح على الموبايل وهيتـمسح من السحابة لما النت يرجع'); }
     else { fam.debts = fam.debts.filter(x => x.id !== d.delDebt); saveCache(); render(false); }
   }
   else if (b.id === 'addGoalBtn') {
     const title = $('#g-title').value.trim(), targetP = toPiasters(parseFloat($('#g-target').value));
     if (!title || !(targetP > 0)) return;
-    if (state.mode === 'cloud' && sb) { await sb.from('savings_goals').insert({ family_id: fam.id, title, target_piasters: targetP, target_date: $('#g-date').value || today(), created_by: state.cloudUser.id }); await syncFromSupabase(); }
+    if (state.mode === 'cloud' && sb) { const newGoalId = uuid(); fam.goals.push({ id: newGoalId, title, targetP, savedP: 0, targetDate: $('#g-date').value || today() }); saveCache(); render(false); await cloudWriteThenSync({ table: 'savings_goals', op: 'insert', payload: { id: newGoalId, family_id: fam.id, title, target_piasters: targetP, target_date: $('#g-date').value || today(), created_by: state.cloudUser.id } }, 'اتحفظ على الموبايل وهيتـرفع لما النت يرجع'); }
     else { fam.goals.push({ id: uuid(), title, targetP, savedP: 0, targetDate: $('#g-date').value || today() }); saveCache(); render(false); }
   }
   else if (d.addSave) {
     const g = fam.goals.find(x => x.id === d.addSave); if (!g) return;
     const newSaved = g.savedP + Math.max(10000, Math.round(g.targetP * 0.1));
-    if (state.mode === 'cloud' && sb) { await sb.from('savings_goals').update({ saved_piasters: newSaved, is_completed: newSaved >= g.targetP }).eq('id', d.addSave); await syncFromSupabase(); }
+    if (state.mode === 'cloud' && sb) { g.savedP = newSaved; saveCache(); render(false); await cloudWriteThenSync({ table: 'savings_goals', op: 'update', payload: { saved_piasters: newSaved, is_completed: newSaved >= g.targetP }, match: [['id', d.addSave]] }, 'اتحفظ على الموبايل وهيتـرفع لما النت يرجع'); }
     else { g.savedP = newSaved; saveCache(); render(false); }
   }
   else if (d.delGoal) {
-    if (state.mode === 'cloud' && sb) { await sb.from('savings_goals').delete().eq('id', d.delGoal); await syncFromSupabase(); }
+    if (state.mode === 'cloud' && sb) { fam.goals = fam.goals.filter(x => x.id !== d.delGoal); saveCache(); render(false); await cloudWriteThenSync({ table: 'savings_goals', op: 'delete', match: [['id', d.delGoal]] }, 'اتمسح على الموبايل وهيتـمسح من السحابة لما النت يرجع'); }
     else { fam.goals = fam.goals.filter(x => x.id !== d.delGoal); saveCache(); render(false); }
   }
   else if (d.archCat) {
