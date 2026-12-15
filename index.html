@@ -74,6 +74,7 @@ header select{width:auto;max-width:230px;font-size:13px;padding:8px 12px;font-we
 .hero-prog{margin-top:12px;background:rgba(255,255,255,.18);border-radius:999px;height:8px;overflow:hidden}
 .hero-prog i{display:block;height:100%;border-radius:999px;background:#fff;transition:width .3s ease}
 .hero-meta{display:flex;justify-content:space-between;font-size:12px;opacity:.9;margin-top:6px}
+.hero-carry{font-size:12.5px;margin-top:4px;opacity:.95;font-weight:600}
 .stats-strip{display:grid;grid-template-columns:repeat(3,1fr);gap:8px;margin-bottom:12px}
 @media (max-width:480px){.stats-strip{grid-template-columns:1fr}}
 .stat-mini{background:var(--card);border:1px solid var(--line);border-radius:16px;padding:12px 14px;box-shadow:var(--sh)}
@@ -200,7 +201,12 @@ nav button.has-alert .ndot{display:block;background:var(--r)}
     </div>
 
     <div id="f-in" style="display:none">
-      <label class="chk"><input type="checkbox" id="f-sal"><span>ده المرتب</span></label>
+      <label for="f-src">الدخل جاي من إيه؟</label>
+      <select id="f-src"></select>
+      <div class="add" id="f-src-new-wrap" style="display:none;margin-top:6px">
+        <input id="f-src-new" maxlength="40" placeholder="اسم المصدر (مثلاً: بيع حاجة)">
+        <button type="button" id="f-src-add">ضيف</button>
+      </div>
       <label class="chk" id="f-sal-mode-wrap" style="display:none;padding-inline-start:22px">
         <input type="checkbox" id="f-sal-period" checked>
         <span>ابدأ شهر جديد (فترة جديدة) من اليوم ده</span>
@@ -267,6 +273,7 @@ const defaultLocalState = () => ({
   mode: sb ? 'cloud' : 'local',
   authChecked: false,
   yellowThresholdP: 0,
+  hiddenSources: [],
   setupDone: false,
   online: navigator.onLine !== false,
   cloudUser: null,
@@ -383,7 +390,7 @@ async function syncFromSupabase() {
         catId: t.category_id, subId: t.subcategory_id, memId: t.member_id,
         cat: catMap.get(t.category_id) || 'أخرى', sub: subMap.get(t.subcategory_id) || 'أخرى',
         mem: memMap.get(t.member_id) || '—', date: t.tx_date, note: t.note || '',
-        sal: t.is_salary, startsPeriod: t.starts_new_period,
+        sal: t.is_salary, startsPeriod: t.starts_new_period, src: t.income_source || (t.is_salary ? 'مرتب' : 'دخل تاني'),
         ts: new Date(t.created_at).getTime(), syncStatus: 'synced'
       })),
       budgets: (bRes.data || []).map(b => ({ id: b.id, catId: b.category_id, catName: catMap.get(b.category_id) || 'أخرى', limitP: b.limit_piasters })),
@@ -580,6 +587,28 @@ function askNotificationPermission() {
   if (!('Notification' in window)) return;
   if (Notification.permission !== 'default') return;
   try { Notification.requestPermission().catch(() => {}); } catch (_) {}
+}
+// سلسلة الفترات: عجز أي فترة بيتحصّل من أول دخل في الفترة اللي بعدها، مرة واحدة بس.
+// كل ده محسوب من الحركات نفسها (مش مخزّن)، فمستحيل يتخصم مرتين بعد reload أو بعد رفع الطابور.
+function periodLedger(fam) {
+  const P = periods(fam);
+  const chrono = [...P].reverse();
+  let outstandingP = 0;
+  const rows = chrono.map(p => {
+    const items = itemsInPeriod(fam, p);
+    const incP = items.filter(t => t.type === 'in').reduce((a, t) => a + (t.amountP || 0), 0);
+    const outP = items.filter(t => t.type === 'out').reduce((a, t) => a + (t.amountP || 0), 0);
+    const carryP = Math.min(outstandingP, incP);
+    const remainingP = incP - carryP - outP;
+    outstandingP = (outstandingP - carryP) + Math.max(0, -remainingP);
+    return { p, incP, outP, carryP, remainingP };
+  });
+  return rows.reverse();
+}
+function carryArithmetic(date) {
+  const row = periodLedger(activeFamily()).find(r => date >= r.p.f && date < r.p.t);
+  if (!row || !(row.carryP > 0)) return null;
+  return `الدخل ${fmt(row.incP)} − ${fmt(row.carryP)} عليك من الفترة اللي فاتت = ${fmt(row.incP - row.carryP)}`;
 }
 function sumByPiasters(items, keyFn) {
   const m = {}; items.forEach(t => { const k = keyFn(t) || '—'; m[k] = (m[k] || 0) + (t.amountP || 0); });
@@ -815,15 +844,18 @@ function heroMoneyState(netP) {
   return 'ok';
 }
 function vSum(fam, p, P, items) {
-  const incP = items.filter(t => t.type === 'in').reduce((a, t) => a + t.amountP, 0);
   const outs = items.filter(t => t.type === 'out');
-  const outP = outs.reduce((a, t) => a + t.amountP, 0);
-  const netP = incP - outP;
+  const lg = periodLedger(fam)[pi] || { incP: 0, outP: 0, carryP: 0, remainingP: 0 };
+  const incP = lg.incP;
+  const outP = lg.outP;
+  const carryP = lg.carryP;
+  const netP = lg.remainingP;   // الدخل ناقص العجز المتحصّل ناقص المصروف
   const ratio = incP > 0 ? Math.min(999, Math.round((outP / incP) * 100)) : (outP > 0 ? 100 : 0);
 
   let h = `<div class="card hero">
     <small>${netP >= 0 ? 'وفرت من المرتب' : 'استلفت / عجز'} · ${esc(fam.name)}</small>
-    <div class="big ${heroMoneyState(netP)}">${fmtExact(Math.abs(netP))}</div>
+    <div class="big ${heroMoneyState(netP)}">${netP < 0 ? '−' + fmtExact(Math.abs(netP)) : fmtExact(netP)}</div>
+    ${carryP > 0 ? `<div class="hero-carry">الدخل ${fmt(incP)} − ${fmt(carryP)} عليك من الفترة اللي فاتت = ${fmt(incP - carryP)}</div>` : ''}
     <div class="row" style="margin-top:12px">
       <div class="kpi in"><small>اللي قبضته</small>${fmtExact(incP)}</div>
       <div class="kpi out"><small>اللي صرفته</small>${fmtExact(outP)}</div>
@@ -837,6 +869,8 @@ function vSum(fam, p, P, items) {
   });
   const dueRec = (fam.recurring || []).filter(r => r.nextDueDate <= today());
   if (dueRec.length) h += `<div class="alert-banner">🔔 عندك ${dueRec.length} حاجات متكررة معادها جه ومستنية تأكيدك في «التخطيط».</div>`;
+  const bySrc = sumByPiasters(items.filter(t => t.type === 'in'), t => t.src || (t.sal ? 'مرتب' : 'دخل تاني'));
+  if (bySrc.length) h += `<div class="card"><h2>الدخل جانا من فين</h2>${bySrc.map(([src, v]) => `<div class="li"><span class="sp">${esc(src)}</span><b>${fmt(v)}</b></div>`).join('')}</div>`;
 
   if (!outs.length) return h + `<div class="card empty">لسه مفيش مصروفات في الفترة دي.<br>دوس على <b>+</b> تحت وسجّل أول مصروف أو مرتب 👇</div>`;
 
@@ -1035,6 +1069,10 @@ function vMore(fam, p, P, items) {
     <div class="mut" style="margin-top:8px">${state.yellowThresholdP ? 'التنبيه الأصفر شغال لحد ' + fmt(state.yellowThresholdP) + ' — تحت كده اللون يبقى أصفر.' : 'مفيش حد أصفر متظبط، يعني أخضر وأحمر بس.'}</div>
     ${state.yellowThresholdP ? '<button type="button" class="btn-sec" id="clearYellowThr" style="width:100%;margin-top:8px">إلغاء التنبيه الأصفر</button>' : ''}
   </div>`;
+  h += `<div class="card"><h2>مصادر الدخل</h2>
+    <p class="mut">مرتب وجمعية موجودين دايمًا. أي مصدر بتكتبه بنفسك في شاشة الدخل بيظهر هنا، وتقدر تشيله من القايمة (الحركات القديمة مش بتتغير).</p>
+    ${incomeSources(fam).map(sr => `<div class="li"><span class="sp">${esc(sr)}</span>${BUILTIN_SOURCES.includes(sr) ? '<span class="mut">ثابت</span>' : `<button type="button" class="x" data-hide-src="${esc(sr)}">✕</button>`}</div>`).join('')}
+  </div>`;
   h += `<div class="card"><h2>🏠 اسم العيلة</h2>
     <div class="add" style="margin-top:0"><input id="famNameEdit" value="${esc(fam.name)}" placeholder="اسم العيلة"><button type="button" id="saveFamNameBtn">حفظ</button></div>
   </div>`;
@@ -1110,6 +1148,32 @@ function bindDynamicInputs() {
   if ($('#repModeSel')) $('#repModeSel').onchange = e => { reportMode = e.target.value; render(false); };
 }
 
+// ===== مصادر الدخل =====
+const BUILTIN_SOURCES = ['مرتب', 'جمعية'];
+function incomeSources(fam) {
+  const hidden = state.hiddenSources || [];
+  const used = [...new Set(((fam && fam.tx) || []).filter(t => t.type === 'in' && t.src).map(t => t.src))];
+  const list = [...BUILTIN_SOURCES];
+  used.forEach(u => { if (!list.includes(u)) list.push(u); });
+  return list.filter(s => BUILTIN_SOURCES.includes(s) || !hidden.includes(s));
+}
+function fillIncomeSources(selected) {
+  const sel = $('#f-src'); if (!sel) return;
+  const list = incomeSources(activeFamily()).slice();
+  const want = selected || 'مرتب';
+  if (!list.includes(want)) list.push(want);
+  sel.innerHTML = list.map(s => `<option value="${esc(s)}"${s === want ? ' selected' : ''}>${esc(s)}</option>`).join('') +
+    '<option value="__new">＋ مصدر جديد…</option>';
+  sel.value = want;
+  const nw = $('#f-src-new'); if (nw) nw.value = '';
+  syncSalUi();
+}
+function syncSalUi() {
+  const sel = $('#f-src');
+  const isSal = !!sel && sel.value === 'مرتب';
+  const wrap = $('#f-sal-mode-wrap'); if (wrap) wrap.style.display = isSal ? 'flex' : 'none';
+  const nw = $('#f-src-new-wrap'); if (nw) nw.style.display = !!sel && sel.value === '__new' ? 'flex' : 'none';
+}
 function fillSheetSelects(selectedCat, selectedSub, selectedMem) {
   const fam = activeFamily();
   const activeCats = fam.cats.filter(c => !c.archived);
@@ -1134,6 +1198,7 @@ function setTy(t) {
   document.querySelectorAll('.seg button').forEach(b => b.classList.toggle('on', b.dataset.ty === t));
   $('#f-out').style.display = t === 'out' ? '' : 'none';
   $('#f-in').style.display = t === 'in' ? '' : 'none';
+  if (t === 'in') syncSalUi();
   const g = $('#save'); g.textContent = editId ? 'حفظ التعديل' : (t === 'out' ? 'حفظ المصروف' : 'حفظ القبض');
   g.className = 'go' + (t === 'in' ? ' i' : '');
 }
@@ -1288,9 +1353,9 @@ function openSheet(txToEdit) {
   $('#f-amt').value = txToEdit ? fromPiasters(txToEdit.amountP) : '';
   $('#f-date').value = txToEdit ? txToEdit.date : today();
   $('#f-note').value = txToEdit ? (txToEdit.note || '') : '';
-  $('#f-sal').checked = !!(txToEdit && txToEdit.sal);
+  const editSrc = txToEdit ? (txToEdit.src || (txToEdit.sal ? 'مرتب' : 'دخل تاني')) : 'مرتب';
+  fillIncomeSources(editSrc);
   $('#f-sal-period').checked = txToEdit ? txToEdit.startsPeriod !== false : true;
-  $('#f-sal-mode-wrap').style.display = $('#f-sal').checked ? 'flex' : 'none';
   setTy(txToEdit ? txToEdit.type : 'out');
   $('#sheet').classList.add('show');
   setTimeout(() => $('#f-amt').focus(), 40);
@@ -1305,7 +1370,17 @@ async function saveTx() {
   if (!memObj) { toast('ضيف فرد عيلة الأول من الإعدادات', 'err'); return; }
   const catObj = fam.cats.find(c => c.id === $('#f-cat').value);
   const subName = $('#f-sub').value || 'أخرى';
-  const isSal = ty === 'in' && $('#f-sal').checked;
+  let srcName = null;
+  if (ty === 'in') {
+    const sel = $('#f-src');
+    srcName = sel ? sel.value : 'مرتب';
+    if (srcName === '__new') {
+      srcName = (($('#f-src-new') && $('#f-src-new').value) || '').trim();
+      if (!srcName) { toast('اكتب اسم المصدر الأول', 'err'); return; }
+    }
+    if (!srcName) srcName = 'مرتب';
+  }
+  const isSal = ty === 'in' && srcName === 'مرتب';
   const startsNew = isSal && $('#f-sal-period').checked;
   const idemKey = uuid();
 
@@ -1314,27 +1389,32 @@ async function saveTx() {
       family_id: fam.id, type: ty, amount_piasters: amountP,
       category_id: ty === 'out' ? (catObj?.id || null) : null,
       member_id: memObj.id, tx_date: date, note, is_salary: isSal, starts_new_period: startsNew,
+      income_source: srcName,
       idempotency_key: idemKey, created_by: state.cloudUser.id, updated_by: state.cloudUser.id
     };
     if (editId) cloudRow.id = editId;
     if (!state.online) {
       state.syncQueue.push({ idempotencyKey: idemKey, cloudRow });
-      fam.tx.unshift({ id: editId || uuid(), idempotencyKey: idemKey, type: ty, amountP, cat: catObj?.name || 'أخرى', sub: subName, mem: memObj.name, date, note, sal: isSal, startsPeriod: startsNew, ts: Date.now(), syncStatus: 'pending' });
+      fam.tx.unshift({ id: editId || uuid(), idempotencyKey: idemKey, type: ty, amountP, cat: catObj?.name || 'أخرى', sub: subName, mem: memObj.name, date, note, sal: isSal, startsPeriod: startsNew, src: srcName, ts: Date.now(), syncStatus: 'pending' });
       saveCache(); $('#sheet').classList.remove('show'); render(false);
-      toast('اتحفظت على الموبايل وهتترفع لما النت يرجع', 'err'); announceBudgetAlerts(); return;
+      { const ar = ty === 'in' ? carryArithmetic(date) : null; toast(ar || 'اتحفظت على الموبايل وهتترفع لما النت يرجع', ar ? 'ok' : 'err'); }
+      announceBudgetAlerts(); return;
     }
     const { error } = await sb.from('transactions').upsert(cloudRow, { onConflict: 'family_id,idempotency_key' });
     if (error) { toast('مشكلة في الحفظ: ' + error.message, 'err'); return; }
     $('#sheet').classList.remove('show'); await syncFromSupabase();
-    toast('اتسجلت واتبعتت للعيلة تمام', 'ok'); announceBudgetAlerts(); return;
+    { const ar = ty === 'in' ? carryArithmetic(date) : null; toast(ar || 'اتسجلت واتبعتت للعيلة تمام', 'ok'); }
+    announceBudgetAlerts(); return;
   }
 
   const payload = { id: editId || uuid(), idempotencyKey: idemKey, type: ty, amountP, mem: memObj.name, date, note, ts: Date.now(), syncStatus: 'synced' };
   if (ty === 'out') { payload.cat = catObj ? catObj.name : 'أخرى'; payload.sub = subName; }
-  else { payload.sal = isSal; payload.startsPeriod = startsNew; }
+  else { payload.sal = isSal; payload.startsPeriod = startsNew; payload.src = srcName; }
   if (editId) { const idx = fam.tx.findIndex(x => x.id === editId); if (idx !== -1) fam.tx[idx] = payload; }
   else { fam.tx.push(payload); if (isSal && startsNew) pi = 0; }
-  saveCache(); $('#sheet').classList.remove('show'); render(false); toast('اتحفظت تمام', 'ok'); announceBudgetAlerts();
+  saveCache(); $('#sheet').classList.remove('show'); render(false);
+  { const ar = ty === 'in' ? carryArithmetic(date) : null; toast(ar || 'اتحفظت تمام', 'ok'); }
+  announceBudgetAlerts();
 }
 
 function toast(msg, kind) {
@@ -1463,6 +1543,11 @@ document.addEventListener('click', async e => {
     state.yellowThresholdP = 0;
     saveCache(); render(false);
     toast('اتلغى التنبيه الأصفر — أخضر وأحمر بس', 'ok');
+  }
+  else if (d.hideSrc) {
+    state.hiddenSources = [...new Set([...(state.hiddenSources || []), d.hideSrc])];
+    saveCache(); render(false);
+    toast('اتشال من القايمة — الحركات القديمة زي ما هي', 'ok');
   }
   else if (b.id === 'saveFamNameBtn') {
     const v = $('#famNameEdit').value.trim(); if (!v) return;
@@ -1629,7 +1714,19 @@ document.addEventListener('click', async e => {
 
 $('#per').onchange = e => { pi = +e.target.value; render(false); };
 $('#f-cat').onchange = () => updateSubsSelect();
-$('#f-sal').onchange = e => { $('#f-sal-mode-wrap').style.display = e.target.checked ? 'flex' : 'none'; };
+$('#f-src').onchange = () => syncSalUi();
+$('#f-src-add').onclick = () => {
+  const nw = $('#f-src-new'); const v = (nw && nw.value || '').trim();
+  if (!v) { toast('اكتب اسم المصدر الأول', 'err'); return; }
+  const sel = $('#f-src');
+  if (![...sel.options].some(o => o.value === v)) {
+    const opt = document.createElement('option'); opt.value = v; opt.textContent = v;
+    sel.insertBefore(opt, sel.querySelector('option[value="__new"]'));
+  }
+  sel.value = v;
+  if (nw) nw.value = '';
+  syncSalUi();
+};
 $('#sheet').addEventListener('click', e => { if (e.target.id === 'sheet') $('#sheet').classList.remove('show'); });
 
 (async () => {
