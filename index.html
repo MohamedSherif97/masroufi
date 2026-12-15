@@ -8,7 +8,7 @@
 <link rel="manifest" href="./manifest.json">
 <link rel="apple-touch-icon" href="./icon-192.png">
 <link href="https://fonts.googleapis.com/css2?family=Cairo:wght@400;600;700;800&display=swap" rel="stylesheet">
-<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2/dist/umd/supabase.min.js"></script>
+<script src="./supabase.min.js"></script>
 <style>
 :root{
   --bg:#F3F5F9;--card:#FFFFFF;--tx:#141A26;--mut:#6B7488;--line:#E3E7EF;
@@ -318,21 +318,26 @@ function currentMembership() {
 }
 function isOwner() { return state.mode === 'local' ? true : !!(currentMembership()?.role === 'owner'); }
 
-// بيرجّع المستخدم لو فيه جلسة صالحة، وبيجرّب يجدّد التوكن مرة قبل ما يقول مفيش جلسة
+// بيرجّع { user, networkError }.
+// الفرق مهم: "مفيش جلسة" حاجة، و"الشبكة واقفة فمش عارفين" حاجة تانية.
+// زمان الاتنين كانوا null واحد، فكان أي عطل شبكة بيتقري كأنه تسجيل خروج.
 async function restoreSession() {
-  if (!sb) return null;
+  if (!sb) return { user: null, networkError: false };
   const withTimeout = (p, ms) => Promise.race([p, new Promise(r => setTimeout(() => r(null), ms))]);
   try {
-    const res = await withTimeout(sb.auth.getSession(), 4000);
+    const res = await withTimeout(sb.auth.getSession(), 2500);
     const data = res && res.data;
-    if (data && data.session && data.session.user) return data.session.user;
+    if (data && data.session && data.session.user) return { user: data.session.user, networkError: false };
   } catch (_) {}
   try {
-    const res = await withTimeout(sb.auth.refreshSession(), 7000);
+    const res = await withTimeout(sb.auth.refreshSession(), 4500);
     const data = res && res.data, error = res && res.error;
-    if (!error && data && data.session && data.session.user) return data.session.user;
-  } catch (_) {}
-  return null;
+    if (!error && data && data.session && data.session.user) return { user: data.session.user, networkError: false };
+    if (error) return { user: null, networkError: isNetworkError(error) };
+    return { user: null, networkError: false };
+  } catch (_) {
+    return { user: null, networkError: true };
+  }
 }
 function loadCache() {
   try {
@@ -346,21 +351,81 @@ function loadCache() {
   } catch (_) {}
 }
 function saveCache() {
-  try { localStorage.setItem(STORAGE_KEY, JSON.stringify({ ...state, cloudUser: null })); } catch (_) {}
+  try {
+    // بنحفظ صورة من العيلة بعد كل سحب ناجح عشان التطبيق يفتح أوفلاين على آخر حاجة معروفة.
+    // cloudUser بيتحفظ مختصر (id + إيميل + الاسم) — من غيره الفتحة الباردة من غير نت مش عارفة مين صاحب البيانات.
+    const u = state.cloudUser;
+    const snapshot = { ...state, cloudUser: (u && u.id) ? { id: u.id, email: u.email || '', user_metadata: u.user_metadata || {} } : null };
+    localStorage.setItem(STORAGE_KEY, JSON.stringify(snapshot));
+  } catch (_) {}
+}
+
+// ===== مفيش نت ≠ السيرفر قال مفيش عيلة =====
+// ده كان سبب المشكلة: سحب فاشل كان بيتقري كأنه "مفيش عيلة"، فيطلع شاشة البداية.
+function isNetworkError(err) {
+  if (!err) return false;
+  if (err.name === 'AuthRetryableFetchError') return true;
+  const msg = String(err.message || err.error_description || err.details || err.name || '');
+  return /failed to fetch|fetch failed|networkerror|network error|load failed|err_internet|internet disconnected|timeout|timed out|aborted|offline/i.test(msg);
+}
+function withNetTimeout(promise, ms) {
+  return Promise.race([promise, new Promise((_, rej) => setTimeout(() => { const e = new Error('timeout'); e.name = 'TimeoutError'; rej(e); }, ms))]);
+}
+
+// خطأ مؤقت (شبكة/سيرفر مشغول) ولا خطأ دائم (صلاحيات/بيانات ناقصة)؟
+function isRetryableError(err) {
+  if (!err) return false;
+  if (isNetworkError(err)) return true;
+  const code = String(err.code || '');
+  if (!code) return true;                        // مش عارفين نوعه: جرّب تاني
+  return /^(08|53|57P|40)/.test(code);           // مشاكل اتصال أو موارد
+}
+
+let offlineToastShown = false, reconnectTimer = null;
+function markOffline() {
+  const wasOnline = state.online;
+  state.online = false;
+  if (wasOnline && !offlineToastShown) {
+    offlineToastShown = true;
+    toast('مفيش نت — بتشوف آخر حاجة اتحفظت على الموبايل، وأي حاجة جديدة هتتسجل وتترفع لما النت يرجع', 'err');
+  }
+  render(false);
+  scheduleReconnect();
+}
+// محاولة إعادة اتصال هادية كل 20 ثانية، بس لو الجهاز شايف إن فيه شبكة
+function scheduleReconnect() {
+  if (reconnectTimer) return;
+  reconnectTimer = setTimeout(async () => {
+    reconnectTimer = null;
+    if (navigator.onLine === false) { scheduleReconnect(); return; }
+    if (!state.cloudUser) return;
+    state.online = true;               // جرّب تاني؛ لو فشلت هترجع أوفلاين
+    const ok = await syncFromSupabase();
+    if (ok) { offlineToastShown = false; flushCloudQueue(); }
+    render(false);
+  }, 20000);
 }
 
 // ============================================================================
 // Cloud Sync & Realtime (Supabase)
 // ============================================================================
+// بيرجع true لو السحب نجح، و false لو مفيش نت أو حصل خطأ.
+// المهم: أي فشل بيسيب اللي على الموبايل زي ما هو، ومش بيلمس cloudFamily.
 async function syncFromSupabase() {
-  if (!sb || state.mode !== 'cloud' || !state.cloudUser) return;
+  if (!sb || state.mode !== 'cloud' || !state.cloudUser) return false;
+  if (!state.online) return false;
   try {
-    const { data: myMem } = await sb.from('family_members')
-      .select('family_id, role, status').eq('user_id', state.cloudUser.id).eq('status', 'active').limit(1).maybeSingle();
-    if (!myMem) { state.cloudFamily = null; render(false); return; }
+    const memRes = await withNetTimeout(sb.from('family_members')
+      .select('family_id, role, status').eq('user_id', state.cloudUser.id).eq('status', 'active').limit(1).maybeSingle(), 15000);
+    if (memRes && memRes.error) return syncFailed(memRes.error);
+    const myMem = memRes && memRes.data;
+    if (!myMem) {
+      // الحالة الوحيدة اللي فيها شاشة البداية: السيرفر ردّ رد سليم وقال مفيش عيلة
+      state.cloudFamily = null; saveCache(); render(false); return true;
+    }
 
     const fid = myMem.family_id;
-    const [fRes, mRes, cRes, sRes, tRes, bRes, rRes, dRes, gRes, iRes] = await Promise.all([
+    const rows = await withNetTimeout(Promise.all([
       sb.from('families').select('*').eq('id', fid).single(),
       sb.from('family_members').select('*').eq('family_id', fid).order('joined_at', { ascending: true }),
       sb.from('categories').select('*').eq('family_id', fid),
@@ -371,7 +436,9 @@ async function syncFromSupabase() {
       sb.from('debts').select('*').eq('family_id', fid),
       sb.from('savings_goals').select('*').eq('family_id', fid),
       sb.from('invitations').select('*').eq('family_id', fid)
-    ]);
+    ]), 20000);
+    if (rows.some(r => r && r.error)) return syncFailed((rows.find(r => r && r.error) || {}).error);
+    const [fRes, mRes, cRes, sRes, tRes, bRes, rRes, dRes, gRes, iRes] = rows;
 
     const memMap = new Map((mRes.data || []).map(m => [m.id, m.display_name]));
     const catMap = new Map((cRes.data || []).map(c => [c.id, c.name]));
@@ -405,11 +472,19 @@ async function syncFromSupabase() {
       invitations: (iRes.data || []).map(i => ({ id: i.id, userId: i.requester_user_id, name: i.requester_name, status: i.status }))
     };
 
+    saveCache();          // ← صورة العيلة بتتحفظ هنا، عشان الفتحة الجاية من غير نت
     subscribeRealtime(fid);
     render(false);
+    return true;
   } catch (e) {
-    toast('مشكلة في الاتصال بالسيرفر: ' + (e.message || e), 'err');
+    return syncFailed(e);
   }
+}
+function syncFailed(err) {
+  if (isNetworkError(err)) { markOffline(); return false; }
+  toast('مشكلة في الاتصال بالسيرفر: ' + ((err && err.message) || err), 'err');
+  render(false);
+  return false;
 }
 
 let rtTimer = null, rtInFlight = false, rtPending = false;
@@ -436,6 +511,12 @@ function subscribeRealtime(fid) {
     .on('postgres_changes', { event: '*', schema: 'public', table: 'invitations', filter: `family_id=eq.${fid}` }, () => scheduleRealtimeSync())
     .on('postgres_changes', { event: '*', schema: 'public', table: 'budgets', filter: `family_id=eq.${fid}` }, () => scheduleRealtimeSync())
     .subscribe();
+}
+
+function resubscribeRealtime() {
+  if (!sb || !state.online || !state.cloudFamily) return;
+  if (rtChannel) { try { sb.removeChannel(rtChannel); } catch (_) {} rtChannel = null; }
+  subscribeRealtime(state.cloudFamily.id);
 }
 
 function applyMatch(builder, match) {
@@ -495,27 +576,45 @@ async function flushCloudQueue() {
   if (flushInFlight) return;   // حارس: مفيش اتنين flush في نفس الوقت
   flushInFlight = true;
   try {
-    const remaining = []; let flushed = 0;
+    const remaining = []; let flushed = 0, dropped = 0;
     for (const q of state.syncQueue) {
       try {
+        // لو الكتابة اتسجلت على جهاز مش عارف فيه مين المستخدم، بنكمّل الـ id وقت الرفع
+        if (state.cloudUser && state.cloudUser.id) {
+          if (q.cloudRow && !q.cloudRow.created_by) q.cloudRow.created_by = state.cloudUser.id;
+          if (q.payload && (q.op === 'insert' || q.op === 'upsert') && q.payload.created_by === undefined) q.payload.created_by = state.cloudUser.id;
+        }
         const { error } = q.cloudRow
           ? await sb.from('transactions').upsert(q.cloudRow, { onConflict: 'family_id,idempotency_key' })
           : await execCloudWrite(q);
-        if (!error || isDuplicateError(error)) flushed++; else remaining.push(q);
+        if (!error || isDuplicateError(error)) { flushed++; continue; }
+        if (isRetryableError(error)) { remaining.push(q); continue; }
+        // خطأ دائم (صلاحيات/بيانات ناقصة): منسيبوش في الطابور للأبد
+        dropped++;
       } catch (_) { remaining.push(q); }
     }
     state.syncQueue = remaining; saveCache();
     if (flushed > 0) { toast(`اترفع ${flushed} تغيير للسحابة تمام`, 'ok'); await syncFromSupabase(); }
+    else if (dropped > 0) { toast(`فيه ${dropped} تغيير مش اترفع واتشال من الطابور — جرّبه تاني`, 'err'); render(false); }
     else render(false);
   } finally { flushInFlight = false; }
 }
 
-window.addEventListener('online', () => { state.online = true; flushCloudQueue(); render(false); });
-// رجوع التطبيق للمقدمة: محاولة رفع أي حاجة مستنية
-document.addEventListener('visibilitychange', () => {
-  if (document.visibilityState === 'visible' && state.online) flushCloudQueue();
+window.addEventListener('online', () => {
+  state.online = true; offlineToastShown = false;
+  render(false);
+  resubscribeRealtime();
+  if (state.cloudUser) { syncFromSupabase().then(ok => { if (ok) flushCloudQueue(); }); }
+  else flushCloudQueue();
 });
-window.addEventListener('offline', () => { state.online = false; render(false); });
+// رجوع التطبيق للمقدمة: سحب من السيرفر لو النت رجع، ورفع أي حاجة مستنية
+document.addEventListener('visibilitychange', () => {
+  if (document.visibilityState !== 'visible') return;
+  if (!state.online) { scheduleReconnect(); return; }
+  if (state.cloudUser) { syncFromSupabase().then(ok => { if (ok) flushCloudQueue(); }); }
+  else flushCloudQueue();
+});
+window.addEventListener('offline', () => { state.online = false; render(false); scheduleReconnect(); });
 
 function toggleTheme() {
   const cur = document.documentElement.getAttribute('data-theme');
@@ -760,6 +859,14 @@ function vAuth() {
 }
 
 let setupMode = 'choose';   // choose | new | join | waiting
+
+function vOfflineEmpty() {
+  return `<div class="card" style="max-width:520px;margin:14px auto">
+    <h2>📴 مفيش نت</h2>
+    <p class="mut">التطبيق مش قادر يوصل للسيرفر، ولسه مفيش بيانات محفوظة على الموبايل. أول ما النت يرجع هتلاقي عيلتك زي ما هي.</p>
+    <button type="button" class="go ac" id="retryNetBtn" style="width:100%">جرّب تاني</button>
+  </div>`;
+}
 
 function setupNewFamilyForm(defaultOwnerName) {
   return `
@@ -1118,8 +1225,15 @@ function render(preserveInput) {
   nb.className = 'sync-pill' + (state.online ? '' : ' offline');
   nb.textContent = state.mode === 'local' ? '● أوفلاين (على الموبايل)' : (state.online ? (qLen ? `● بيرفع ${qLen}...` : '● شغال نت · سحابة') : `○ مفيش نت (${qLen} مستنيين)`);
 
-  if (needsAuth) { $('#view').innerHTML = vAuth(); return; }
-  if (needsSetup) { $('#view').innerHTML = vFirstSetup(state.mode === 'cloud'); return; }
+  if (needsAuth) {
+    if (!state.online && !state.cloudUser) { $('#view').innerHTML = vOfflineEmpty(); return; }
+    $('#view').innerHTML = vAuth(); return;
+  }
+  if (needsSetup) {
+    // مفيش نت ومفيش أي حاجة متخزنة: نقولها صريح بدل ما نعرض شاشة "عيلة جديدة" كأن الحساب ضاع
+    if (state.mode === 'cloud' && !state.cloudFamily && !state.online && setupMode === 'choose') { $('#view').innerHTML = vOfflineEmpty(); return; }
+    $('#view').innerHTML = vFirstSetup(state.mode === 'cloud'); return;
+  }
 
   const fam = activeFamily(), P = periods(fam);
   if (pi >= P.length) pi = 0;
@@ -1394,15 +1508,32 @@ async function saveTx() {
       idempotency_key: idemKey, created_by: state.cloudUser.id, updated_by: state.cloudUser.id
     };
     if (editId) cloudRow.id = editId;
-    if (!state.online) {
+    const pendingTx = { id: editId || uuid(), idempotencyKey: idemKey, type: ty, amountP, cat: catObj?.name || 'أخرى', sub: subName, mem: memObj.name, date, note, sal: isSal, startsPeriod: startsNew, src: srcName, ts: Date.now(), syncStatus: 'pending' };
+    const keepPending = (msg) => {
       state.syncQueue.push({ idempotencyKey: idemKey, cloudRow });
-      fam.tx.unshift({ id: editId || uuid(), idempotencyKey: idemKey, type: ty, amountP, cat: catObj?.name || 'أخرى', sub: subName, mem: memObj.name, date, note, sal: isSal, startsPeriod: startsNew, src: srcName, ts: Date.now(), syncStatus: 'pending' });
+      applyPendingTx(fam, pendingTx, editId);
       saveCache(); $('#sheet').classList.remove('show'); render(false);
-      { const ar = ty === 'in' ? carryArithmetic(date) : null; toast(ar || 'اتحفظت على الموبايل وهتترفع لما النت يرجع', ar ? 'ok' : 'err'); }
-      announceBudgetAlerts(); return;
+      { const ar = ty === 'in' ? carryArithmetic(date) : null; toast(ar || msg, ar ? 'ok' : 'err'); }
+      announceBudgetAlerts();
+    };
+    if (!state.online) {
+      keepPending('اتحفظت على الموبايل وهتترفع لما النت يرجع');
+      return;
     }
-    const { error } = await sb.from('transactions').upsert(cloudRow, { onConflict: 'family_id,idempotency_key' });
-    if (error) { toast('مشكلة في الحفظ: ' + error.message, 'err'); return; }
+    let upErr = null;
+    try {
+      const r = await withNetTimeout(sb.from('transactions').upsert(cloudRow, { onConflict: 'family_id,idempotency_key' }), 15000);
+      upErr = r && r.error;
+    } catch (e) { upErr = e; }
+    if (upErr) {
+      // النت قطع في نص الحفظ: الحركة مبتضيعش — بتتحفظ على الموبايل وتترفع لوحدها بعدين
+      if (isNetworkError(upErr) || upErr.name === 'TimeoutError') {
+        keepPending('مفيش نت — اتسجلت على الموبايل وهتترفع لما النت يرجع');
+        markOffline();
+        return;
+      }
+      toast('مشكلة في الحفظ: ' + upErr.message, 'err'); return;
+    }
     $('#sheet').classList.remove('show'); await syncFromSupabase();
     { const ar = ty === 'in' ? carryArithmetic(date) : null; toast(ar || 'اتسجلت واتبعتت للعيلة تمام', 'ok'); }
     announceBudgetAlerts(); return;
@@ -1416,6 +1547,12 @@ async function saveTx() {
   saveCache(); $('#sheet').classList.remove('show'); render(false);
   { const ar = ty === 'in' ? carryArithmetic(date) : null; toast(ar || 'اتحفظت تمام', 'ok'); }
   announceBudgetAlerts();
+}
+
+// الحركة المعلّقة بتتحط في مكانها: لو تعديل بنستبدل، لو جديدة بنحطها فوق
+function applyPendingTx(fam, tx, editId) {
+  if (editId) { const ix = fam.tx.findIndex(x => x.id === editId); if (ix !== -1) { fam.tx[ix] = tx; return; } }
+  fam.tx.unshift(tx);
 }
 
 function toast(msg, kind) {
@@ -1435,10 +1572,16 @@ document.addEventListener('click', async e => {
   else if (b.id === 'micBtn') startVoiceEntry();
   else if (b.id === 'save') await saveTx();
   else if (b.id === 'themeBtn') toggleTheme();
+  else if (b.id === 'retryNetBtn') {
+    state.online = navigator.onLine !== false;
+    render(false);
+    if (state.cloudUser) { const ok = await syncFromSupabase(); if (ok) { offlineToastShown = false; flushCloudQueue(); } render(false); }
+  }
   else if (b.id === 'useLocalBtn') { state.mode = 'local'; saveCache(); render(false); }
   else if (b.id === 'goCloudBtn' || b.id === 'goCloudTopBtn') {
     if (!sb) { toast('مكتبة Supabase مش محمّلة — افتح الصفحة والنت شغال وجرّب تاني', 'err'); return; }
-    const user = await restoreSession();
+    const r = await restoreSession();
+    const user = r.user;
     state.mode = 'cloud'; state.authChecked = true;
     if (user) {
       state.cloudUser = user;
@@ -1730,33 +1873,81 @@ $('#f-src-add').onclick = () => {
 };
 $('#sheet').addEventListener('click', e => { if (e.target.id === 'sheet') $('#sheet').classList.remove('show'); });
 
-(async () => {
-  loadCache();
-  state.authChecked = false;
-  if (sb) {
-    const user = await restoreSession();
-    if (user) { state.cloudUser = user; state.mode = 'cloud'; }
-    else { state.cloudUser = null; }
-    state.authChecked = true;
-    if (state.cloudUser) { await syncFromSupabase(); flushCloudQueue(); }
-    try {
-      sb.auth.onAuthStateChange((evt, session) => {
-        if (evt === 'SIGNED_OUT') { state.cloudUser = null; state.cloudFamily = null; saveCache(); render(false); return; }
-        if (session && session.user) {
-          state.cloudUser = session.user;
-          if (evt === 'SIGNED_IN' || evt === 'TOKEN_REFRESHED' || evt === 'INITIAL_SESSION') { saveCache(); render(false); }
-        }
-      });
-    } catch (_) {}
-  } else {
-    state.authChecked = true;
-  }
-  render(false);
+function setupAuthListener() {
+  if (!sb) return;
+  try {
+    sb.auth.onAuthStateChange((evt, session) => {
+      if (evt === 'SIGNED_OUT') {
+        // الخروج الحقيقي بيتعامل معاه من زرار تسجيل الخروج.
+        // لو الإشارة جاية والنت واقف، دي مش خروج — بنسيب البيانات زي ما هي.
+        if (!state.online) return;
+        state.cloudUser = null; state.cloudFamily = null; saveCache(); render(false); return;
+      }
+      if (session && session.user) {
+        state.cloudUser = session.user;
+        if (evt === 'SIGNED_IN' || evt === 'TOKEN_REFRESHED' || evt === 'INITIAL_SESSION') { saveCache(); render(false); }
+      }
+    });
+  } catch (_) {}
+}
+
+function afterBoot() {
   announceBudgetAlerts();
   checkRecurringReminders();
   document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') { render(false); checkRecurringReminders(); } });
   if (SpeechRec) { const mb = $('#micBtn'); if (mb) mb.style.display = ''; }
   if ('serviceWorker' in navigator) navigator.serviceWorker.register('./sw.js').catch(() => {});
+}
+
+(async () => {
+  loadCache();
+  state.authChecked = false;
+
+  const cachedFamily = (state.cloudFamily && state.cloudFamily.id) ? state.cloudFamily : null;
+  const cachedUser = state.cloudUser || null;
+
+  // ١) لو فيه صورة محفوظة على الموبايل، اعرضها فورًا.
+  //    ده اللي بيمنع الشاشة الفاضية والانتظار ١١ ثانية وإنت من غير نت.
+  if (cachedFamily && cachedUser) {
+    state.mode = 'cloud';
+    state.cloudUser = cachedUser;
+    state.authChecked = true;
+    render(false);
+  } else {
+    render(false);           // شاشة "لحظة… بنفتح حسابك"
+  }
+
+  // ٢) الجهاز نفسه شايف إن مفيش شبكة: مفيش داعي نستنى أي طلب
+  if (sb && navigator.onLine === false) {
+    state.online = false;
+    state.authChecked = true;
+    render(false);
+    setupAuthListener();
+    afterBoot();
+    return;
+  }
+
+  if (sb) {
+    const r = await restoreSession();
+    if (r.user) { state.cloudUser = r.user; state.mode = 'cloud'; }
+    else if (r.networkError) {
+      // الشبكة بايظة مش الحساب: نكمّل بالكاش ومش بنطلع المستخدم بره
+      if (cachedFamily) { state.cloudUser = cachedUser; state.mode = 'cloud'; }
+      state.online = false;
+    } else {
+      // مفيش جلسة حقيقية (اتسجل خروج أو التوكن اترفض) — هنا بس شاشة الدخول
+      state.cloudUser = null;
+    }
+    state.authChecked = true;
+    if (state.cloudUser) { await syncFromSupabase(); flushCloudQueue(); }
+  } else {
+    // مكتبة السحابة مش محمّلة: نكمّل بالكاش بدل شاشة دخول
+    if (cachedFamily) { state.mode = 'cloud'; state.cloudUser = cachedUser; }
+    state.authChecked = true;
+  }
+  render(false);
+  setupAuthListener();
+  afterBoot();
 })();
 </script>
 </body>

@@ -1,5 +1,7 @@
-const CACHE_NAME = 'masroufi-cache-v3';
-const ASSETS = ['./index.html', './manifest.json', './icon-192.png', './icon-512.png', './icon-512-maskable.png'];
+const CACHE_NAME = 'masroufi-cache-v4';
+const ASSETS = ['./index.html', './manifest.json', './supabase.min.js', './icon-192.png', './icon-512.png', './icon-512-maskable.png'];
+// لو الشبكة علّقت (نت ضعيف أو سيرفر نايم) منستناش أكتر من كده وبنفتح من الكاش
+const SHELL_TIMEOUT = 4000;
 
 self.addEventListener('install', event => {
   event.waitUntil(
@@ -27,15 +29,27 @@ self.addEventListener('fetch', event => {
     url.pathname.endsWith('/index.html');
 
   if (isShell) {
-    event.respondWith(
-      fetch(event.request)
-        .then(res => {
-          const copy = res.clone();
-          caches.open(CACHE_NAME).then(cache => cache.put('./index.html', copy));
-          return res;
-        })
-        .catch(() => caches.match('./index.html'))
-    );
+    const net = fetch(event.request).then(res => {
+      if (res && res.ok) {
+        const copy = res.clone();
+        caches.open(CACHE_NAME).then(cache => cache.put('./index.html', copy)).catch(() => {});
+      }
+      return res;
+    });
+    net.catch(() => {});   // عشان ميبقاش فيه unhandled rejection لو استخدمنا الكاش بدلها
+
+    event.respondWith((async () => {
+      const cached = await caches.match('./index.html');
+      if (!cached) return net;                 // مفيش كاش خالص: مفيش بديل غير الشبكة
+      try {
+        return await Promise.race([
+          net,
+          new Promise((_, rej) => setTimeout(() => rej(new Error('timeout')), SHELL_TIMEOUT))
+        ]);
+      } catch (_) {
+        return cached;                          // نت واقف أو بطيء: افتح من الكاش
+      }
+    })());
     return;
   }
 
