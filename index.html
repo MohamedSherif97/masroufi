@@ -1,0 +1,1084 @@
+<!DOCTYPE html>
+<html lang="ar" dir="rtl">
+<head>
+<meta charset="utf-8">
+<title>مصروفي – متابعة مصروفات العيلة</title>
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#4F46E5">
+<link rel="manifest" href="./manifest.json">
+<link href="https://fonts.googleapis.com/css2?family=Cairo:wght@400;600;700;800&display=swap" rel="stylesheet">
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2/dist/umd/supabase.min.js"></script>
+<style>
+:root{
+  --bg:#F3F5F9;--card:#FFFFFF;--tx:#141A26;--mut:#6B7488;--line:#E3E7EF;
+  --g:#16A34A;--gs:#DCFCE7;--r:#E11D48;--rs:#FFE4EA;--w:#D97706;--ws:#FEF3C7;
+  --ac:#4F46E5;--ac2:#7C3AED;--sh:0 4px 16px rgba(20,26,38,.05);
+  box-sizing:border-box;
+}
+@media (prefers-color-scheme:dark){
+  :root:not([data-theme="light"]){
+    --bg:#0D1119;--card:#171D2A;--tx:#EEF1F7;--mut:#8F9AB0;--line:#262E40;
+    --g:#34D399;--gs:#10281F;--r:#FB7185;--rs:#2E131B;--w:#FBBF24;--ws:#2B2110;
+    --ac:#818CF8;--ac2:#A78BFA;--sh:0 6px 20px rgba(0,0,0,.28);color-scheme:dark;
+  }
+}
+:root[data-theme="dark"]{
+  --bg:#0D1119;--card:#171D2A;--tx:#EEF1F7;--mut:#8F9AB0;--line:#262E40;
+  --g:#34D399;--gs:#10281F;--r:#FB7185;--rs:#2E131B;--w:#FBBF24;--ws:#2B2110;
+  --ac:#818CF8;--ac2:#A78BFA;--sh:0 6px 20px rgba(0,0,0,.28);color-scheme:dark;
+}
+*{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
+body{
+  margin:0;background:var(--bg);color:var(--tx);
+  font-family:'Cairo',Tahoma,system-ui,sans-serif;
+  padding-top:env(safe-area-inset-top,0px);
+  padding-bottom:calc(96px + env(safe-area-inset-bottom,0px));
+  transition:background .2s ease,color .2s ease;
+}
+.wrap{max-width:960px;margin:0 auto;padding:14px 16px}
+header{display:flex;align-items:center;justify-content:space-between;gap:10px;margin-bottom:14px;flex-wrap:wrap}
+.brand{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+h1{font-size:21px;margin:0;font-weight:800}
+.hdr-actions{display:flex;align-items:center;gap:8px;flex:1;justify-content:flex-end;min-width:210px}
+select,input{
+  font:inherit;color:var(--tx);background:var(--card);border:1px solid var(--line);
+  border-radius:12px;padding:10px 12px;width:100%;outline:none;transition:border-color .15s;
+}
+input:focus,select:focus{border-color:var(--ac)}
+header select{width:auto;max-width:230px;font-size:13px;padding:8px 12px;font-weight:600}
+.icon-btn{
+  background:var(--card);border:1px solid var(--line);color:var(--tx);
+  border-radius:12px;width:38px;height:38px;display:grid;place-items:center;
+  cursor:pointer;font-size:16px;flex:none;
+}
+.sync-pill{
+  display:inline-flex;align-items:center;gap:6px;font-size:11.5px;font-weight:700;
+  padding:5px 11px;border-radius:999px;background:var(--gs);color:var(--g);border:0;cursor:pointer;font-family:inherit;
+}
+.sync-pill.offline{background:var(--ws);color:var(--w)}
+.grid{display:grid;grid-template-columns:1fr;gap:12px}
+@media (min-width:740px){.grid-2{display:grid;grid-template-columns:1fr 1fr;gap:12px;align-items:start}}
+.card{background:var(--card);border:1px solid var(--line);border-radius:20px;padding:16px;box-shadow:var(--sh);margin-bottom:12px}
+.grid-2 .card{margin-bottom:0}
+.hero{background:linear-gradient(135deg,var(--ac),var(--ac2));color:#fff;border:0}
+.hero small{opacity:.88;font-size:13px}
+.hero .big{font-size:32px;font-weight:800;line-height:1.25;margin-top:2px}
+.row{display:flex;gap:10px}.row>*{flex:1}
+.kpi{border-radius:16px;padding:12px;font-weight:700}
+.kpi small{display:block;font-weight:600;opacity:.9;font-size:12px;margin-bottom:2px}
+.in{background:var(--gs);color:var(--g)}.out{background:var(--rs);color:var(--r)}
+.hero-prog{margin-top:12px;background:rgba(255,255,255,.18);border-radius:999px;height:8px;overflow:hidden}
+.hero-prog i{display:block;height:100%;border-radius:999px;background:#fff;transition:width .3s ease}
+.hero-meta{display:flex;justify-content:space-between;font-size:12px;opacity:.9;margin-top:6px}
+.stats-strip{display:grid;grid-template-columns:repeat(3,1fr);gap:8px;margin-bottom:12px}
+@media (max-width:480px){.stats-strip{grid-template-columns:1fr}}
+.stat-mini{background:var(--card);border:1px solid var(--line);border-radius:16px;padding:12px 14px;box-shadow:var(--sh)}
+.stat-mini small{display:block;color:var(--mut);font-size:12px}
+.stat-mini b{font-size:16px;font-weight:800;display:block;margin-top:2px}
+.alert-banner{background:var(--ws);color:var(--w);border:1px solid rgba(217,119,6,.25);border-radius:16px;padding:11px 14px;font-size:13px;font-weight:700;margin-bottom:10px;display:flex;align-items:center;gap:8px}
+.alert-banner.danger{background:var(--rs);color:var(--r);border-color:rgba(225,29,72,.25)}
+h2{font-size:15px;margin:0 0 12px;font-weight:800;display:flex;align-items:center;gap:6px}
+.legend div,.li{display:flex;align-items:center;gap:8px;padding:7px 0;font-size:14px}
+.dot{width:10px;height:10px;border-radius:50%;flex:none}
+.sp{flex:1;min-width:0}
+.mut{color:var(--mut);font-size:12px}
+.bar{height:8px;border-radius:6px;background:var(--line);overflow:hidden;margin-top:4px}
+.bar i{display:block;height:100%;border-radius:6px;background:linear-gradient(90deg,var(--ac),var(--ac2))}
+.bar.ok i{background:var(--g)}.bar.warn i{background:var(--w)}.bar.danger i{background:var(--r)}
+.subtabs{display:flex;gap:6px;overflow-x:auto;padding-bottom:6px;margin-bottom:12px}
+.subtabs button{border:1px solid var(--line);background:var(--card);color:var(--mut);font:inherit;font-size:13px;font-weight:700;padding:8px 14px;border-radius:12px;cursor:pointer;white-space:nowrap}
+.subtabs button.on{background:var(--ac);color:#fff;border-color:var(--ac)}
+.filters{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-bottom:12px}
+.filters .full{grid-column:1 / -1}
+@media (min-width:600px){.filters{grid-template-columns:2fr 1fr 1fr 1fr}.filters .full{grid-column:auto}}
+.tx{display:flex;align-items:center;gap:10px;padding:12px 0;border-top:1px solid var(--line)}
+.tx:first-child{border-top:0;padding-top:2px}
+.ic{width:40px;height:40px;border-radius:13px;display:grid;place-items:center;font-size:17px;flex:none}
+.amt{font-weight:800;white-space:nowrap;font-size:14.5px}
+.tx-actions{display:flex;align-items:center;gap:2px}
+.x{background:none;border:0;color:var(--mut);font-size:16px;padding:6px 8px;cursor:pointer;border-radius:8px;font-family:inherit}
+.x:hover{background:var(--bg);color:var(--tx)}
+.x.danger{color:var(--r);font-weight:700;font-size:12.5px}
+nav{position:fixed;inset:auto 0 0 0;background:var(--card);border-top:1px solid var(--line);display:flex;justify-content:space-around;align-items:center;padding:8px 8px calc(8px + env(safe-area-inset-bottom,0px));z-index:15}
+nav button{background:none;border:0;color:var(--mut);font:inherit;font-size:11.5px;display:flex;flex-direction:column;align-items:center;gap:2px;cursor:pointer;flex:1}
+nav button.on{color:var(--ac);font-weight:700}
+nav b{font-size:20px;font-weight:400;line-height:1.1}
+#fab{flex:none;width:58px;height:58px;border-radius:50%;margin-top:-30px;background:linear-gradient(135deg,var(--ac),var(--ac2));color:#fff;font-size:30px;box-shadow:0 6px 18px rgba(79,70,229,.45);justify-content:center}
+#sheet{position:fixed;inset:0;background:rgba(0,0,0,.52);display:none;align-items:flex-end;justify-content:center;z-index:30}
+#sheet.show{display:flex}
+#sheet .pan{background:var(--card);width:100%;max-width:560px;border-radius:24px 24px 0 0;padding:18px 16px calc(18px + env(safe-area-inset-bottom,0px));max-height:92vh;overflow:auto}
+.seg{display:flex;background:var(--bg);border-radius:14px;padding:4px;margin-bottom:12px}
+.seg button{flex:1;border:0;background:none;font:inherit;font-weight:700;padding:10px;border-radius:11px;color:var(--mut);cursor:pointer}
+.seg button.on.i{background:var(--g);color:#fff}.seg button.on.o{background:var(--r);color:#fff}
+label{display:block;font-size:12px;color:var(--mut);margin:10px 0 4px;font-weight:600}
+.go{width:100%;margin-top:14px;border:0;border-radius:14px;padding:13px;font:inherit;font-weight:800;font-size:16px;color:#fff;background:var(--r);cursor:pointer}
+.go.i{background:var(--g)}.go.ac{background:linear-gradient(135deg,var(--ac),var(--ac2))}
+.chip{display:inline-flex;align-items:center;gap:4px;background:var(--bg);border:1px solid var(--line);border-radius:20px;padding:4px 8px 4px 12px;margin:3px;font-size:13px}
+.chip.arch{opacity:.6;text-decoration:line-through}
+.chip .x{padding:0 4px;font-size:14px}
+.add{display:flex;gap:8px;margin-top:10px}
+.add button{border:0;border-radius:12px;background:var(--ac);color:#fff;font:inherit;font-weight:700;padding:0 16px;cursor:pointer;white-space:nowrap}
+.btn-sec{border:1px solid var(--line);background:var(--bg);color:var(--tx);border-radius:12px;padding:8px 13px;font:inherit;font-size:12.5px;font-weight:700;cursor:pointer}
+.btn-ok{border:0;background:var(--g);color:#fff;border-radius:10px;padding:6px 12px;font:inherit;font-size:12px;font-weight:700;cursor:pointer}
+.btn-no{border:0;background:var(--r);color:#fff;border-radius:10px;padding:6px 12px;font:inherit;font-size:12px;font-weight:700;cursor:pointer}
+.badge{font-size:11px;font-weight:700;padding:2px 8px;border-radius:999px;background:var(--bg);border:1px solid var(--line)}
+.badge.owner{background:rgba(79,70,229,.12);color:var(--ac);border-color:rgba(79,70,229,.25)}
+.badge.pend{background:var(--ws);color:var(--w);border-color:transparent}
+.empty{text-align:center;color:var(--mut);padding:26px 12px;font-size:14px;line-height:1.7}
+.note{background:var(--bg);border:1px solid var(--line);border-radius:14px;padding:12px 14px;font-size:12.5px;color:var(--mut);line-height:1.7}
+.chk{display:flex;align-items:center;gap:8px;margin-top:10px;font-size:13.5px;cursor:pointer}
+.chk input{width:auto}
+.toast{position:fixed;top:14px;inset-inline:14px;max-width:520px;margin:0 auto;z-index:50;border-radius:14px;padding:11px 14px;font-size:13px;font-weight:700;box-shadow:var(--sh)}
+.toast.err{background:var(--rs);color:var(--r);border:1px solid rgba(225,29,72,.25)}
+.toast.ok{background:var(--gs);color:var(--g);border:1px solid rgba(22,163,74,.25)}
+.tbl{width:100%;border-collapse:collapse;font-size:13px}
+.tbl th,.tbl td{padding:9px 8px;border-bottom:1px solid var(--line);text-align:right}
+.tbl th{color:var(--mut);font-weight:700}
+@media print{
+  nav,#fab,.hdr-actions,#netBtn,.subtabs,.btn-sec,.btn-ok,.btn-no,.x{display:none!important}
+  body{background:#fff;color:#000;padding:0}
+  .card{box-shadow:none;border:1px solid #ddd}
+}
+</style>
+</head>
+<body>
+<div class="wrap">
+  <header>
+    <div class="brand">
+      <h1>💰 مصروفي</h1>
+      <button id="netBtn" type="button" class="sync-pill">● شغال نت · متزامن</button>
+    </div>
+    <div class="hdr-actions">
+      <select id="per" aria-label="الفترة المالية"></select>
+      <button id="themeBtn" class="icon-btn" type="button" title="تغيير الشكل (فاتح / غامق)" aria-label="تغيير الشكل">🌓</button>
+    </div>
+  </header>
+  <main id="view"></main>
+</div>
+
+<nav id="bottomNav" aria-label="القائمة الرئيسية">
+  <button type="button" data-t="sum" class="on"><b>📊</b>الملخص</button>
+  <button type="button" data-t="log"><b>🧾</b>السجل</button>
+  <button type="button" id="fab" aria-label="سجل حركة جديدة">+</button>
+  <button type="button" data-t="plan"><b>🎯</b>التخطيط</button>
+  <button type="button" data-t="more"><b>☰</b>المزيد</button>
+</nav>
+
+<div id="sheet" role="dialog" aria-modal="true" aria-labelledby="sheetTitle">
+  <div class="pan">
+    <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:10px">
+      <h2 id="sheetTitle" style="margin:0">سجّل حركة جديدة</h2>
+      <button type="button" class="x" id="cancelTop" aria-label="قفل">✕</button>
+    </div>
+    <div class="seg">
+      <button type="button" class="o on" data-ty="out">مصروف</button>
+      <button type="button" class="i" data-ty="in">قبض / دخل</button>
+    </div>
+    <label for="f-amt">المبلغ (ج.م)</label>
+    <input id="f-amt" type="number" inputmode="decimal" min="0.01" step="0.01" placeholder="0">
+
+    <div id="f-out">
+      <label for="f-cat">القسم</label>
+      <select id="f-cat"></select>
+      <label for="f-sub">البند</label>
+      <select id="f-sub"></select>
+    </div>
+
+    <div id="f-in" style="display:none">
+      <label class="chk"><input type="checkbox" id="f-sal"><span>ده المرتب</span></label>
+      <label class="chk" id="f-sal-mode-wrap" style="display:none;padding-inline-start:22px">
+        <input type="checkbox" id="f-sal-period" checked>
+        <span>ابدأ شهر جديد (فترة جديدة) من اليوم ده</span>
+      </label>
+    </div>
+
+    <label for="f-mem">مين اللي صرف / قبض</label>
+    <select id="f-mem"></select>
+    <label for="f-date">التاريخ</label>
+    <input id="f-date" type="date">
+    <label for="f-note">ملاحظة (اختياري)</label>
+    <input id="f-note" maxlength="120" placeholder="مثلاً: فاتورة الكهربا">
+
+    <button type="button" class="go" id="save">حفظ المصروف</button>
+    <button type="button" class="x" id="cancel" style="width:100%;margin-top:6px;font-size:14px">إلغاء</button>
+  </div>
+</div>
+
+<script>
+const SUPABASE_URL = 'https://ahpgajvtsefhidfrwarj.supabase.co';
+const SUPABASE_KEY = 'sb_publishable_0ZHvTBC4lSTVg4oIpETRuw_UgM5QhWL';
+let sb = null;
+try {
+  if (window.supabase && window.supabase.createClient) {
+    sb = window.supabase.createClient(SUPABASE_URL, SUPABASE_KEY);
+  }
+} catch (_) { sb = null; }
+
+const STORAGE_KEY = 'masroufi_eg_prod_v2';
+const THEME_KEY = 'masroufi_theme';
+const COL = ['#4F46E5','#E11D48','#F59E0B','#16A34A','#06B6D4','#7C3AED','#EC4899','#84CC16','#F97316','#64748B'];
+
+const $ = s => document.querySelector(s);
+const esc = s => String(s == null ? '' : s).replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const toPiasters = n => Math.round((Number(n) || 0) * 100);
+const fromPiasters = p => p / 100;
+const fmt = p => Math.round(fromPiasters(p)).toLocaleString('en-US') + ' ج.م';
+const fmtExact = p => fromPiasters(p).toLocaleString('en-US', { maximumFractionDigits: 2 }) + ' ج.م';
+const uuid = () => (crypto && crypto.randomUUID) ? crypto.randomUUID() : ('00000000-0000-4000-8000-' + Date.now().toString(16).padStart(12, '0').slice(-12));
+const today = () => {
+  const d = new Date();
+  return d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0');
+};
+const dl = d => {
+  if (!d || !/^\d{4}-\d{2}-\d{2}$/.test(d)) return d || '—';
+  const [y, m, day] = d.split('-').map(Number);
+  return new Date(Date.UTC(y, m - 1, day, 12, 0, 0)).toLocaleDateString('ar-EG', { day: 'numeric', month: 'short', timeZone: 'UTC' });
+};
+const daysBetween = (d1, d2) => {
+  const [y1, m1, day1] = d1.split('-').map(Number);
+  const [y2, m2, day2] = d2.split('-').map(Number);
+  return Math.max(1, Math.round((Date.UTC(y2, m2 - 1, day2) - Date.UTC(y1, m1 - 1, day1)) / 86400000) + 1);
+};
+function addInterval(dateStr, freq) {
+  const [y, m, d] = dateStr.split('-').map(Number);
+  const dt = new Date(Date.UTC(y, m - 1, d, 12, 0, 0));
+  if (freq === 'weekly') dt.setUTCDate(dt.getUTCDate() + 7);
+  else if (freq === 'yearly') dt.setUTCFullYear(dt.getUTCFullYear() + 1);
+  else dt.setUTCMonth(dt.getUTCMonth() + 1);
+  return dt.toISOString().slice(0, 10);
+}
+
+const defaultLocalState = () => ({
+  mode: sb ? 'cloud' : 'local',
+  setupDone: false,
+  online: navigator.onLine !== false,
+  cloudUser: null,
+  cloudFamily: null,
+  userName: '',
+  families: [{
+    id: 'fam_local', name: '', inviteCode: 'LOCAL',
+    members: [],
+    cats: [
+      { id: 'c1', name: 'البيت', archived: false, subs: ['فواتير', 'صيانة', 'أكل وشرب', 'أخرى'] },
+      { id: 'c2', name: 'المواصلات', archived: false, subs: ['بنزين', 'صيانة العربية', 'أخرى'] },
+      { id: 'c3', name: 'التعليم', archived: false, subs: ['مصاريف مدارس', 'دروس', 'أخرى'] },
+      { id: 'c4', name: 'الصحة', archived: false, subs: ['دكتور', 'أدوية', 'أخرى'] },
+      { id: 'c5', name: 'الترفيه', archived: false, subs: ['خروجات', 'اشتراكات', 'أخرى'] },
+      { id: 'c6', name: 'أخرى', archived: false, subs: ['متفرقات'] }
+    ],
+    invitations: [], tx: [], budgets: [], recurring: [], debts: [], goals: [], auditLogs: []
+  }],
+  syncQueue: []
+});
+
+let state = defaultLocalState();
+let setupDraftMembers = [];
+let editingMemberId = null;
+let tab = 'sum', planSub = 'budgets', moreSub = 'reports', reportMode = 'period', authMode = 'login';
+let pi = 0, ty = 'out', editId = null, smartAnswer = null, rtChannel = null;
+let filters = { q: '', type: 'all', mem: 'all', cat: 'all', sort: 'newest' };
+
+function activeUser() {
+  if (state.mode === 'cloud' && state.cloudUser) return { id: state.cloudUser.id, name: state.cloudUser.user_metadata?.full_name || state.cloudUser.email };
+  return { id: 'u_local', name: state.userName || 'أنا' };
+}
+function activeFamily() {
+  if (state.mode === 'cloud' && state.cloudFamily) return state.cloudFamily;
+  return state.families[0];
+}
+function currentMembership() {
+  const fam = activeFamily();
+  const uid = activeUser()?.id;
+  return fam.members.find(m => m.userId === uid && !m.archived) || null;
+}
+function isOwner() { return state.mode === 'local' ? true : !!(currentMembership()?.role === 'owner'); }
+
+function loadCache() {
+  try {
+    const raw = localStorage.getItem(STORAGE_KEY);
+    if (raw) {
+      const p = JSON.parse(raw);
+      if (p && Array.isArray(p.families)) state = { ...defaultLocalState(), ...p, online: navigator.onLine !== false };
+    }
+    const th = localStorage.getItem(THEME_KEY);
+    if (th === 'dark' || th === 'light') document.documentElement.setAttribute('data-theme', th);
+  } catch (_) {}
+}
+function saveCache() {
+  try { localStorage.setItem(STORAGE_KEY, JSON.stringify({ ...state, cloudUser: null })); } catch (_) {}
+}
+
+// ============================================================================
+// Cloud Sync & Realtime (Supabase)
+// ============================================================================
+async function syncFromSupabase() {
+  if (!sb || state.mode !== 'cloud' || !state.cloudUser) return;
+  try {
+    const { data: myMem } = await sb.from('family_members')
+      .select('family_id, role, status').eq('user_id', state.cloudUser.id).eq('status', 'active').limit(1).maybeSingle();
+    if (!myMem) { state.cloudFamily = null; render(false); return; }
+
+    const fid = myMem.family_id;
+    const [fRes, mRes, cRes, sRes, tRes, bRes, rRes, dRes, gRes, iRes] = await Promise.all([
+      sb.from('families').select('*').eq('id', fid).single(),
+      sb.from('family_members').select('*').eq('family_id', fid).order('joined_at', { ascending: true }),
+      sb.from('categories').select('*').eq('family_id', fid),
+      sb.from('subcategories').select('*').eq('family_id', fid),
+      sb.from('transactions').select('*').eq('family_id', fid).is('deleted_at', null).order('tx_date', { ascending: false }),
+      sb.from('budgets').select('*').eq('family_id', fid),
+      sb.from('recurring_transactions').select('*').eq('family_id', fid),
+      sb.from('debts').select('*').eq('family_id', fid),
+      sb.from('savings_goals').select('*').eq('family_id', fid),
+      sb.from('invitations').select('*').eq('family_id', fid)
+    ]);
+
+    const memMap = new Map((mRes.data || []).map(m => [m.id, m.display_name]));
+    const catMap = new Map((cRes.data || []).map(c => [c.id, c.name]));
+    const subMap = new Map((sRes.data || []).map(s => [s.id, s.name]));
+
+    state.cloudFamily = {
+      id: fid,
+      name: fRes.data?.name || 'عيلتي',
+      inviteCode: fRes.data?.invite_code || '',
+      members: (mRes.data || []).map(m => ({ id: m.id, userId: m.user_id, name: m.display_name, role: m.role, archived: m.status === 'archived' })),
+      cats: (cRes.data || []).map(c => ({
+        id: c.id, name: c.name, archived: c.is_archived,
+        subs: (sRes.data || []).filter(s => s.category_id === c.id && !s.is_archived).map(s => s.name)
+      })),
+      tx: (tRes.data || []).map(t => ({
+        id: t.id, idempotencyKey: t.idempotency_key, type: t.type, amountP: t.amount_piasters,
+        catId: t.category_id, subId: t.subcategory_id, memId: t.member_id,
+        cat: catMap.get(t.category_id) || 'أخرى', sub: subMap.get(t.subcategory_id) || 'أخرى',
+        mem: memMap.get(t.member_id) || '—', date: t.tx_date, note: t.note || '',
+        sal: t.is_salary, startsPeriod: t.starts_new_period,
+        ts: new Date(t.created_at).getTime(), syncStatus: 'synced'
+      })),
+      budgets: (bRes.data || []).map(b => ({ id: b.id, catId: b.category_id, catName: catMap.get(b.category_id) || 'أخرى', limitP: b.limit_piasters })),
+      recurring: (rRes.data || []).map(r => ({
+        id: r.id, title: r.title, amountP: r.amount_piasters, catId: r.category_id, memId: r.member_id,
+        catName: catMap.get(r.category_id) || 'أخرى', subName: 'فواتير', memName: memMap.get(r.member_id) || '—',
+        freq: r.frequency, nextDueDate: r.next_due_date
+      })),
+      debts: (dRes.data || []).map(d => ({ id: d.id, direction: d.direction, person: d.person_name, totalP: d.total_piasters, paidP: d.paid_piasters, date: d.debt_date, dueDate: d.due_date })),
+      goals: (gRes.data || []).map(g => ({ id: g.id, title: g.title, targetP: g.target_piasters, savedP: g.saved_piasters, targetDate: g.target_date })),
+      invitations: (iRes.data || []).map(i => ({ id: i.id, userId: i.requester_user_id, name: i.requester_name, status: i.status }))
+    };
+
+    subscribeRealtime(fid);
+    render(false);
+  } catch (e) {
+    toast('مشكلة في الاتصال بالسيرفر: ' + (e.message || e), 'err');
+  }
+}
+
+function subscribeRealtime(fid) {
+  if (!sb || rtChannel) return;
+  rtChannel = sb.channel('masroufi-fam-' + fid)
+    .on('postgres_changes', { event: '*', schema: 'public', table: 'transactions', filter: `family_id=eq.${fid}` }, () => syncFromSupabase())
+    .on('postgres_changes', { event: '*', schema: 'public', table: 'family_members', filter: `family_id=eq.${fid}` }, () => syncFromSupabase())
+    .on('postgres_changes', { event: '*', schema: 'public', table: 'invitations', filter: `family_id=eq.${fid}` }, () => syncFromSupabase())
+    .on('postgres_changes', { event: '*', schema: 'public', table: 'budgets', filter: `family_id=eq.${fid}` }, () => syncFromSupabase())
+    .subscribe();
+}
+
+async function flushCloudQueue() {
+  if (!sb || state.mode !== 'cloud' || !state.online || !state.syncQueue.length || !state.cloudFamily) return;
+  const remaining = []; let flushed = 0;
+  for (const q of state.syncQueue) {
+    try {
+      const { error } = await sb.from('transactions').upsert(q.cloudRow, { onConflict: 'family_id,idempotency_key' });
+      if (error) remaining.push(q); else flushed++;
+    } catch (_) { remaining.push(q); }
+  }
+  state.syncQueue = remaining; saveCache();
+  if (flushed > 0) { toast(`اترفعت ${flushed} حركة للسحابة تمام`, 'ok'); await syncFromSupabase(); }
+}
+
+window.addEventListener('online', () => { state.online = true; flushCloudQueue(); render(false); });
+window.addEventListener('offline', () => { state.online = false; render(false); });
+
+function toggleTheme() {
+  const cur = document.documentElement.getAttribute('data-theme');
+  const next = cur === 'dark' ? 'light' : cur === 'light' ? '' : 'dark';
+  if (next) document.documentElement.setAttribute('data-theme', next);
+  else document.documentElement.removeAttribute('data-theme');
+  try { if (next) localStorage.setItem(THEME_KEY, next); else localStorage.removeItem(THEME_KEY); } catch (_) {}
+}
+
+function periods(fam) {
+  const starts = [...new Set(fam.tx.filter(t => !t.deletedAt && t.type === 'in' && t.sal && t.startsPeriod !== false).map(t => t.date))].sort();
+  if (!starts.length) return [{ f: '0000-01-01', t: '9999-12-31', l: 'كل المدة', open: true }];
+  return starts.map((d, i) => ({
+    f: d, t: starts[i + 1] || '9999-12-31',
+    l: 'من ' + dl(d) + (starts[i + 1] ? ' لحد ' + dl(starts[i + 1]) : ' ← دلوقتي'),
+    open: !starts[i + 1]
+  })).reverse();
+}
+function itemsInPeriod(fam, p) {
+  return fam.tx.filter(t => !t.deletedAt && t.date >= p.f && t.date < p.t)
+    .sort((a, b) => b.date < a.date ? -1 : b.date > a.date ? 1 : (b.ts || 0) - (a.ts || 0));
+}
+function sumByPiasters(items, keyFn) {
+  const m = {}; items.forEach(t => { const k = keyFn(t) || '—'; m[k] = (m[k] || 0) + (t.amountP || 0); });
+  return Object.entries(m).sort((a, b) => b[1] - a[1]);
+}
+function largestRemainderPercents(entries, totalP) {
+  if (!totalP || !entries.length) return entries.map(() => 0);
+  const raw = entries.map(e => (e[1] / totalP) * 100);
+  const floors = raw.map(v => Math.floor(v));
+  let rem = 100 - floors.reduce((a, b) => a + b, 0);
+  const order = raw.map((v, i) => ({ i, frac: v - floors[i] })).sort((a, b) => b.frac - a.frac);
+  for (let k = 0; k < rem && k < order.length; k++) floors[order[k].i] += 1;
+  return floors;
+}
+function computeBudgetAlerts(fam, items) {
+  const outs = items.filter(t => t.type === 'out');
+  const alerts = [];
+  (fam.budgets || []).forEach(b => {
+    const spentP = outs.filter(t => t.cat === b.catName).reduce((s, t) => s + t.amountP, 0);
+    const pct = Math.round((spentP / b.limitP) * 100);
+    if (pct >= 100) alerts.push({ level: 'danger', text: `عدّيت ميزانية "${b.catName}" (${pct}% — صرفت ${fmt(spentP)} من ${fmt(b.limitP)})` });
+    else if (pct >= 90) alerts.push({ level: 'danger', text: `ميزانية "${b.catName}" قربت تخلص خالص (${pct}%)` });
+    else if (pct >= 75) alerts.push({ level: 'warn', text: `استهلكت ${pct}% من ميزانية "${b.catName}"` });
+  });
+  return alerts;
+}
+function runSmartArabicSearch(fam, query) {
+  const q = (query || '').trim(); if (!q) return null;
+  let subset = fam.tx.filter(t => !t.deletedAt);
+  let scopeLabel = 'كل الفترات';
+  const [cy, cm] = today().split('-').map(Number);
+  if (q.includes('الشهر اللي فات') || q.includes('الشهر الماضي')) {
+    const pm = cm === 1 ? 12 : cm - 1, py = cm === 1 ? cy - 1 : cy;
+    subset = subset.filter(t => t.date.startsWith(`${py}-${String(pm).padStart(2, '0')}`));
+    scopeLabel = 'الشهر اللي فات';
+  } else if (q.includes('الشهر ده') || q.includes('هذا الشهر')) {
+    subset = subset.filter(t => t.date.startsWith(`${cy}-${String(cm).padStart(2, '0')}`));
+    scopeLabel = 'الشهر ده';
+  } else if (q.includes('الفترة دي')) {
+    const P = periods(fam); subset = itemsInPeriod(fam, P[0]); scopeLabel = P[0].l;
+  }
+  const wantsIncome = q.includes('دخل') || q.includes('قبض') || q.includes('مرتب');
+  subset = subset.filter(t => t.type === (wantsIncome ? 'in' : 'out'));
+  const matchedSubs = [];
+  fam.cats.forEach(c => c.subs.forEach(s => { if (s !== 'أخرى' && s !== 'متفرقات' && q.includes(s)) matchedSubs.push(s); }));
+  const matchedCats = fam.cats.filter(c => q.includes(c.name)).map(c => c.name);
+  const matchedMems = fam.members.filter(m => q.includes(m.name)).map(m => m.name);
+  if (matchedSubs.length) subset = subset.filter(t => matchedSubs.includes(t.sub));
+  else if (matchedCats.length) subset = subset.filter(t => matchedCats.includes(t.cat));
+  if (matchedMems.length) subset = subset.filter(t => matchedMems.includes(t.mem));
+  return { query: q, scopeLabel, count: subset.length, totalP: subset.reduce((s, t) => s + t.amountP, 0) };
+}
+function exportCSV(items) {
+  const headers = ['النوع', 'المبلغ (ج.م)', 'القسم', 'البند', 'الفرد', 'التاريخ', 'الملاحظة'];
+  const rows = items.map(t => [
+    t.type === 'in' ? (t.sal ? 'مرتب' : 'دخل') : 'مصروف',
+    fromPiasters(t.amountP).toFixed(2), t.cat || '—', t.sub || '—', t.mem || '—', t.date, (t.note || '').replace(/"/g, '""')
+  ]);
+  const csv = '\uFEFF' + [headers, ...rows].map(r => r.map(v => `"${v}"`).join(',')).join('\n');
+  const blob = new Blob([csv], { type: 'text/csv;charset=utf-8;' });
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement('a'); a.href = url; a.download = `masroufi-report-${today()}.csv`;
+  document.body.appendChild(a); a.click(); a.remove(); URL.revokeObjectURL(url);
+  toast('التقرير نزل بصيغة إكسل تمام', 'ok');
+}
+function donut(cats, totP) {
+  if (cats.length === 1) {
+    return `<svg viewBox="0 0 42 42" style="width:190px;display:block;margin:0 auto 12px"><circle r="15.9155" cx="21" cy="21" fill="none" stroke="${COL[0]}" stroke-width="6"/><text x="21" y="20.2" text-anchor="middle" font-size="3.3" font-weight="800" fill="var(--tx)">${Math.round(fromPiasters(totP)).toLocaleString('en-US')}</text><text x="21" y="24.8" text-anchor="middle" font-size="2.3" fill="var(--mut)">اللي اتصرف</text></svg>`;
+  }
+  let off = 0;
+  const seg = cats.map((c, i) => {
+    const v = (c[1] / totP) * 100; const dash = Math.max(v - (v > 1.2 ? 0.5 : 0.1), 0.2);
+    const s = `<circle r="15.9155" cx="21" cy="21" fill="none" stroke="${COL[i % COL.length]}" stroke-width="6" stroke-dasharray="${dash} ${100 - dash}" stroke-dashoffset="${25 - off}"/>`;
+    off += v; return s;
+  }).join('');
+  return `<svg viewBox="0 0 42 42" style="width:190px;display:block;margin:0 auto 12px"><circle r="15.9155" cx="21" cy="21" fill="none" stroke="var(--line)" stroke-width="6"/>${seg}<text x="21" y="20.2" text-anchor="middle" font-size="3.3" font-weight="800" fill="var(--tx)">${Math.round(fromPiasters(totP)).toLocaleString('en-US')}</text><text x="21" y="24.8" text-anchor="middle" font-size="2.3" fill="var(--mut)">اللي اتصرف</text></svg>`;
+}
+
+// ============================================================================
+// Views: Auth, First-Time Setup & Onboarding (No Default Family!)
+// ============================================================================
+function vAuth() {
+  return `<div class="card" style="max-width:460px;margin:20px auto">
+    <h2>🔐 أهلاً بك في مصروفي</h2>
+    <div class="seg">
+      <button type="button" class="${authMode === 'login' ? 'on i' : ''}" data-amode="login">دخول</button>
+      <button type="button" class="${authMode === 'signup' ? 'on i' : ''}" data-amode="signup">حساب جديد</button>
+    </div>
+    ${authMode === 'signup' ? `<label for="a-name">اسمك إيه؟</label><input id="a-name" placeholder="اكتب اسمك هنا">` : ''}
+    <label for="a-email">الإيميل</label>
+    <input id="a-email" type="email" placeholder="name@example.com">
+    <label for="a-pass">كلمة السر</label>
+    <input id="a-pass" type="password" placeholder="••••••••">
+    <button type="button" class="go ac" id="authSubmitBtn">${authMode === 'login' ? 'دخول لحسابي' : 'اعمل حساب جديد'}</button>
+    <button type="button" class="btn-sec" id="useLocalBtn" style="width:100%;margin-top:10px">استخدم التطبيق على الموبايل من غير حساب</button>
+  </div>`;
+}
+
+function vFirstSetup(isCloudMode) {
+  const defaultOwnerName = isCloudMode ? (activeUser().name || '') : '';
+  return `<div class="card" style="max-width:520px;margin:14px auto">
+    <h2>👋 أهلاً بك في مصروفي — يلا نجهز عيلتك</h2>
+    <p class="mut">قبل ما تبدأ، قولنا اسمك وأسماء أفراد عيلتك (وتقدر تعدلهم أو تضيف وتلغي أي حد بعدين من الإعدادات).</p>
+
+    <label for="setup-owner">اسمك إنت</label>
+    <input id="setup-owner" value="${esc(defaultOwnerName)}" placeholder="مثلاً: محمد">
+
+    <label for="setup-fam">اسم العيلة أو البيت</label>
+    <input id="setup-fam" placeholder="مثلاً: بيتنا أو عيلة محمد">
+
+    <label>أفراد العيلة التانيين (اختياري)</label>
+    <div>
+      ${!setupDraftMembers.length ? `<span class="mut">لسه مضفتش أفراد تانيين</span>` : setupDraftMembers.map((m, i) => `
+        <span class="chip">${esc(m)}<button type="button" class="x" data-del-draft="${i}">✕</button></span>
+      `).join('')}
+    </div>
+    <div class="add">
+      <input id="setup-mem-inp" placeholder="اكتب اسم فرد (مثلاً: مريم، سيف...)">
+      <button type="button" id="setupAddMemBtn">ضيف</button>
+    </div>
+
+    <button type="button" class="go ac" id="finishSetupBtn" style="margin-top:18px">ابدأ مصروفي دلوقتي 🚀</button>
+
+    ${isCloudMode ? `
+      <div style="margin-top:18px;border-top:1px solid var(--line);padding-top:14px">
+        <label for="ob-code">أو عندك كود دعوة لعيلة موجودة؟</label>
+        <div class="add"><input id="ob-code" placeholder="كود الدعوة"><button type="button" id="obJoinFamBtn">ابعت طلب</button></div>
+        <button type="button" class="btn-sec" id="logoutBtn" style="margin-top:12px">تسجيل الخروج</button>
+      </div>` : `
+      <button type="button" class="btn-sec" id="goCloudBtn" style="width:100%;margin-top:10px">أو ادخل بحساب السحابة (Supabase)</button>
+    `}
+  </div>`;
+}
+
+function vSum(fam, p, P, items) {
+  const incP = items.filter(t => t.type === 'in').reduce((a, t) => a + t.amountP, 0);
+  const outs = items.filter(t => t.type === 'out');
+  const outP = outs.reduce((a, t) => a + t.amountP, 0);
+  const netP = incP - outP;
+  const ratio = incP > 0 ? Math.min(999, Math.round((outP / incP) * 100)) : (outP > 0 ? 100 : 0);
+
+  let h = `<div class="card hero">
+    <small>${netP >= 0 ? 'وفرت من المرتب' : 'استلفت / عجز'} · ${esc(fam.name)}</small>
+    <div class="big">${fmtExact(Math.abs(netP))}</div>
+    <div class="row" style="margin-top:12px">
+      <div class="kpi in"><small>اللي قبضته</small>${fmtExact(incP)}</div>
+      <div class="kpi out"><small>اللي صرفته</small>${fmtExact(outP)}</div>
+    </div>
+    <div class="hero-prog"><i style="width:${Math.min(100, ratio)}%"></i></div>
+    <div class="hero-meta"><span>صرفت ${ratio}% من الدخل</span><span>${items.length} حركة</span></div>
+  </div>`;
+
+  computeBudgetAlerts(fam, items).forEach(a => {
+    h += `<div class="alert-banner ${a.level === 'danger' ? 'danger' : ''}">⚠️ ${esc(a.text)}</div>`;
+  });
+  const dueRec = (fam.recurring || []).filter(r => r.nextDueDate <= today());
+  if (dueRec.length) h += `<div class="alert-banner">🔔 عندك ${dueRec.length} حاجات متكررة معادها جه ومستنية تأكيدك في «التخطيط».</div>`;
+
+  if (!outs.length) return h + `<div class="card empty">لسه مفيش مصروفات في الفترة دي.<br>دوس على <b>+</b> تحت وسجّل أول مصروف أو مرتب 👇</div>`;
+
+  const endRef = p.open ? today() : p.t;
+  const elapsedDays = daysBetween(p.f === '0000-01-01' ? outs[outs.length - 1].date : p.f, endRef);
+  const dailyAvgP = Math.round(outP / elapsedDays);
+  const projectedP = dailyAvgP * 30;
+  const prevP = P[pi + 1] ? itemsInPeriod(fam, P[pi + 1]).filter(t => t.type === 'out').reduce((a, t) => a + t.amountP, 0) : null;
+  let cmpTxt = 'مفيش فترة قبلها';
+  if (prevP !== null && prevP > 0) {
+    const diffPct = Math.round(((outP - prevP) / prevP) * 100);
+    cmpTxt = (diffPct > 0 ? 'أكتر بـ ' + diffPct : 'أقل بـ ' + Math.abs(diffPct)) + '%';
+  }
+
+  h += `<div class="stats-strip">
+    <div class="stat-mini"><small>بتصرف في اليوم تقريباً</small><b>${fmt(dailyAvgP)}</b></div>
+    <div class="stat-mini"><small>توقع مصروف الشهر</small><b>${fmt(projectedP)}</b></div>
+    <div class="stat-mini"><small>مقارنة بالمرة اللي فاتت</small><b>${esc(cmpTxt)}</b></div>
+  </div>`;
+
+  const cats = sumByPiasters(outs, t => t.cat);
+  const pcts = largestRemainderPercents(cats, outP);
+  const mems = sumByPiasters(outs, t => t.mem);
+  const subs = sumByPiasters(outs, t => t.cat + ' ‹ ' + t.sub).slice(0, 5);
+
+  h += `<div class="grid-2">
+    <div class="card">
+      <h2>🔥 أكتر حاجة صرفت عليها: ${esc(cats[0][0])}</h2>
+      ${donut(cats, outP)}
+      <div class="legend">${cats.map((c, i) => `<div><span class="dot" style="background:${COL[i % COL.length]}"></span><span class="sp">${esc(c[0])}</span><span class="mut">${pcts[i]}%</span><b>${fmt(c[1])}</b></div>`).join('')}</div>
+    </div>
+    <div class="grid">
+      <div class="card">
+        <h2>👨‍👩‍👧 كل فرد صرف كام</h2>
+        ${mems.map(m => `<div style="margin-bottom:10px"><div class="li" style="padding:0"><span class="sp">${esc(m[0])}</span><b>${fmt(m[1])}</b></div><div class="bar"><i style="width:${Math.round((m[1] / mems[0][1]) * 100)}%"></i></div></div>`).join('')}
+      </div>
+      <div class="card">
+        <h2>🏆 أعلى 5 بنود صرف</h2>
+        ${subs.map(s => `<div style="margin-bottom:10px"><div class="li" style="padding:0"><span class="sp">${esc(s[0])}</span><b>${fmt(s[1])}</b></div><div class="bar"><i style="width:${Math.round((s[1] / subs[0][1]) * 100)}%"></i></div></div>`).join('')}
+      </div>
+    </div>
+  </div>`;
+  return h;
+}
+
+function vLog(fam, items) {
+  const allCats = [...new Set(items.filter(t => t.type === 'out').map(t => t.cat))];
+  const allMems = [...new Set(items.map(t => t.mem))];
+  let filtered = items.filter(t => {
+    if (filters.type !== 'all' && t.type !== filters.type) return false;
+    if (filters.mem !== 'all' && t.mem !== filters.mem) return false;
+    if (filters.cat !== 'all' && t.cat !== filters.cat) return false;
+    if (filters.q) {
+      const hay = `${t.cat || ''} ${t.sub || ''} ${t.mem || ''} ${t.note || ''}`.toLowerCase();
+      if (!hay.includes(filters.q.toLowerCase())) return false;
+    }
+    return true;
+  });
+  if (filters.sort === 'oldest') filtered = [...filtered].reverse();
+  else if (filters.sort === 'highest') filtered = [...filtered].sort((a, b) => b.amountP - a.amountP);
+
+  return `<div class="card">
+    <div class="filters">
+      <input id="flt-q" class="full" value="${esc(filters.q)}" placeholder="🔍 دوّر في الملاحظات أو البنود أو الأسماء...">
+      <select id="flt-type"><option value="all">كله</option><option value="out"${filters.type === 'out' ? ' selected' : ''}>مصروفات</option><option value="in"${filters.type === 'in' ? ' selected' : ''}>قبض / دخل</option></select>
+      <select id="flt-mem"><option value="all">كل الأفراد</option>${allMems.map(m => `<option value="${esc(m)}"${filters.mem === m ? ' selected' : ''}>${esc(m)}</option>`).join('')}</select>
+      <select id="flt-sort"><option value="newest"${filters.sort === 'newest' ? ' selected' : ''}>الأجدد الأول</option><option value="oldest"${filters.sort === 'oldest' ? ' selected' : ''}>الأقدم الأول</option><option value="highest"${filters.sort === 'highest' ? ' selected' : ''}>الأعلى مبلغ</option></select>
+    </div>
+    ${allCats.length ? `<div style="margin-bottom:10px"><select id="flt-cat"><option value="all">كل الأقسام</option>${allCats.map(c => `<option value="${esc(c)}"${filters.cat === c ? ' selected' : ''}>${esc(c)}</option>`).join('')}</select></div>` : ''}
+    ${!filtered.length ? `<div class="empty">مفيش حركات بالوصف ده في الفترة دي.</div>` : filtered.map(t => {
+      const isIn = t.type === 'in';
+      const title = isIn ? (t.sal ? (t.startsPeriod === false ? 'مرتب إضافي' : 'المرتب (بداية شهر)') : 'دخل إضافي') : `${esc(t.sub)} <span class="mut">· ${esc(t.cat)}</span>`;
+      const syncTag = t.syncStatus === 'pending' ? `<span class="badge pend">مستني نت</span>` : `<span class="mut">متزامن ✓</span>`;
+      return `<div class="tx">
+        <div class="ic ${isIn ? 'in' : 'out'}">${isIn ? '⬇️' : '⬆️'}</div>
+        <div class="sp">
+          <div style="font-weight:700">${title}</div>
+          <div class="mut">${esc(t.mem)} · ${dl(t.date)}${t.note ? ' · ' + esc(t.note) : ''} · ${syncTag}</div>
+        </div>
+        <div class="amt" style="color:var(${isIn ? '--g' : '--r'})">${isIn ? '+' : '−'}${fmtExact(t.amountP)}</div>
+        <div class="tx-actions">
+          <button type="button" class="x" data-edit="${esc(t.id)}" title="تعديل">✏️</button>
+          <button type="button" class="x" data-del="${esc(t.id)}" title="مسح">✕</button>
+        </div>
+      </div>`;
+    }).join('')}
+  </div>`;
+}
+
+function vPlan(fam, items) {
+  let h = `<div class="subtabs">
+    <button type="button" class="${planSub === 'budgets' ? 'on' : ''}" data-psub="budgets">🎯 الميزانيات</button>
+    <button type="button" class="${planSub === 'rec' ? 'on' : ''}" data-psub="rec">🔁 المتكرر</button>
+    <button type="button" class="${planSub === 'debts' ? 'on' : ''}" data-psub="debts">🤝 الديون</button>
+    <button type="button" class="${planSub === 'goals' ? 'on' : ''}" data-psub="goals">🏦 الأهداف</button>
+  </div>`;
+  const activeCats = fam.cats.filter(c => !c.archived);
+  const activeMems = fam.members.filter(m => !m.archived);
+
+  if (planSub === 'budgets') {
+    const outs = items.filter(t => t.type === 'out');
+    h += `<div class="card"><h2>🎯 حط سقف لمصاريف القسم</h2>
+      <div class="row"><select id="b-cat">${activeCats.map(c => `<option value="${esc(c.id)}">${esc(c.name)}</option>`).join('')}</select><input id="b-lim" type="number" placeholder="الحد الشهري (ج.م)"></div>
+      <button type="button" class="go i" id="addBudgetBtn" style="margin-top:10px">حفظ السقف</button></div>`;
+    h += !(fam.budgets || []).length ? `<div class="card empty">لسه محطيتش سقف مصاريف لأي قسم.</div>` : `<div class="card"><h2>📊 متابعة الميزانيات</h2>` + fam.budgets.map(b => {
+      const spentP = outs.filter(t => t.cat === b.catName).reduce((s, t) => s + t.amountP, 0);
+      const remP = b.limitP - spentP, pct = Math.round((spentP / b.limitP) * 100);
+      const cls = pct >= 90 ? 'danger' : pct >= 75 ? 'warn' : 'ok';
+      return `<div style="padding:10px 0;border-top:1px solid var(--line)"><div class="li" style="padding:0"><span class="sp"><b>${esc(b.catName)}</b> (${pct}%)</span><span>${fmt(spentP)} / ${fmt(b.limitP)}</span><button type="button" class="x" data-del-budget="${esc(b.id)}">✕</button></div><div class="bar ${cls}"><i style="width:${Math.min(100, pct)}%"></i></div><div class="mut" style="margin-top:4px">${remP >= 0 ? 'فاضل معاك: ' + fmt(remP) : 'عدّيت السقف بـ: ' + fmt(Math.abs(remP))}</div></div>`;
+    }).join('') + `</div>`;
+  } else if (planSub === 'rec') {
+    h += `<div class="card"><h2>🔁 ضيف مصروف بيتكرر</h2><div class="grid" style="gap:8px"><input id="r-title" placeholder="مثلاً: الإيجار أو باقة النت"><div class="row"><input id="r-amt" type="number" placeholder="المبلغ (ج.م)"><select id="r-freq"><option value="monthly">كل شهر</option><option value="weekly">كل أسبوع</option><option value="yearly">كل سنة</option></select></div><div class="row"><select id="r-cat">${activeCats.map(c => `<option value="${esc(c.id)}">${esc(c.name)}</option>`).join('')}</select><select id="r-mem">${activeMems.map(m => `<option value="${esc(m.id)}">${esc(m.name)}</option>`).join('')}</select></div><input id="r-due" type="date" value="${today()}"></div><button type="button" class="go" id="addRecBtn" style="margin-top:10px">إضافة</button></div>`;
+    h += `<div class="card"><h2>📅 مصاريف بتتكرر (لازم تأكيدك)</h2>${!(fam.recurring || []).length ? `<div class="empty">مفيش مصاريف متكررة متسجلة.</div>` : fam.recurring.map(r => `<div class="tx"><div class="sp"><div style="font-weight:700">${esc(r.title)} · ${fmtExact(r.amountP)}</div><div class="mut">${esc(r.catName)} · ${esc(r.memName)} · المعاد الجاي: ${dl(r.nextDueDate)}</div></div><button type="button" class="btn-ok" data-confirm-rec="${esc(r.id)}">أكّد وسجّل</button><button type="button" class="x" data-del-rec="${esc(r.id)}">✕</button></div>`).join('')}</div>`;
+  } else if (planSub === 'debts') {
+    const totB = (fam.debts || []).filter(d => d.direction === 'borrowed').reduce((s, d) => s + (d.totalP - d.paidP), 0);
+    const totL = (fam.debts || []).filter(d => d.direction === 'lent').reduce((s, d) => s + (d.totalP - d.paidP), 0);
+    h += `<div class="stats-strip" style="grid-template-columns:1fr 1fr"><div class="stat-mini"><small>فلوس عليك للناس</small><b style="color:var(--r)">${fmtExact(totB)}</b></div><div class="stat-mini"><small>فلوس ليك عند الناس</small><b style="color:var(--g)">${fmtExact(totL)}</b></div></div>
+    <div class="note" style="margin-bottom:12px">الديون لوحدها بره حساب صافي المرتب عشان الفلوس متتحسبش مرتين.</div>
+    <div class="card"><h2>🤝 سجّل دين جديد</h2><div class="grid" style="gap:8px"><div class="row"><select id="d-dir"><option value="borrowed">استلفت من حد</option><option value="lent">سلّفت حد</option></select><input id="d-person" placeholder="اسم الشخص"></div><div class="row"><input id="d-amt" type="number" placeholder="المبلغ (ج.م)"><input id="d-due" type="date" value="${today()}"></div></div><button type="button" class="go" id="addDebtBtn" style="margin-top:10px">حفظ الدين</button></div>
+    <div class="card"><h2>📋 دفتر الديون</h2>${!(fam.debts || []).length ? `<div class="empty">الحمد لله مفيش ديون متسجلة.</div>` : fam.debts.map(d => { const rem = d.totalP - d.paidP; return `<div class="tx"><div class="sp"><div style="font-weight:700">${d.direction === 'borrowed' ? 'عليك لـ' : 'ليك عند'} ${esc(d.person)}</div><div class="mut">المبلغ: ${fmtExact(d.totalP)} · ادفع: ${fmtExact(d.paidP)} · الفاضل: <b>${fmtExact(rem)}</b></div></div>${rem > 0 ? `<button type="button" class="btn-sec" data-pay-debt="${esc(d.id)}">سجّل دفعة</button>` : `<span class="badge owner">خالص ✓</span>`}<button type="button" class="x" data-del-debt="${esc(d.id)}">✕</button></div>`; }).join('')}</div>`;
+  } else {
+    h += `<div class="card"><h2>🏦 اعمل هدف تحوش عشانه</h2><div class="grid" style="gap:8px"><input id="g-title" placeholder="مثلاً: تحويشة طوارئ"><div class="row"><input id="g-target" type="number" placeholder="المبلغ المطلوب (ج.م)"><input id="g-date" type="date" value="${today()}"></div></div><button type="button" class="go i" id="addGoalBtn" style="margin-top:10px">ضيف الهدف</button></div>
+    <div class="card"><h2>✨ أهداف التحويش</h2>${!(fam.goals || []).length ? `<div class="empty">لسه معملتش أهداف تحويش.</div>` : fam.goals.map(g => { const pct = Math.min(100, Math.round((g.savedP / g.targetP) * 100)); return `<div style="padding:10px 0;border-top:1px solid var(--line)"><div class="li" style="padding:0"><span class="sp"><b>${esc(g.title)}</b> (${pct}%)</span><span>${fmt(g.savedP)} / ${fmt(g.targetP)}</span><button type="button" class="x" data-del-goal="${esc(g.id)}">✕</button></div><div class="bar ok"><i style="width:${pct}%"></i></div><div class="li" style="padding:6px 0 0"><span class="mut sp">فاضل: ${fmt(Math.max(0, g.targetP - g.savedP))}</span><button type="button" class="btn-sec" data-add-save="${esc(g.id)}">+ حوش مبلغ</button></div></div>`; }).join('')}</div>`;
+  }
+  return h;
+}
+
+function vMore(fam, p, P, items) {
+  let h = `<div class="subtabs">
+    <button type="button" class="${moreSub === 'reports' ? 'on' : ''}" data-msub="reports">📈 التقارير والبحث</button>
+    <button type="button" class="${moreSub === 'fam' ? 'on' : ''}" data-msub="fam">👪 العيلة والحساب</button>
+    <button type="button" class="${moreSub === 'set' ? 'on' : ''}" data-msub="set">⚙️ الإعدادات</button>
+  </div>`;
+
+  if (moreSub === 'reports') {
+    const repItems = reportMode === 'period' ? items : fam.tx.filter(t => !t.deletedAt);
+    const incP = repItems.filter(t => t.type === 'in').reduce((s, t) => s + t.amountP, 0);
+    const outP = repItems.filter(t => t.type === 'out').reduce((s, t) => s + t.amountP, 0);
+    const byCat = sumByPiasters(repItems.filter(t => t.type === 'out'), t => t.cat);
+    return h + `<div class="card"><h2>🔎 اسأل مصروفي بالمصري</h2>
+      <div class="add" style="margin-top:0"><input id="smartQInp" value="${esc(smartAnswer?.query || '')}" placeholder="مثال: عايز أعرف صرفنا كام على البنزين الشهر اللي فات"><button type="button" id="smartQBtn">اسأل</button></div>
+      ${smartAnswer ? `<div class="note" style="margin-top:10px"><b>الإجابة (${esc(smartAnswer.scopeLabel)}):</b> إجمالي <b>${fmtExact(smartAnswer.totalP)}</b> في <b>${smartAnswer.count}</b> حركة متسجلة فعلاً.</div>` : ''}
+    </div>
+    <div class="card"><div class="li" style="padding-top:0"><h2 class="sp" style="margin:0">📊 ملخص الحسابات والتنزيل</h2>
+      <select id="repModeSel" style="width:auto"><option value="period"${reportMode === 'period' ? ' selected' : ''}>الفترة دي</option><option value="all"${reportMode === 'all' ? ' selected' : ''}>كل الفترات</option></select></div>
+      <div style="display:flex;gap:8px;flex-wrap:wrap;margin-bottom:12px"><button type="button" class="btn-sec" id="exportCsvBtn">📥 نزّل شيت إكسل</button><button type="button" class="btn-sec" id="exportPdfBtn">🖨️ اطبع / احفظ PDF</button></div>
+      <table class="tbl"><thead><tr><th>البند</th><th>المبلغ</th></tr></thead><tbody>
+        <tr><td>إجمالي اللي دخل</td><td style="color:var(--g);font-weight:700">${fmtExact(incP)}</td></tr>
+        <tr><td>إجمالي اللي اتصرف</td><td style="color:var(--r);font-weight:700">${fmtExact(outP)}</td></tr>
+        <tr><td><b>الصافي</b></td><td><b>${fmtExact(incP - outP)}</b></td></tr>
+        ${byCat.map(c => `<tr><td>قسم: ${esc(c[0])}</td><td>${fmtExact(c[1])}</td></tr>`).join('')}
+      </tbody></table></div>`;
+  }
+
+  if (moreSub === 'fam') {
+    const owner = isOwner(), pendingInvs = fam.invitations.filter(i => i.status === 'pending');
+    return h + `<div class="card"><h2>👤 الحساب والوضع الحالي</h2>
+      <p class="mut">المستخدم: <b>${esc(activeUser().name)}</b> · العيلة: <b>${esc(fam.name)}</b> · الوضع: <b>${state.mode === 'cloud' ? 'متصل بالسحابة (Supabase)' : 'محلي أوفلاين'}</b></p>
+      <div style="display:flex;gap:8px;flex-wrap:wrap">
+        ${state.mode === 'cloud' ? `<button type="button" class="btn-sec" id="logoutBtn">تسجيل الخروج</button>` : `<button type="button" class="btn-sec" id="goCloudBtn">دخول بحساب السحابة (Supabase)</button>`}
+      </div></div>
+      <div class="card"><h2>🔗 كود دعوة العيلة: ${esc(fam.inviteCode)}</h2><button type="button" class="btn-sec" id="copyInvBtn">انسخ الكود</button></div>
+      ${owner ? `<div class="card"><h2>🔔 طلبات الانضمام (${pendingInvs.length})</h2>${!pendingInvs.length ? `<div class="mut">مفيش طلبات مستنية موافقتك دلوقتي.</div>` : pendingInvs.map(inv => `<div class="li"><span class="sp"><b>${esc(inv.name)}</b></span><button type="button" class="btn-ok" data-inv-ok="${esc(inv.id)}">اقبل</button><button type="button" class="btn-no" data-inv-no="${esc(inv.id)}">ارفض</button></div>`).join('')}</div>` : ''}`;
+  }
+
+  const owner = isOwner(), activeCats = fam.cats.filter(c => !c.archived);
+  h += `<div class="card"><h2>🏠 اسم العيلة</h2>
+    <div class="add" style="margin-top:0"><input id="famNameEdit" value="${esc(fam.name)}" placeholder="اسم العيلة"><button type="button" id="saveFamNameBtn">حفظ</button></div>
+  </div>`;
+
+  h += `<div class="card"><h2>👨‍👩‍👧 أفراد العيلة (تعديل / حذف / إضافة)</h2>
+    ${fam.members.map(m => editingMemberId === m.id ? `
+      <div class="add" style="margin-top:6px"><input id="editMemInp" value="${esc(m.name)}"><button type="button" data-save-mem="${esc(m.id)}">حفظ</button><button type="button" class="btn-sec" id="cancelEditMemBtn">إلغاء</button></div>
+    ` : `
+      <div class="li" style="border-top:1px solid var(--line)">
+        <span class="sp ${m.archived ? 'mut' : ''}" style="${m.archived ? 'text-decoration:line-through' : 'font-weight:700'}">${esc(m.name)}</span>
+        ${m.role === 'owner' ? `<span class="badge owner">صاحب البيت</span>` : ''}
+        ${owner ? `<button type="button" class="x" data-edit-mem="${esc(m.id)}" title="تعديل الاسم">✏️</button>` : ''}
+        ${owner && m.role !== 'owner' ? `<button type="button" class="x" data-toggle-mem="${esc(m.id)}" title="${m.archived ? 'استعادة' : 'حذف / أرشفة'}">${m.archived ? '↺' : '✕'}</button>` : ''}
+      </div>
+    `).join('')}
+    ${owner ? `<div class="add"><input id="nm" placeholder="ضيف فرد جديد في العيلة"><button type="button" data-am>ضيف</button></div>` : ''}
+  </div>`;
+
+  activeCats.forEach(c => {
+    h += `<div class="card"><div class="li" style="padding-top:0"><h2 class="sp" style="margin:0">${esc(c.name)}</h2><button type="button" class="x" data-arch-cat="${esc(c.id)}">🗑</button></div><div>${c.subs.map((s, si) => `<span class="chip">${esc(s)}<button type="button" class="x" data-ds="${esc(c.id)}|${si}">✕</button></span>`).join('')}</div><div class="add"><input id="ns-${esc(c.id)}" placeholder="بند جديد"><button type="button" data-as="${esc(c.id)}">ضيف</button></div></div>`;
+  });
+  h += `<div class="card"><h2>➕ قسم جديد</h2><div class="add" style="margin:0"><input id="nc" placeholder="مثلاً: الأقساط"><button type="button" data-ac>ضيف</button></div></div>`;
+  return h;
+}
+
+function render(preserveInput) {
+  const needsAuth = state.mode === 'cloud' && !state.cloudUser;
+  const needsSetup = (state.mode === 'cloud' && state.cloudUser && !state.cloudFamily) || (state.mode === 'local' && !state.setupDone);
+  const showApp = !needsAuth && !needsSetup;
+
+  $('#bottomNav').style.display = showApp ? 'flex' : 'none';
+  $('#per').style.display = showApp ? '' : 'none';
+
+  const nb = $('#netBtn');
+  const qLen = state.syncQueue.length;
+  nb.className = 'sync-pill' + (state.online ? '' : ' offline');
+  nb.textContent = state.mode === 'local' ? '● أوفلاين (على الموبايل)' : (state.online ? (qLen ? `● بيرفع ${qLen}...` : '● شغال نت · سحابة') : `○ مفيش نت (${qLen} مستنيين)`);
+
+  if (needsAuth) { $('#view').innerHTML = vAuth(); return; }
+  if (needsSetup) { $('#view').innerHTML = vFirstSetup(state.mode === 'cloud'); return; }
+
+  const fam = activeFamily(), P = periods(fam);
+  if (pi >= P.length) pi = 0;
+  const p = P[pi], items = itemsInPeriod(fam, p);
+  $('#per').innerHTML = P.map((x, i) => `<option value="${i}"${i === pi ? ' selected' : ''}>${esc(x.l)}</option>`).join('');
+  document.querySelectorAll('nav [data-t]').forEach(b => b.classList.toggle('on', b.dataset.t === tab));
+
+  if (preserveInput && document.activeElement && document.activeElement.closest('#view')) return;
+  $('#view').innerHTML = tab === 'sum' ? vSum(fam, p, P, items) : tab === 'log' ? vLog(fam, items) : tab === 'plan' ? vPlan(fam, items) : vMore(fam, p, P, items);
+  bindDynamicInputs();
+}
+
+function bindDynamicInputs() {
+  const fq = $('#flt-q');
+  if (fq) { fq.oninput = e => { filters.q = e.target.value; const pos = fq.selectionStart; render(false); const nf = $('#flt-q'); if (nf) { nf.focus(); nf.setSelectionRange(pos, pos); } }; }
+  if ($('#flt-type')) $('#flt-type').onchange = e => { filters.type = e.target.value; render(false); };
+  if ($('#flt-mem')) $('#flt-mem').onchange = e => { filters.mem = e.target.value; render(false); };
+  if ($('#flt-cat')) $('#flt-cat').onchange = e => { filters.cat = e.target.value; render(false); };
+  if ($('#flt-sort')) $('#flt-sort').onchange = e => { filters.sort = e.target.value; render(false); };
+  if ($('#repModeSel')) $('#repModeSel').onchange = e => { reportMode = e.target.value; render(false); };
+}
+
+function fillSheetSelects(selectedCat, selectedSub, selectedMem) {
+  const fam = activeFamily();
+  const activeCats = fam.cats.filter(c => !c.archived);
+  const activeMems = fam.members.filter(m => !m.archived);
+  $('#f-cat').innerHTML = activeCats.map(c => `<option value="${esc(c.id)}"${c.name === selectedCat ? ' selected' : ''}>${esc(c.name)}</option>`).join('');
+  updateSubsSelect(selectedSub);
+  $('#f-mem').innerHTML = activeMems.map(m => `<option value="${esc(m.id)}"${m.name === selectedMem ? ' selected' : ''}>${esc(m.name)}</option>`).join('');
+}
+function updateSubsSelect(selectedSub) {
+  const fam = activeFamily();
+  const cat = fam.cats.find(c => c.id === $('#f-cat').value) || fam.cats.find(c => !c.archived);
+  const subs = (cat && cat.subs && cat.subs.length) ? cat.subs : ['أخرى'];
+  $('#f-sub').innerHTML = subs.map(s => `<option value="${esc(s)}"${s === selectedSub ? ' selected' : ''}>${esc(s)}</option>`).join('');
+}
+function setTy(t) {
+  ty = t;
+  document.querySelectorAll('.seg button').forEach(b => b.classList.toggle('on', b.dataset.ty === t));
+  $('#f-out').style.display = t === 'out' ? '' : 'none';
+  $('#f-in').style.display = t === 'in' ? '' : 'none';
+  const g = $('#save'); g.textContent = editId ? 'حفظ التعديل' : (t === 'out' ? 'حفظ المصروف' : 'حفظ القبض');
+  g.className = 'go' + (t === 'in' ? ' i' : '');
+}
+function openSheet(txToEdit) {
+  editId = txToEdit ? txToEdit.id : null;
+  $('#sheetTitle').textContent = editId ? 'عدّل الحركة دي' : 'سجّل حركة جديدة';
+  fillSheetSelects(txToEdit?.cat, txToEdit?.sub, txToEdit?.mem);
+  $('#f-amt').value = txToEdit ? fromPiasters(txToEdit.amountP) : '';
+  $('#f-date').value = txToEdit ? txToEdit.date : today();
+  $('#f-note').value = txToEdit ? (txToEdit.note || '') : '';
+  $('#f-sal').checked = !!(txToEdit && txToEdit.sal);
+  $('#f-sal-period').checked = txToEdit ? txToEdit.startsPeriod !== false : true;
+  $('#f-sal-mode-wrap').style.display = $('#f-sal').checked ? 'flex' : 'none';
+  setTy(txToEdit ? txToEdit.type : 'out');
+  $('#sheet').classList.add('show');
+  setTimeout(() => $('#f-amt').focus(), 40);
+}
+
+async function saveTx() {
+  const fam = activeFamily();
+  const amountP = toPiasters(parseFloat($('#f-amt').value));
+  if (!(amountP > 0)) { toast('اكتب مبلغ صح أكبر من صفر', 'err'); return; }
+  const date = $('#f-date').value || today(), note = $('#f-note').value.trim();
+  const memObj = fam.members.find(m => m.id === $('#f-mem').value) || fam.members[0];
+  if (!memObj) { toast('ضيف فرد عيلة الأول من الإعدادات', 'err'); return; }
+  const catObj = fam.cats.find(c => c.id === $('#f-cat').value);
+  const subName = $('#f-sub').value || 'أخرى';
+  const isSal = ty === 'in' && $('#f-sal').checked;
+  const startsNew = isSal && $('#f-sal-period').checked;
+  const idemKey = uuid();
+
+  if (state.mode === 'cloud' && sb && state.cloudFamily) {
+    const cloudRow = {
+      family_id: fam.id, type: ty, amount_piasters: amountP,
+      category_id: ty === 'out' ? (catObj?.id || null) : null,
+      member_id: memObj.id, tx_date: date, note, is_salary: isSal, starts_new_period: startsNew,
+      idempotency_key: idemKey, created_by: state.cloudUser.id, updated_by: state.cloudUser.id
+    };
+    if (editId) cloudRow.id = editId;
+    if (!state.online) {
+      state.syncQueue.push({ idempotencyKey: idemKey, cloudRow });
+      fam.tx.unshift({ id: editId || uuid(), idempotencyKey: idemKey, type: ty, amountP, cat: catObj?.name || 'أخرى', sub: subName, mem: memObj.name, date, note, sal: isSal, startsPeriod: startsNew, ts: Date.now(), syncStatus: 'pending' });
+      saveCache(); $('#sheet').classList.remove('show'); render(false);
+      toast('اتحفظت على الموبايل وهتترفع لما النت يرجع', 'err'); return;
+    }
+    const { error } = await sb.from('transactions').upsert(cloudRow, { onConflict: 'family_id,idempotency_key' });
+    if (error) { toast('مشكلة في الحفظ: ' + error.message, 'err'); return; }
+    $('#sheet').classList.remove('show'); await syncFromSupabase();
+    toast('اتسجلت واتبعتت للعيلة تمام', 'ok'); return;
+  }
+
+  const payload = { id: editId || uuid(), idempotencyKey: idemKey, type: ty, amountP, mem: memObj.name, date, note, ts: Date.now(), syncStatus: 'synced' };
+  if (ty === 'out') { payload.cat = catObj ? catObj.name : 'أخرى'; payload.sub = subName; }
+  else { payload.sal = isSal; payload.startsPeriod = startsNew; }
+  if (editId) { const idx = fam.tx.findIndex(x => x.id === editId); if (idx !== -1) fam.tx[idx] = payload; }
+  else { fam.tx.push(payload); if (isSal && startsNew) pi = 0; }
+  saveCache(); $('#sheet').classList.remove('show'); render(false); toast('اتحفظت تمام', 'ok');
+}
+
+function toast(msg, kind) {
+  const d = document.createElement('div'); d.className = 'toast ' + (kind === 'ok' ? 'ok' : 'err');
+  d.textContent = msg; document.body.appendChild(d); setTimeout(() => d.remove(), 3200);
+}
+
+document.addEventListener('click', async e => {
+  const b = e.target.closest('button'); if (!b) return;
+  const d = b.dataset, fam = activeFamily();
+  if (d.t) { tab = d.t; render(false); scrollTo(0, 0); }
+  else if (d.psub) { planSub = d.psub; render(false); }
+  else if (d.msub) { moreSub = d.msub; render(false); }
+  else if (d.amode) { authMode = d.amode; render(false); }
+  else if (b.id === 'fab') openSheet(null);
+  else if (b.id === 'cancel' || b.id === 'cancelTop') $('#sheet').classList.remove('show');
+  else if (b.id === 'save') await saveTx();
+  else if (b.id === 'themeBtn') toggleTheme();
+  else if (b.id === 'useLocalBtn') { state.mode = 'local'; saveCache(); render(false); }
+  else if (b.id === 'goCloudBtn') { state.mode = 'cloud'; render(false); }
+  else if (b.id === 'logoutBtn') { if (sb) await sb.auth.signOut(); state.cloudUser = null; state.cloudFamily = null; render(false); }
+  else if (b.id === 'setupAddMemBtn') {
+    const v = $('#setup-mem-inp').value.trim();
+    if (v && !setupDraftMembers.includes(v)) { setupDraftMembers.push(v); render(false); }
+  }
+  else if (d.delDraft !== undefined) { setupDraftMembers.splice(+d.delDraft, 1); render(false); }
+  else if (b.id === 'finishSetupBtn') {
+    const ownerName = $('#setup-owner').value.trim();
+    const famName = $('#setup-fam').value.trim() || ('عيلة ' + ownerName);
+    if (!ownerName) { toast('اكتب اسمك الأول', 'err'); $('#setup-owner').focus(); return; }
+    if (state.mode === 'cloud' && sb) {
+      const { data: newFamId, error } = await sb.rpc('create_family_with_owner', { p_family_name: famName, p_owner_display_name: ownerName });
+      if (error) { toast(error.message, 'err'); return; }
+      if (setupDraftMembers.length && newFamId) {
+        await sb.from('family_members').insert(setupDraftMembers.map(n => ({ family_id: newFamId, display_name: n, role: 'member', status: 'active' })));
+      }
+      setupDraftMembers = [];
+      await syncFromSupabase();
+    } else {
+      state.userName = ownerName;
+      state.families[0].name = famName;
+      state.families[0].members = [{ id: uuid(), userId: 'u_local', name: ownerName, role: 'owner', archived: false }]
+        .concat(setupDraftMembers.map(n => ({ id: uuid(), userId: null, name: n, role: 'member', archived: false })));
+      state.setupDone = true;
+      setupDraftMembers = [];
+      saveCache(); render(false);
+    }
+    toast('أهلاً بك يا ' + ownerName + '!', 'ok');
+  }
+  else if (b.id === 'authSubmitBtn') {
+    if (!sb) { toast('مكتبة Supabase غير محملة', 'err'); return; }
+    const email = $('#a-email').value.trim(), password = $('#a-pass').value;
+    if (!email || !password) { toast('اكتب الإيميل وكلمة السر', 'err'); return; }
+    if (authMode === 'signup') {
+      const full_name = $('#a-name').value.trim() || email.split('@')[0];
+      const { data, error } = await sb.auth.signUp({ email, password, options: { data: { full_name } } });
+      if (error) { toast(error.message, 'err'); return; }
+      state.cloudUser = data.user;
+      toast('اتعمل الحساب! لو طلب تأكيد إيميل راجع بريدك', 'ok');
+      await syncFromSupabase(); render(false);
+    } else {
+      const { data, error } = await sb.auth.signInWithPassword({ email, password });
+      if (error) { toast(error.message, 'err'); return; }
+      state.cloudUser = data.user; await syncFromSupabase(); render(false);
+    }
+  }
+  else if (b.id === 'obJoinFamBtn') {
+    const code = $('#ob-code').value.trim(); if (!code) return;
+    const { error } = await sb.rpc('request_family_join', { p_invite_code: code, p_display_name: activeUser().name });
+    if (error) { toast(error.message, 'err'); return; }
+    toast('اتبعت الطلب ومستني موافقة صاحب البيت', 'ok');
+  }
+  else if (b.id === 'saveFamNameBtn') {
+    const v = $('#famNameEdit').value.trim(); if (!v) return;
+    if (state.mode === 'cloud' && sb) { await sb.from('families').update({ name: v }).eq('id', fam.id); await syncFromSupabase(); }
+    else { fam.name = v; saveCache(); render(false); }
+    toast('اتعدل اسم العيلة', 'ok');
+  }
+  else if (d.editMem) { editingMemberId = d.editMem; render(false); }
+  else if (b.id === 'cancelEditMemBtn') { editingMemberId = null; render(false); }
+  else if (d.saveMem) {
+    const newName = $('#editMemInp').value.trim(); if (!newName) return;
+    const m = fam.members.find(x => x.id === d.saveMem); if (!m) return;
+    const oldName = m.name;
+    if (state.mode === 'cloud' && sb) {
+      await sb.from('family_members').update({ display_name: newName }).eq('id', m.id);
+      editingMemberId = null; await syncFromSupabase();
+    } else {
+      m.name = newName;
+      fam.tx.forEach(t => { if (t.mem === oldName) t.mem = newName; });
+      editingMemberId = null; saveCache(); render(false);
+    }
+    toast('اتعدل الاسم تمام', 'ok');
+  }
+  else if (d.toggleMem) {
+    const m = fam.members.find(x => x.id === d.toggleMem); if (!m || m.role === 'owner') return;
+    const used = fam.tx.some(t => t.mem === m.name);
+    if (state.mode === 'cloud' && sb) {
+      if (!m.archived && !used) await sb.from('family_members').delete().eq('id', m.id);
+      else await sb.from('family_members').update({ status: m.archived ? 'active' : 'archived' }).eq('id', m.id);
+      await syncFromSupabase();
+    } else {
+      if (!m.archived && !used) fam.members = fam.members.filter(x => x.id !== m.id);
+      else m.archived = !m.archived;
+      saveCache(); render(false);
+    }
+    toast(m.archived ? 'رجع للقائمة' : (used ? 'اتأرشف عشان سجلاته القديمة متضيعش' : 'اتمسح من العيلة'), 'ok');
+  }
+  else if (d.am !== undefined) {
+    const v = $('#nm').value.trim(); if (!v) return;
+    if (fam.members.some(m => m.name === v && !m.archived)) { toast('الاسم موجود بالفعل', 'err'); return; }
+    if (state.mode === 'cloud' && sb) {
+      await sb.from('family_members').insert({ family_id: fam.id, display_name: v, role: 'member', status: 'active' });
+      await syncFromSupabase();
+    } else {
+      fam.members.push({ id: uuid(), userId: null, name: v, role: 'member', archived: false });
+      saveCache(); render(false);
+    }
+  }
+  else if (b.id === 'smartQBtn') { smartAnswer = runSmartArabicSearch(fam, $('#smartQInp')?.value); render(false); }
+  else if (b.id === 'exportCsvBtn') { const P = periods(fam); exportCSV(reportMode === 'period' ? itemsInPeriod(fam, P[pi]) : fam.tx.filter(t => !t.deletedAt)); }
+  else if (b.id === 'exportPdfBtn') window.print();
+  else if (b.id === 'copyInvBtn') { if (navigator.clipboard) navigator.clipboard.writeText(fam.inviteCode).catch(() => {}); toast('اتنسخ الكود: ' + fam.inviteCode, 'ok'); }
+  else if (d.invOk || d.invNo) {
+    if (state.mode === 'cloud' && sb) { await sb.rpc('approve_family_invitation', { p_invitation_id: d.invOk || d.invNo, p_approve: !!d.invOk }); await syncFromSupabase(); }
+  }
+  else if (d.ty) setTy(d.ty);
+  else if (d.edit) { const item = fam.tx.find(x => x.id === d.edit); if (item) openSheet(item); }
+  else if (d.del) {
+    if (!b.dataset.sure) { b.dataset.sure = '1'; b.classList.add('danger'); b.textContent = 'متأكد؟'; setTimeout(() => { b.dataset.sure = ''; b.classList.remove('danger'); b.textContent = '✕'; }, 2500); return; }
+    if (state.mode === 'cloud' && sb) { await sb.from('transactions').update({ deleted_at: new Date().toISOString() }).eq('id', d.del); await syncFromSupabase(); }
+    else { fam.tx = fam.tx.filter(t => t.id !== d.del); saveCache(); render(false); }
+    toast('اتمسحت الحركة', 'ok');
+  }
+  else if (b.id === 'addBudgetBtn') {
+    const catId = $('#b-cat').value, catObj = fam.cats.find(c => c.id === catId), limitP = toPiasters(parseFloat($('#b-lim').value));
+    if (!(limitP > 0)) return;
+    if (state.mode === 'cloud' && sb) { await sb.from('budgets').insert({ family_id: fam.id, category_id: catId, limit_piasters: limitP, created_by: state.cloudUser.id }); await syncFromSupabase(); }
+    else { fam.budgets.push({ id: uuid(), catId, catName: catObj.name, limitP }); saveCache(); render(false); }
+  }
+  else if (d.delBudget) {
+    if (state.mode === 'cloud' && sb) { await sb.from('budgets').delete().eq('id', d.delBudget); await syncFromSupabase(); }
+    else { fam.budgets = fam.budgets.filter(x => x.id !== d.delBudget); saveCache(); render(false); }
+  }
+  else if (b.id === 'addDebtBtn') {
+    const person = $('#d-person').value.trim(), totalP = toPiasters(parseFloat($('#d-amt').value));
+    if (!person || !(totalP > 0)) return;
+    if (state.mode === 'cloud' && sb) { await sb.from('debts').insert({ family_id: fam.id, direction: $('#d-dir').value, person_name: person, total_piasters: totalP, debt_date: today(), due_date: $('#d-due').value || today(), created_by: state.cloudUser.id, updated_by: state.cloudUser.id }); await syncFromSupabase(); }
+    else { fam.debts.push({ id: uuid(), direction: $('#d-dir').value, person, totalP, paidP: 0, date: today(), dueDate: $('#d-due').value || today() }); saveCache(); render(false); }
+  }
+  else if (d.payDebt) {
+    const db = fam.debts.find(x => x.id === d.payDebt); if (!db) return;
+    const newPaid = Math.min(db.totalP, db.paidP + Math.max(10000, Math.round(db.totalP / 2)));
+    if (state.mode === 'cloud' && sb) { await sb.from('debts').update({ paid_piasters: newPaid, status: newPaid >= db.totalP ? 'settled' : 'open' }).eq('id', d.payDebt); await syncFromSupabase(); }
+    else { db.paidP = newPaid; saveCache(); render(false); }
+  }
+  else if (d.delDebt) {
+    if (state.mode === 'cloud' && sb) { await sb.from('debts').delete().eq('id', d.delDebt); await syncFromSupabase(); }
+    else { fam.debts = fam.debts.filter(x => x.id !== d.delDebt); saveCache(); render(false); }
+  }
+  else if (b.id === 'addGoalBtn') {
+    const title = $('#g-title').value.trim(), targetP = toPiasters(parseFloat($('#g-target').value));
+    if (!title || !(targetP > 0)) return;
+    if (state.mode === 'cloud' && sb) { await sb.from('savings_goals').insert({ family_id: fam.id, title, target_piasters: targetP, target_date: $('#g-date').value || today(), created_by: state.cloudUser.id }); await syncFromSupabase(); }
+    else { fam.goals.push({ id: uuid(), title, targetP, savedP: 0, targetDate: $('#g-date').value || today() }); saveCache(); render(false); }
+  }
+  else if (d.addSave) {
+    const g = fam.goals.find(x => x.id === d.addSave); if (!g) return;
+    const newSaved = g.savedP + Math.max(10000, Math.round(g.targetP * 0.1));
+    if (state.mode === 'cloud' && sb) { await sb.from('savings_goals').update({ saved_piasters: newSaved, is_completed: newSaved >= g.targetP }).eq('id', d.addSave); await syncFromSupabase(); }
+    else { g.savedP = newSaved; saveCache(); render(false); }
+  }
+  else if (d.delGoal) {
+    if (state.mode === 'cloud' && sb) { await sb.from('savings_goals').delete().eq('id', d.delGoal); await syncFromSupabase(); }
+    else { fam.goals = fam.goals.filter(x => x.id !== d.delGoal); saveCache(); render(false); }
+  }
+  else if (d.archCat) {
+    const c = fam.cats.find(x => x.id === d.archCat); if (!c || fam.cats.filter(x => !x.archived).length <= 1) return;
+    if (!b.dataset.sure) { b.dataset.sure = '1'; b.classList.add('danger'); b.textContent = 'متأكد؟'; setTimeout(() => { b.dataset.sure = ''; b.classList.remove('danger'); b.textContent = '🗑'; }, 2500); return; }
+    c.archived = true; saveCache(); render(false);
+  }
+  else if (d.ds) { const [cid, si] = d.ds.split('|'); const c = fam.cats.find(x => x.id === cid); if (c && c.subs.length > 1) { c.subs.splice(+si, 1); saveCache(); render(false); } }
+  else if (d.as) { const v = ($('#ns-' + d.as)?.value || '').trim(); const c = fam.cats.find(x => x.id === d.as); if (c && v && !c.subs.includes(v)) { c.subs.push(v); saveCache(); render(false); } }
+  else if (d.ac !== undefined) { const v = $('#nc').value.trim(); if (v && !fam.cats.some(c => c.name === v && !c.archived)) { fam.cats.push({ id: uuid(), name: v, archived: false, subs: ['أخرى'] }); saveCache(); render(false); } }
+});
+
+$('#per').onchange = e => { pi = +e.target.value; render(false); };
+$('#f-cat').onchange = () => updateSubsSelect();
+$('#f-sal').onchange = e => { $('#f-sal-mode-wrap').style.display = e.target.checked ? 'flex' : 'none'; };
+$('#sheet').addEventListener('click', e => { if (e.target.id === 'sheet') $('#sheet').classList.remove('show'); });
+
+(async () => {
+  loadCache();
+  if (sb && state.mode === 'cloud') {
+    const { data } = await sb.auth.getSession();
+    state.cloudUser = data?.session?.user || null;
+    if (state.cloudUser) await syncFromSupabase();
+  }
+  render(false);
+  if ('serviceWorker' in navigator) navigator.serviceWorker.register('./sw.js').catch(() => {});
+})();
+</script>
+</body>
+</html>
