@@ -176,7 +176,10 @@ label{display:block;font-size:12px;color:var(--mut);margin:10px 0 4px;font-weigh
       <button type="button" class="i" data-ty="in">قبض / دخل</button>
     </div>
     <label for="f-amt">المبلغ (ج.م)</label>
-    <input id="f-amt" type="number" inputmode="decimal" min="0.01" step="0.01" placeholder="0">
+    <div class="add" style="margin-top:0">
+      <input id="f-amt" type="number" inputmode="decimal" min="0.01" step="0.01" placeholder="0">
+      <button type="button" class="btn-sec" id="micBtn" style="display:none">🎤 بالصوت</button>
+    </div>
 
     <div id="f-out">
       <label for="f-cat">القسم</label>
@@ -957,6 +960,148 @@ function setTy(t) {
   const g = $('#save'); g.textContent = editId ? 'حفظ التعديل' : (t === 'out' ? 'حفظ المصروف' : 'حفظ القبض');
   g.className = 'go' + (t === 'in' ? ' i' : '');
 }
+// ===== إدخال بالصوت (Web Speech API، من غير سيرفر ولا مفتاح) =====
+const SpeechRec = window.SpeechRecognition || window.webkitSpeechRecognition;
+let speechRec = null, speechBusy = false;
+
+const AR_DIGIT_MAP = {'٠':'0','١':'1','٢':'2','٣':'3','٤':'4','٥':'5','٦':'6','٧':'7','٨':'8','٩':'9','٫':'.','٬':''};
+
+function normAr(t) {
+  return (t || '')
+    .replace(/[٠-٩٫٬]/g, d => (AR_DIGIT_MAP[d] !== undefined ? AR_DIGIT_MAP[d] : d))
+    .replace(/[أإآٱ]/g, 'ا')
+    .replace(/ى/g, 'ي')
+    .replace(/ة/g, 'ه')
+    .replace(/[\u064B-\u0652\u0640]/g, '')
+    .replace(/\s+/g, ' ')
+    .trim();
+}
+
+const NUM_UNITS = {واحد:1, واحده:1, اتنين:2, اثنين:2, تلاته:3, ثلاثه:3, اربعه:4, خمسه:5, سته:6, سبعه:7, تمانيه:8, ثمانيه:8, تسعه:9, عشره:10,
+  حداشر:11, احداشر:11, اتناشر:12, اثناشر:12, تلاتاشر:13, تلطاشر:13, اربعتاشر:14, خمستاشر:15, ستاشر:16, سبعتاشر:17, تمنتاشر:18, تسعتاشر:19};
+const NUM_TENS = {عشرين:20, تلاتين:30, ثلاثين:30, اربعين:40, خمسين:50, ستين:60, سبعين:70, تمانين:80, ثمانين:80, تسعين:90};
+const NUM_HUNDREDS = {ميه:100, مايه:100, مئه:100, ميه:100, ميتين:200, ميتان:200, تلتميه:300, تلتمائة:300, اربعميه:400, خمسميه:500, خمسمائة:500,
+  ستميه:600, سبعميه:700, تمنميه:800, تسعميه:900};
+const NUM_THOUSANDS = {الف:1000, الاف:1000, تلاف:1000, الالف:1000};
+
+// بيرجع المبلغ بالجنيه من الكلام، أو null لو مفيش رقم
+function parseSpokenAmount(rawText) {
+  const t = normAr(rawText);
+  // رقم مكتوب بالأرقام (لاتيني أو عربي)
+  const digits = t.match(/\d+(?:[.,]\d+)?/);
+  if (digits) {
+    const v = parseFloat(digits[0].replace(',', '.'));
+    if (v > 0) return v;
+  }
+  const words = t.split(' ').filter(Boolean);
+  let total = 0, found = false, lastWasThousand = false;
+  for (const w of words) {
+    const bare = w.replace(/^و/, '');
+    if (NUM_THOUSANDS[bare] !== undefined) {
+      total = (total > 0 ? total : 1) * 1000;
+      found = true; lastWasThousand = true; continue;
+    }
+    if (NUM_HUNDREDS[bare] !== undefined) { total += NUM_HUNDREDS[bare]; found = true; lastWasThousand = false; continue; }
+    if (NUM_TENS[bare] !== undefined) { total += NUM_TENS[bare]; found = true; lastWasThousand = false; continue; }
+    if (NUM_UNITS[bare] !== undefined) {
+      // "مية وخمسة" معناها 105، لكن "خمسة" لوحدها 5
+      total += NUM_UNITS[bare]; found = true; lastWasThousand = false; continue;
+    }
+  }
+  if (!found || total <= 0) return null;
+  return total;
+}
+
+// بيختار أقرب قسم/بند من كلام المستخدم
+function matchCategoryFromSpeech(rawText, fam) {
+  const t = ' ' + normAr(rawText) + ' ';
+  const norm = x => ' ' + normAr(x) + ' ';
+  let best = null;
+  (fam.cats || []).filter(c => !c.archived).forEach(c => {
+    if (t.includes(norm(c.name))) {
+      if (!best || c.name.length > best.len) best = { catId: c.id, sub: null, len: c.name.length };
+    }
+    (c.subs || []).forEach(sub => {
+      if (sub && t.includes(norm(sub))) {
+        if (!best || sub.length > best.len) best = { catId: c.id, sub, len: sub.length };
+      }
+    });
+  });
+  if (best) return best;
+  // كلمات شائعة بتدل على قسم
+  const hints = [
+    [/مواصلات|تاكسي|ميكروباص|اتوبيس|بنزين|سولار|اوبر|كريم|مترو/, 'المواصلات', 'بنزين'],
+    [/اكل|غدا|عشا|فطار|سوبر ماركت|بقاله|خضار|لحمه|فراخ/, 'البيت', 'أكل وشرب'],
+    [/فواتير|كهربا|غاز|مياه|نت|انترنت|تليفون|ايجار/, 'البيت', 'فواتير'],
+    [/دكتور|دوا|ادويه|صيدليه|مستشفي|تحليل/, 'الصحة', 'أدوية'],
+    [/مدرسه|دروس|كتب|جامعه|كورس/, 'التعليم', 'دروس'],
+    [/خروج|سينما|قهوه|مطعم|فسحه/, 'الترفيه', 'خروجات']
+  ];
+  for (const [re, catName, subName] of hints) {
+    if (re.test(t)) {
+      const c = (fam.cats || []).find(x => normAr(x.name) === normAr(catName));
+      if (c) return { catId: c.id, sub: subName, len: 0 };
+    }
+  }
+  return null;
+}
+
+function applySpokenExpense(transcript) {
+  const fam = activeFamily();
+  const amount = parseSpokenAmount(transcript);
+  const hit = matchCategoryFromSpeech(transcript, fam);
+  if (amount) $('#f-amt').value = String(amount);
+  if (hit && ty === 'out') {
+    const catSel = $('#f-cat');
+    if ([...catSel.options].some(o => o.value === hit.catId)) {
+      catSel.value = hit.catId;
+      updateSubsSelect(hit.sub || undefined);
+    }
+  }
+  const noteText = (transcript || '').trim().slice(0, 120);
+  if (noteText) $('#f-note').value = noteText;
+  if (!amount) {
+    toast('مسمعتش مبلغ واضح. اكتب المبلغ بنفسك والكلام اتحط في الملاحظة', 'err');
+    return;
+  }
+  toast('راجع المبلغ والقسم وبعدين احفظ', 'ok');
+}
+
+function startVoiceEntry() {
+  if (!SpeechRec) return;
+  if (speechBusy) return;
+  if (speechRec) { try { speechRec.abort(); } catch (_) {} speechRec = null; }
+  const rec = new SpeechRec();
+  speechRec = rec;
+  rec.lang = 'ar-EG';
+  rec.interimResults = false;
+  rec.maxAlternatives = 1;
+  rec.continuous = false;
+  speechBusy = true;
+  const btn = $('#micBtn');
+  if (btn) { btn.dataset.listening = '1'; btn.textContent = '🎙️ بسمع...'; }
+  const done = () => {
+    speechBusy = false; speechRec = null;
+    if (btn) { btn.dataset.listening = ''; btn.textContent = '🎤 بالصوت'; }
+  };
+  rec.onresult = ev => {
+    const text = ev.results && ev.results[0] && ev.results[0][0] ? ev.results[0][0].transcript : '';
+    done();
+    if (text) applySpokenExpense(text);
+    else toast('مسمعتش حاجة، جرب تاني', 'err');
+  };
+  rec.onerror = ev => {
+    done();
+    const code = ev && ev.error;
+    if (code === 'not-allowed' || code === 'service-not-allowed') toast('محتاج إذن الميكروفون من إعدادات المتصفح', 'err');
+    else if (code === 'no-speech') toast('مسمعتش حاجة، جرب تاني', 'err');
+    else if (code === 'aborted') { /* اتقفل بمزاجنا */ }
+    else toast('المايك مش شغال دلوقتي، اكتب المبلغ بنفسك', 'err');
+  };
+  rec.onend = () => { if (speechBusy) done(); };
+  try { rec.start(); } catch (_) { done(); toast('المايك مش شغال دلوقتي، اكتب المبلغ بنفسك', 'err'); }
+}
+
 function openSheet(txToEdit) {
   editId = txToEdit ? txToEdit.id : null;
   $('#sheetTitle').textContent = editId ? 'عدّل الحركة دي' : 'سجّل حركة جديدة';
@@ -1027,6 +1172,7 @@ document.addEventListener('click', async e => {
   else if (d.amode) { authMode = d.amode; render(false); }
   else if (b.id === 'fab') openSheet(null);
   else if (b.id === 'cancel' || b.id === 'cancelTop') $('#sheet').classList.remove('show');
+  else if (b.id === 'micBtn') startVoiceEntry();
   else if (b.id === 'save') await saveTx();
   else if (b.id === 'themeBtn') toggleTheme();
   else if (b.id === 'useLocalBtn') { state.mode = 'local'; saveCache(); render(false); }
@@ -1250,6 +1396,7 @@ $('#sheet').addEventListener('click', e => { if (e.target.id === 'sheet') $('#sh
     if (state.cloudUser) { await syncFromSupabase(); flushCloudQueue(); }
   }
   render(false);
+  if (SpeechRec) { const mb = $('#micBtn'); if (mb) mb.style.display = ''; }
   if ('serviceWorker' in navigator) navigator.serviceWorker.register('./sw.js').catch(() => {});
 })();
 </script>
