@@ -262,6 +262,7 @@ function addInterval(dateStr, freq) {
 
 const defaultLocalState = () => ({
   mode: sb ? 'cloud' : 'local',
+  authChecked: false,
   setupDone: false,
   online: navigator.onLine !== false,
   cloudUser: null,
@@ -305,6 +306,22 @@ function currentMembership() {
 }
 function isOwner() { return state.mode === 'local' ? true : !!(currentMembership()?.role === 'owner'); }
 
+// بيرجّع المستخدم لو فيه جلسة صالحة، وبيجرّب يجدّد التوكن مرة قبل ما يقول مفيش جلسة
+async function restoreSession() {
+  if (!sb) return null;
+  const withTimeout = (p, ms) => Promise.race([p, new Promise(r => setTimeout(() => r(null), ms))]);
+  try {
+    const res = await withTimeout(sb.auth.getSession(), 4000);
+    const data = res && res.data;
+    if (data && data.session && data.session.user) return data.session.user;
+  } catch (_) {}
+  try {
+    const res = await withTimeout(sb.auth.refreshSession(), 7000);
+    const data = res && res.data, error = res && res.error;
+    if (!error && data && data.session && data.session.user) return data.session.user;
+  } catch (_) {}
+  return null;
+}
 function loadCache() {
   try {
     const raw = localStorage.getItem(STORAGE_KEY);
@@ -1026,6 +1043,12 @@ function vMore(fam, p, P, items) {
 }
 
 function render(preserveInput) {
+  if (!state.authChecked) {
+    $('#bottomNav').style.display = 'none';
+    $('#per').style.display = 'none';
+    $('#view').innerHTML = `<div class="card empty" style="margin:24px auto;max-width:520px">⏳ لحظة… بنفتح حسابك</div>`;
+    return;
+  }
   const needsAuth = state.mode === 'cloud' && !state.cloudUser;
   const needsSetup = (state.mode === 'cloud' && state.cloudUser && !state.cloudFamily) || (state.mode === 'local' && !state.setupDone);
   const showApp = !needsAuth && !needsSetup;
@@ -1314,9 +1337,21 @@ document.addEventListener('click', async e => {
   else if (b.id === 'save') await saveTx();
   else if (b.id === 'themeBtn') toggleTheme();
   else if (b.id === 'useLocalBtn') { state.mode = 'local'; saveCache(); render(false); }
-  else if (b.id === 'goCloudBtn') { state.mode = 'cloud'; render(false); }
-  else if (b.id === 'logoutBtn' || b.id === 'logoutTopBtn') { if (sb) await sb.auth.signOut(); state.cloudUser = null; state.cloudFamily = null; setupMode = 'choose'; authMode = 'login'; render(false); }
-  else if (b.id === 'goCloudTopBtn') { state.mode = 'cloud'; render(false); }
+  else if (b.id === 'goCloudBtn' || b.id === 'goCloudTopBtn') {
+    if (!sb) { toast('مكتبة Supabase مش محمّلة — افتح الصفحة والنت شغال وجرّب تاني', 'err'); return; }
+    const user = await restoreSession();
+    state.mode = 'cloud'; state.authChecked = true;
+    if (user) {
+      state.cloudUser = user;
+      saveCache(); render(false);
+      await syncFromSupabase(); flushCloudQueue(); render(false);
+      toast('رجعتك لحسابك من غير ما تكتب الباسورد', 'ok');
+    } else {
+      state.cloudUser = null;
+      saveCache(); render(false);
+    }
+  }
+  else if (b.id === 'logoutBtn' || b.id === 'logoutTopBtn') { if (sb) await sb.auth.signOut(); state.cloudUser = null; state.cloudFamily = null; setupMode = 'choose'; authMode = 'login'; saveCache(); render(false); }
   else if (b.id === 'setupNewModeBtn') { setupMode = 'new'; render(false); }
   else if (b.id === 'setupJoinModeBtn') { setupMode = 'join'; render(false); }
   else if (b.id === 'setupBackBtn') { setupMode = 'choose'; render(false); }
@@ -1345,6 +1380,7 @@ document.addEventListener('click', async e => {
       }
       setupDraftMembers = [];
       await syncFromSupabase();
+      saveCache();
     } else {
       state.userName = ownerName;
       state.families[0].name = famName;
@@ -1374,12 +1410,14 @@ document.addEventListener('click', async e => {
         return;
       }
       state.cloudUser = data.session.user || data.user;
+      state.mode = 'cloud'; state.authChecked = true; saveCache();
       toast('اتعمل الحساب ودخلت على طول', 'ok');
       await syncFromSupabase(); render(false);
     } else {
       const { data, error } = await sb.auth.signInWithPassword({ email, password });
       if (error) { toast(error.message, 'err'); return; }
       state.cloudUser = data.session ? data.session.user : data.user;
+      state.mode = 'cloud'; state.authChecked = true; saveCache();
       await syncFromSupabase(); flushCloudQueue(); render(false);
     }
   }
@@ -1566,10 +1604,24 @@ $('#sheet').addEventListener('click', e => { if (e.target.id === 'sheet') $('#sh
 
 (async () => {
   loadCache();
-  if (sb && state.mode === 'cloud') {
-    const { data } = await sb.auth.getSession();
-    state.cloudUser = data?.session?.user || null;
+  state.authChecked = false;
+  if (sb) {
+    const user = await restoreSession();
+    if (user) { state.cloudUser = user; state.mode = 'cloud'; }
+    else { state.cloudUser = null; }
+    state.authChecked = true;
     if (state.cloudUser) { await syncFromSupabase(); flushCloudQueue(); }
+    try {
+      sb.auth.onAuthStateChange((evt, session) => {
+        if (evt === 'SIGNED_OUT') { state.cloudUser = null; state.cloudFamily = null; saveCache(); render(false); return; }
+        if (session && session.user) {
+          state.cloudUser = session.user;
+          if (evt === 'SIGNED_IN' || evt === 'TOKEN_REFRESHED' || evt === 'INITIAL_SESSION') { saveCache(); render(false); }
+        }
+      });
+    } catch (_) {}
+  } else {
+    state.authChecked = true;
   }
   render(false);
   announceBudgetAlerts();
