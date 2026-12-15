@@ -449,23 +449,32 @@ async function cloudWriteThenSync(item, queuedMsg) {
   return false;
 }
 
+let flushInFlight = false;
 async function flushCloudQueue() {
   if (!sb || state.mode !== 'cloud' || !state.online || !state.syncQueue.length || !state.cloudFamily) return;
-  const remaining = []; let flushed = 0;
-  for (const q of state.syncQueue) {
-    try {
-      const { error } = q.cloudRow
-        ? await sb.from('transactions').upsert(q.cloudRow, { onConflict: 'family_id,idempotency_key' })
-        : await execCloudWrite(q);
-      if (!error || isDuplicateError(error)) flushed++; else remaining.push(q);
-    } catch (_) { remaining.push(q); }
-  }
-  state.syncQueue = remaining; saveCache();
-  if (flushed > 0) { toast(`اترفع ${flushed} تغيير للسحابة تمام`, 'ok'); await syncFromSupabase(); }
-  else render(false);
+  if (flushInFlight) return;   // حارس: مفيش اتنين flush في نفس الوقت
+  flushInFlight = true;
+  try {
+    const remaining = []; let flushed = 0;
+    for (const q of state.syncQueue) {
+      try {
+        const { error } = q.cloudRow
+          ? await sb.from('transactions').upsert(q.cloudRow, { onConflict: 'family_id,idempotency_key' })
+          : await execCloudWrite(q);
+        if (!error || isDuplicateError(error)) flushed++; else remaining.push(q);
+      } catch (_) { remaining.push(q); }
+    }
+    state.syncQueue = remaining; saveCache();
+    if (flushed > 0) { toast(`اترفع ${flushed} تغيير للسحابة تمام`, 'ok'); await syncFromSupabase(); }
+    else render(false);
+  } finally { flushInFlight = false; }
 }
 
 window.addEventListener('online', () => { state.online = true; flushCloudQueue(); render(false); });
+// رجوع التطبيق للمقدمة: محاولة رفع أي حاجة مستنية
+document.addEventListener('visibilitychange', () => {
+  if (document.visibilityState === 'visible' && state.online) flushCloudQueue();
+});
 window.addEventListener('offline', () => { state.online = false; render(false); });
 
 function toggleTheme() {
@@ -1029,7 +1038,8 @@ document.addEventListener('click', async e => {
     } else {
       const { data, error } = await sb.auth.signInWithPassword({ email, password });
       if (error) { toast(error.message, 'err'); return; }
-      state.cloudUser = data.user; await syncFromSupabase(); render(false);
+      state.cloudUser = data.session ? data.session.user : data.user;
+      await syncFromSupabase(); flushCloudQueue(); render(false);
     }
   }
   else if (b.id === 'obJoinFamBtn') {
@@ -1173,7 +1183,7 @@ $('#sheet').addEventListener('click', e => { if (e.target.id === 'sheet') $('#sh
   if (sb && state.mode === 'cloud') {
     const { data } = await sb.auth.getSession();
     state.cloudUser = data?.session?.user || null;
-    if (state.cloudUser) await syncFromSupabase();
+    if (state.cloudUser) { await syncFromSupabase(); flushCloudQueue(); }
   }
   render(false);
   if ('serviceWorker' in navigator) navigator.serviceWorker.register('./sw.js').catch(() => {});
