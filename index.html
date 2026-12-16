@@ -109,6 +109,12 @@ header select{width:auto;max-width:230px;font-size:13px;padding:8px 12px;font-we
 .row{display:flex;gap:10px}.row>*{flex:1}
 .voice-review-row>*{min-width:0}
 .voice-review-row select{padding-inline:8px;font-size:.88rem}
+#voicePrivacy{margin-top:10px;padding:12px;border:1px solid var(--line);border-radius:12px;background:var(--card)}
+#voicePrivacy label{margin-top:0}
+#voiceDraftText{width:100%;min-height:72px;padding:8px;resize:vertical;font:inherit;color:var(--tx);background:var(--bg);border:1px solid var(--line);border-radius:8px}
+#voicePrivacy .row{margin-top:8px;flex-wrap:wrap}
+#voicePrivacy .row button{margin:0;min-width:120px}
+#voicePrivacy:not([hidden]) ~ :not(#cancel){display:none!important}
 .kpi{border-radius:16px;padding:12px;font-weight:700}
 .kpi small{display:block;font-weight:600;opacity:.9;font-size:12px;margin-bottom:2px}
 .in{background:var(--gs);color:var(--g)}.out{background:var(--rs);color:var(--r)}
@@ -240,6 +246,15 @@ nav button.has-alert .ndot{display:block;background:var(--r)}
     </div>
     <div id="micPreview" hidden><div id="micStatus" class="mut" role="status"></div><div id="micTranscript" dir="auto"></div></div>
 
+    <button type="button" class="btn-sec" id="voiceTypeBtn" style="margin-top:8px" hidden>اكتب جملة</button>
+    <section id="voicePrivacy" hidden aria-labelledby="voicePrivacyLabel">
+      <label id="voicePrivacyLabel" for="voiceDraftText">راجع الكلام قبل ما تبعته</label>
+      <textarea id="voiceDraftText" dir="auto" maxlength="420" spellcheck="false" autocomplete="off" aria-describedby="voicePrivacyHint"></textarea>
+      <p id="voicePrivacyHint" class="mut" style="margin:6px 0">امسح أي اسم أو بيانات خاصة. هنبعت النص ده وتسميات الأقسام العادية لخدمة كلاودفلير عشان تقترح التقسيم. التسجيل نفسه مش بيتبعت للخدمة.</p>
+      <div class="row"><button type="button" class="go" id="voiceAiSend">افهم الكلام</button><button type="button" class="btn-sec" id="voiceAiLocal">كمّل على الجهاز</button></div>
+      <p id="voiceAiStatus" class="mut" role="status" style="margin:6px 0 0" hidden></p>
+    </section>
+
     <div id="f-out">
       <label for="f-cat">القسم</label>
       <select id="f-cat"></select>
@@ -349,7 +364,7 @@ let setupDraftMembers = [];
 let editingMemberId = null;
 let tab = 'sum', planSub = 'budgets', moreSub = 'reports', reportMode = 'period', authMode = 'login';
 let pi = 0, ty = 'out', editId = null, recEditId = null, recConfirmId = null, smartAnswer = null, rtChannel = null;
-let voiceItems = null, voiceText = '', voiceDate = null, voiceSaving = false;
+let voiceItems = null, voiceText = '', voiceDate = null, voiceFamilyId = null, voiceReviewStatus = '', voiceSaving = false;
 let filters = { q: '', type: 'all', mem: 'all', cat: 'all', sort: 'newest', from: '', to: '', min: '', max: '' };
 
 function activeUser() {
@@ -1515,7 +1530,7 @@ function renderInner(preserveInput) {
   if (planBtn) planBtn.classList.toggle('has-rec', showApp && dueRecurring(activeFamily()).length > 0);
 
   if (preserveInput && document.activeElement && document.activeElement.closest('#view')) return;
-  $('#view').innerHTML = (voiceItems && voiceItems.length ? voiceCardHtml() : '') + (tab === 'sum' ? vSum(fam, p, P, items) : tab === 'log' ? vLog(fam, items) : tab === 'plan' ? vPlan(fam, items) : vMore(fam, p, P, items));
+  $('#view').innerHTML = (voiceItems && voiceItems.length && activeFamily().id === voiceFamilyId ? voiceCardHtml() : '') + (tab === 'sum' ? vSum(fam, p, P, items) : tab === 'log' ? vLog(fam, items) : tab === 'plan' ? vPlan(fam, items) : vMore(fam, p, P, items));
   bindDynamicInputs();
 }
 
@@ -1580,6 +1595,7 @@ function updateSubsSelect(selectedSub) {
 }
 function setTy(t) {
   ty = t;
+  $('#voiceTypeBtn').hidden = !VOICE_AI_ENABLED || !!editId || t !== 'out';
   document.querySelectorAll('.seg button').forEach(b => b.classList.toggle('on', b.dataset.ty === t));
   $('#f-out').style.display = t === 'out' ? '' : 'none';
   $('#f-in').style.display = t === 'in' ? '' : 'none';
@@ -1591,6 +1607,17 @@ function setTy(t) {
 // ===== إدخال بالصوت (التعرّف من المتصفح، والتقسيم على الجهاز) =====
 const SpeechRec = window.SpeechRecognition || window.webkitSpeechRecognition;
 let voiceHold = null, voiceReturnMessage = '';
+// Switch on only after deployed Edge Function and free-only provider pass synthetic tests.
+const VOICE_AI_ENABLED = true;
+let voiceDraft = null;
+const VOICE_AI_LABELS = new Map([
+  ['البيت', ['فواتير', 'صيانة', 'أكل وشرب', 'إيجار', 'أخرى']],
+  ['المواصلات', ['بنزين', 'صيانة العربية', 'أخرى']],
+  ['التعليم', ['مصاريف مدارس', 'دروس', 'أخرى']],
+  ['الصحة', ['دكتور', 'أدوية', 'أخرى']],
+  ['الترفيه', ['خروجات', 'اشتراكات', 'أخرى']],
+  ['أخرى', ['متفرقات']],
+]);
 
 const AR_DIGIT_MAP = {'٠':'0','١':'1','٢':'2','٣':'3','٤':'4','٥':'5','٦':'6','٧':'7','٨':'8','٩':'9','٫':'.','٬':''};
 
@@ -1723,9 +1750,9 @@ function voiceCardHtml() {
     const catObj = fam.cats.find(c => c.id === it.catId);
     const subs = catObj?.subs || [];
     const head = it.confident ? '✓ ' + esc(it.seg) : '<b>مش متأكد</b>' + (it.seg ? ' · ' + esc(it.seg) : ' · من غير بند');
-    return `<div style="border-top:1px solid var(--line);padding:10px 0"><div class="mut" style="margin-bottom:6px">${head}</div><div class="row voice-review-row"><input aria-label="المبلغ" id="vi-amt-${i}" type="number" inputmode="decimal" value="${it.amountP ? fromPiasters(it.amountP) : ''}" placeholder="المبلغ"><select aria-label="القسم" id="vi-cat-${i}" data-vcat="${i}">${it.catId ? '' : '<option value="" selected>اختار القسم</option>'}${cats.map(c => `<option value="${esc(c.id)}"${c.id === it.catId ? ' selected' : ''}>${esc(c.name)}</option>`).join('')}</select><select aria-label="البند" id="vi-sub-${i}" data-vsub="${i}"><option value="">مش متأكد</option>${subs.map(s => `<option value="${esc(s)}"${s === it.subName ? ' selected' : ''}>${esc(s)}</option>`).join('')}</select></div><label class="mut" for="vi-note-${i}">ملاحظة</label><input id="vi-note-${i}" data-vnote="${i}" maxlength="120" value="${esc(it.note)}" placeholder="تفاصيل الحركة"></div>`;
+    return `<div style="border-top:1px solid var(--line);padding:10px 0"><div class="mut" style="margin-bottom:6px">${head}</div><div class="row voice-review-row"><input aria-label="المبلغ" id="vi-amt-${i}" data-vamt="${i}" type="number" inputmode="decimal" value="${it.amountP ? fromPiasters(it.amountP) : ''}" placeholder="المبلغ"><select aria-label="القسم" id="vi-cat-${i}" data-vcat="${i}">${it.catId ? '' : '<option value="" selected>اختار القسم</option>'}${cats.map(c => `<option value="${esc(c.id)}"${c.id === it.catId ? ' selected' : ''}>${esc(c.name)}</option>`).join('')}</select><select aria-label="البند" id="vi-sub-${i}" data-vsub="${i}"><option value="">مش متأكد</option>${subs.map(s => `<option value="${esc(s)}"${s === it.subName ? ' selected' : ''}>${esc(s)}</option>`).join('')}</select></div><label class="mut" for="vi-note-${i}">ملاحظة</label><input id="vi-note-${i}" data-vnote="${i}" maxlength="120" value="${esc(it.note)}" placeholder="تفاصيل الحركة"></div>`;
   }).join('');
-  return `<div class="card" style="border:2px solid var(--ac)"><h2>شوف كده صح!</h2><div class="mut" style="margin-bottom:8px">«${esc(voiceText)}» · ${dl(voiceDate)}</div>${lines}<button type="button" class="go" id="voiceSave" style="margin-top:10px"${voiceSaving ? ' disabled' : ''}>سجّل الكل</button><button type="button" class="btn-sec" id="voiceCancel" style="margin-top:8px;width:100%">إلغاء</button></div>`;
+  return `<div class="card" id="voiceReview" tabindex="-1" style="border:2px solid var(--ac)"><h2>شوف كده صح!</h2><div class="mut" style="margin-bottom:8px">«${esc(voiceText)}» · ${dl(voiceDate)}</div>${voiceReviewStatus ? '<p class="mut" role="status" style="margin:0 0 8px">' + esc(voiceReviewStatus) + '</p>' : ''}${lines}<button type="button" class="go" id="voiceSave" style="margin-top:10px"${voiceSaving ? ' disabled' : ''}>${voiceItems.length === 1 ? 'سجّل الحركة' : 'سجّل الكل'}</button><button type="button" class="btn-sec" id="voiceCancel" style="margin-top:8px;width:100%">إلغاء</button></div>`;
 }
 async function saveVoiceItems() {
   if (voiceSaving) return;
@@ -1739,12 +1766,13 @@ async function saveVoiceItems() {
 }
 async function commitVoiceItems() {
   const fam = activeFamily();
+  if (fam.id !== voiceFamilyId) return;
   const rows = [];
   for (let i = 0; i < (voiceItems || []).length; i++) {
     const amt = toPiasters(parseFloat(($('#vi-amt-' + i) || {}).value));
     if (!(amt > 0)) { toast('فيه سطر مبلغه مش صح', 'err'); return; }
     const catId = ($('#vi-cat-' + i) || {}).value;
-    if (!catId) { toast('اختار القسم لكل سطر قبل الحفظ', 'err'); return; }
+    if (!fam.cats.some(c => c.id === catId && !c.archived)) { toast('اختار القسم لكل سطر قبل الحفظ', 'err'); return; }
     const note = ($('#vi-note-' + i)?.value || '').trim().slice(0,120);
     rows.push({ amt, catId, subName: $('#vi-sub-' + i)?.value || '', note });
   }
@@ -1765,7 +1793,7 @@ async function commitVoiceItems() {
       else { toast('مشكلة في حفظ سطر: ' + s, 'err'); }
     } else done++;
   }
-  voiceItems = null; voiceText = ''; voiceDate = null;
+  voiceItems = null; voiceText = ''; voiceDate = null; voiceFamilyId = null; voiceReviewStatus = '';
   saveCache(); render(false);
   if (state.mode === 'cloud' && sb) await syncFromSupabase();
   toast(done ? ('اتسجل ' + done + ' حركة') : 'اتحفظ على الموبايل وهيتـرفع لما النت يرجع', 'ok');
@@ -1787,7 +1815,7 @@ function dedupeSpokenItems(items) {
   return fresh;
 }
 // جملة واحدة فيها كذا حاجة → قايمة مراجعة. حاجة واحدة → نفس السلوك القديم (تعبئة الفورم)
-function applySpokenEntry(transcript) {
+function applyLegacySpokenEntry(transcript) {
   const fam = activeFamily();
   const rawItems = parseSpokenItems(transcript, fam).filter(x => x.amountP > 0 || x.catId);
   const items = dedupeSpokenItems(rawItems);
@@ -1800,6 +1828,8 @@ function applySpokenEntry(transcript) {
     voiceItems = items;
     voiceText = transcript;
     voiceDate = spokenDate(transcript);
+    voiceFamilyId = fam.id;
+    voiceReviewStatus = '';
     $('#sheet').classList.remove('show');
     render(false);
     toast('راجع التقسيم وعدّل اللي عايزه وبعدين دوس سجّل الكل', 'ok');
@@ -1808,6 +1838,156 @@ function applySpokenEntry(transcript) {
   applySpokenExpense(transcript, items[0]);
 }
 
+// Keep this app's identifiers, custom labels and family details on-device.
+function buildVoiceCatalog(fam) {
+  return [...VOICE_AI_LABELS].flatMap(([label, items]) => {
+    const matching = (fam.cats || []).filter(c => !c.archived && normAr(c.name) === normAr(label));
+    if (matching.length !== 1) return [];
+    const cat = matching[0];
+    const pairs = items.flatMap(item => {
+      const matchingSubs = (cat.subs || []).filter(v => normAr(v) === normAr(item));
+      return matchingSubs.length === 1 ? [{label:item, local:matchingSubs[0]}] : [];
+    });
+    return [{label, id:cat.id, pairs}];
+  });
+}
+function scrubVoiceDraft(text, fam) {
+  let clean = String(text || '').normalize('NFKC')
+    .replace(/[\p{Cc}\p{Cf}]/gu, ' ')
+    .replace(/(?:https?:\/\/|www\.)\S+|\S+@\S+/giu, ' ')
+    .replace(/(?:\p{Nd}[\s().+٬٫-]*){7,}/gu, ' ');
+  const familyNames = [fam.name, fam.inviteCode, state.userName, state.cloudUser?.user_metadata?.full_name,
+    ...(fam.members || []).map(m => m.name)];
+  const privateWords = [...new Set(familyNames.flatMap(value => (String(value || '').match(/[\p{L}\p{M}\p{Nd}]+/gu) || [])
+    .map(value => normAr(value.normalize('NFKC'))).filter(value => value.length >= 2)))];
+  clean = clean.replace(/[\p{L}\p{M}\p{Nd}]+/gu, word => {
+    const key = normAr(word);
+    return privateWords.some(name => key === name || key === 'ل' + name || key === 'و' + name) ? ' ' : word;
+  });
+  return clean.replace(/\s+/g, ' ').trim();
+}
+function voiceCanSend() {
+  return VOICE_AI_ENABLED && !!(sb && state.online && navigator.onLine !== false &&
+    state.mode === 'cloud' && state.cloudUser?.id && state.cloudFamily?.id);
+}
+function clearVoiceDraft() {
+  voiceDraft?.abort?.abort();
+  voiceDraft = null;
+  $('#voicePrivacy').hidden = true;
+  $('#voiceDraftText').value = '';
+  $('#voiceDraftText').readOnly = false;
+  $('#voiceAiSend').disabled = false;
+  $('#voiceAiStatus').hidden = true;
+  $('#save').disabled = false;
+  $('#f-amt').disabled = false;
+}
+function showVoiceReview(transcript, items, status) {
+  voiceItems = items;
+  voiceText = transcript;
+  voiceDate = spokenDate(transcript);
+  voiceFamilyId = activeFamily().id;
+  voiceReviewStatus = status || '';
+  dismissEntrySheet();
+  render(false);
+  const review = $('#voiceReview');
+  review?.scrollIntoView({block:'start'});
+  review?.focus({preventScroll:true});
+}
+function applyLocalVoiceReview(transcript, status) {
+  const fam = activeFamily();
+  const parsed = dedupeSpokenItems(parseSpokenItems(transcript, fam).filter(x => x.amountP > 0 || x.catId));
+  if (!parsed.length) {
+    const hit = matchCategoryFromSpeech(transcript, fam);
+    parsed.push({amountP:0, catId:hit?.catId || '', subName:hit?.sub || '', seg:transcript, note:transcript.slice(0,120), confident:false});
+  }
+  showVoiceReview(transcript, parsed, status);
+}
+function applySpokenEntry(transcript) {
+  if (editId || ty !== 'out') {
+    applySpokenExpense(transcript, parseSpokenItems(transcript, activeFamily())[0]);
+    return;
+  }
+  if (!VOICE_AI_ENABLED) { applyLegacySpokenEntry(transcript); return; }
+  if (!voiceCanSend()) { applyLocalVoiceReview(transcript); return; }
+  beginVoiceDraft(transcript);
+}
+function beginVoiceDraft(transcript, typed = false) {
+  const fam = activeFamily(), catalog = buildVoiceCatalog(fam);
+  const sanitized = scrubVoiceDraft(transcript, fam);
+  if (!typed && (!catalog.length || !sanitized || sanitized.length > 420)) { applyLocalVoiceReview(transcript); return; }
+  clearVoiceDraft();
+  voiceDraft = {original:transcript, catalog, familyId:fam.id, userId:state.cloudUser?.id};
+  $('#voiceDraftText').value = sanitized;
+  $('#voiceAiSend').hidden = !voiceCanSend() || !catalog.length;
+  $('#voicePrivacyHint').hidden = $('#voiceAiSend').hidden;
+  $('#voicePrivacy').hidden = false;
+  $('#save').disabled = true;
+  $('#f-amt').disabled = true;
+  $('#voiceDraftText').scrollIntoView({block:'nearest'});
+  if (typed) $('#voiceDraftText').focus({preventScroll:true});
+}
+async function queryVoiceAI(transcript, draft) {
+  const sessionResult = await sb.auth.getSession();
+  const session = sessionResult?.data?.session;
+  if (draft.abort.signal.aborted || !session?.access_token || session?.user?.id !== draft.userId) return null;
+  const categories = draft.catalog.map(c => ({label:c.label, items:c.pairs.map(i => i.label)}));
+  const result = await fetch(SUPABASE_URL + '/functions/v1/parse-voice', {
+    method:'POST', signal:draft.abort.signal, cache:'no-store', redirect:'error',
+    headers:{authorization:'Bearer ' + session.access_token, apikey:SUPABASE_KEY, 'content-type':'application/json'},
+    body:JSON.stringify({transcript, categories}),
+  });
+  if (!result.ok) return null;
+  const payload = await result.json();
+  if (!Array.isArray(payload?.items) || !payload.items.length || payload.items.length > 8) return null;
+  const rows = [];
+  for (const row of payload.items) {
+    if (!row || !Number.isSafeInteger(row.amountP) || row.amountP <= 0 || row.amountP > 100_000_000_000 ||
+        typeof row.confident !== 'boolean' || typeof row.note !== 'string' || row.note.length > 120 ||
+        (row.note && !transcript.includes(row.note))) return null;
+    const cat = Number.isInteger(row.category) ? draft.catalog[row.category] : null;
+    const sub = Number.isInteger(row.item) && cat ? cat.pairs[row.item] : null;
+    if ((row.category !== null && !cat) || (row.item !== null && !sub)) return null;
+    rows.push({amountP:row.amountP, catId:cat?.id || '', subName:sub?.local || '', note:row.note, seg:row.note,
+      confident:row.confident && !!cat && !!sub});
+  }
+  return rows;
+}
+function currentVoiceDraft(draft) {
+  return voiceDraft === draft && $('#sheet').classList.contains('show') && ty === 'out' && !editId &&
+    activeFamily().id === draft.familyId && state.cloudUser?.id === draft.userId;
+}
+async function sendVoiceDraft() {
+  const draft = voiceDraft;
+  if (!draft || draft.abort || !currentVoiceDraft(draft)) return;
+  const reviewed = $('#voiceDraftText').value.trim();
+  const transcript = scrubVoiceDraft(reviewed, activeFamily());
+  if (transcript !== reviewed) {
+    $('#voiceDraftText').value = transcript;
+    $('#voiceAiStatus').textContent = 'شِلنا بيانات خاصة من النص. راجع النسخة دي قبل الإرسال.';
+    $('#voiceAiStatus').hidden = false;
+    return;
+  }
+  if (!transcript || !/[\p{L}\p{Nd}]/u.test(transcript) || transcript.length > 420) {
+    $('#voiceAiStatus').textContent = 'اكتب جملة فيها المصروف أو كمّل على الجهاز.';
+    $('#voiceAiStatus').hidden = false;
+    return;
+  }
+  if (!voiceCanSend()) { applyLocalVoiceReview(transcript, 'مفيش اتصال. راجع التقسيم على الجهاز.'); return; }
+  draft.abort = new AbortController();
+  $('#voiceDraftText').readOnly = true;
+  $('#voiceAiSend').disabled = true;
+  $('#voiceAiStatus').textContent = 'بنفهم الكلام…';
+  $('#voiceAiStatus').hidden = false;
+  let timer;
+  const rows = await Promise.race([
+    queryVoiceAI(transcript, draft).catch(() => null),
+    new Promise(resolve => { timer = setTimeout(() => { draft.abort.abort(); resolve(null); }, 5500); }),
+  ]);
+  clearTimeout(timer);
+  if (!currentVoiceDraft(draft)) { if (voiceDraft === draft) clearVoiceDraft(); return; }
+  if (rows) showVoiceReview(transcript, rows);
+  else applyLocalVoiceReview(transcript, 'الفهم أونلاين مش متاح. راجع التقسيم على الجهاز.');
+}
 function applySpokenExpense(transcript, item) {
   const amount = item?.amountP ? fromPiasters(item.amountP) : 0;
   const hit = item?.catId ? {catId:item.catId,sub:item.subName} : null;
@@ -1969,6 +2149,7 @@ function openVoiceRecognizer(v) {
 }
 function startVoiceHold(input) {
   if (voiceHold || !SpeechRec || !$('#sheet').classList.contains('show')) return;
+  clearVoiceDraft();
   const v = voiceHold = {input, held: true, state: 'opening', chunks: [], results: [], errors: 0};
   $('#f-amt').blur();
   paintVoiceHold(v);
@@ -2020,10 +2201,12 @@ function bindVoiceHold() {
 }
 function dismissEntrySheet() {
   cancelVoiceHold('التسجيل اتلغى لما قفلت الشاشة');
+  clearVoiceDraft();
   $('#sheet').classList.remove('show');
 }
 
 function openSheet(txToEdit) {
+  clearVoiceDraft();
   editId = txToEdit ? txToEdit.id : null;
   $('#sheetTitle').textContent = editId ? 'عدّل الحركة دي' : 'سجّل حركة جديدة';
   fillSheetSelects(txToEdit?.cat, txToEdit?.sub, txToEdit?.mem);
@@ -2162,7 +2345,14 @@ document.addEventListener('click', async e => {
   else if (d.amode) { authMode = d.amode; render(false); }
   else if (b.id === 'fab') openSheet(null);
   else if (b.id === 'cancel' || b.id === 'cancelTop') dismissEntrySheet();
-  else if (b.id === 'save' && !voiceHold) await saveTx();
+  else if (b.id === 'voiceTypeBtn' && !voiceHold && !voiceDraft && VOICE_AI_ENABLED && ty === 'out' && !editId) beginVoiceDraft('', true);
+  else if (b.id === 'voiceAiSend') await sendVoiceDraft();
+  else if (b.id === 'voiceAiLocal' && voiceDraft && currentVoiceDraft(voiceDraft)) {
+    const text = $('#voiceDraftText').value.trim() || voiceDraft.original;
+    if (!text) { $('#voiceAiStatus').textContent = 'اكتب جملة فيها المصروف الأول.'; $('#voiceAiStatus').hidden = false; }
+    else applyLocalVoiceReview(text);
+  }
+  else if (b.id === 'save' && !voiceHold && !voiceDraft) await saveTx();
   else if (b.id === 'themeBtn') toggleTheme();
   else if (b.id === 'installBtn') {
     const p = window.__installPrompt;
@@ -2367,7 +2557,7 @@ document.addEventListener('click', async e => {
     }
   }
   else if (b.id === 'flt-clear') { filters = { q: '', type: 'all', mem: 'all', cat: 'all', sort: 'newest', from: '', to: '', min: '', max: '' }; render(false); }
-  else if (d.ty && !voiceHold) setTy(d.ty);
+  else if (d.ty && !voiceHold) { clearVoiceDraft(); setTy(d.ty); }
   else if (d.edit) { const item = fam.tx.find(x => x.id === d.edit); if (item) openSheet(item); }
   else if (d.del) {
     if (!b.dataset.sure) { b.dataset.sure = '1'; b.classList.add('danger'); b.textContent = 'متأكد؟'; setTimeout(() => { b.dataset.sure = ''; b.classList.remove('danger'); b.textContent = '✕'; }, 2500); return; }
@@ -2438,7 +2628,7 @@ document.addEventListener('click', async e => {
   else if (b.id === 'rc-cancel') { recConfirmId = null; render(false); }
   else if (b.id === 'rc-yes') { await recConfirmAction('pay'); }
   else if (b.id === 'rc-skip') { await recConfirmAction('skip'); }
-  else if (b.id === 'voiceCancel') { voiceItems = null; voiceText = ''; voiceDate = null; render(false); }
+  else if (b.id === 'voiceCancel') { voiceItems = null; voiceText = ''; voiceDate = null; voiceFamilyId = null; voiceReviewStatus = ''; render(false); }
   else if (b.id === 'voiceSave') { await saveVoiceItems(); }
   else if (b.id === 'addBudgetBtn') {
     const catId = $('#b-cat').value, catObj = fam.cats.find(c => c.id === catId), limitP = toPiasters(parseFloat($('#b-lim').value));
@@ -2536,6 +2726,8 @@ document.addEventListener('change', e => {
 document.addEventListener('input', e => {
   const noteItem = voiceItems?.[e.target?.dataset?.vnote];
   if (noteItem) noteItem.note = e.target.value;
+  const amtItem = voiceItems?.[e.target?.dataset?.vamt];
+  if (amtItem) amtItem.amountP = toPiasters(e.target.value);
 });
 $('#f-src').onchange = () => syncSalUi();
 $('#f-src-add').onclick = () => {
