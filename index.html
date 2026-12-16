@@ -107,6 +107,8 @@ header select{width:auto;max-width:230px;font-size:13px;padding:8px 12px;font-we
 .hero .big.warn{color:#FDE047}
 .hero .big.neg{color:#FF8F8F}
 .row{display:flex;gap:10px}.row>*{flex:1}
+.voice-review-row>*{min-width:0}
+.voice-review-row select{padding-inline:8px;font-size:.88rem}
 .kpi{border-radius:16px;padding:12px;font-weight:700}
 .kpi small{display:block;font-weight:600;opacity:.9;font-size:12px;margin-bottom:2px}
 .in{background:var(--gs);color:var(--g)}.out{background:var(--rs);color:var(--r)}
@@ -1560,94 +1562,94 @@ const NUM_HUNDREDS = {ميه:100, مايه:100, مئه:100, مائه:100, ميت
 const NUM_THOUSANDS = {الف:1000, الاف:1000, تلاف:1000, الالف:1000, الفين:2000};
 const NUM_WORDS = {...NUM_UNITS, ...NUM_TENS, ...NUM_HUNDREDS, ...NUM_THOUSANDS};
 const DIGIT_AMOUNT = /[0-9]+(?:[.,][0-9]+)?/;
-const CURRENCY = /(^|\s)(?:جنيهات|جنيها|جنيه|ج)(?=\s|[.،,؛;!?؟]|$)/g;
-const amountStart = (word = '') => /^(?:\d|[٠-٩۰-۹])/.test(word) || Object.hasOwn(NUM_WORDS, word);
-const voiceTokens = t => (t.match(/[0-9]+(?:[.,][0-9]+)?|[\u0621-\u064a]+/g) || []);
+const amountStart = (word = '') => /^\d/.test(word) || Object.hasOwn(NUM_WORDS, word);
+const VOICE_CURRENCY = new Set(['جنيه','جنيهات','جنيها','ج','egp']);
+const VOICE_JOINERS = new Set(['و','كمان','وكمان','بعدين','وبعدين','ثم']);
+const VOICE_HINTS = [
+  {cat:'البيت', sub:'أكل وشرب', terms:['أكل','شرب','أكل وشرب','جبنة','جبن','بيض','بيضة','عيش','خبز','لبن','حليب','فراخ','فرخة','لحمة','لحم','سمك','خضار','فاكهة','سكر','زيت','رز','أرز','مكرونة','شاي','قهوة','زبادي','فول','عدس','بطاطس','طماطم','بقالة','سوبر ماركت','غدا','عشا','فطار']},
+  {cat:'البيت', sub:'فواتير', terms:['فواتير','فاتورة','كهربا','كهرباء','غاز','مياه','مية','نت','إنترنت','تليفون']},
+  {cat:'البيت', sub:'إيجار', terms:['إيجار']},
+  {cat:'المواصلات', sub:'بنزين', terms:['بنزين']},
+  {cat:'المواصلات', terms:['مواصلات','تاكسي','ميكروباص','أتوبيس','سولار','أوبر','كريم','مترو']},
+  {cat:'الصحة', sub:'أدوية', terms:['دواء','دوا','أدوية']},
+  {cat:'الصحة', terms:['دكتور','كشف','صيدلية','مستشفى','تحليل']},
+  {cat:'التعليم', sub:'دروس', terms:['درس','دروس']},
+  {cat:'التعليم', terms:['مدرسة','كتب','جامعة','كورس']},
+  {cat:'الترفيه', sub:'خروجات', terms:['خروج','سينما','مطعم','فسحة']}
+];
+const voiceTokens = txt => [...txt.matchAll(/[\p{Nd}]+(?:[.٫,٬][\p{Nd}]+)*|[\p{L}\p{M}]+/gu)]
+  .map(m => ({key:normAr(m[0]), start:m.index, end:m.index+m[0].length}));
 const amountToken = word => word[0] === 'و' && amountStart(word.slice(1)) ? word.slice(1) : word;
+const cleanVoiceWords = txt => voiceTokens(txt).map(t => t.key).join(' ');
+const hasVoicePhrase = (text, phrase) => {
+  const p = cleanVoiceWords(phrase);
+  return !!p && [' ', ' ال', ' و', ' وال'].some(prefix => text.includes(prefix + p + ' '));
+};
 
-// Read the first contiguous amount. A second number after a description isn't part of this amount.
-function parseSpokenAmount(rawText) {
-  let total = 0, group = 0, started = false;
-  for (const raw of voiceTokens(normAr(rawText))) {
-    if (raw === 'و') continue;
-    const w = amountToken(raw);
-    if (!amountStart(w)) { if (started) break; else continue; }
-    started = true;
-    if (Object.hasOwn(NUM_THOUSANDS, w)) { total += (group || 1) * NUM_THOUSANDS[w]; group = 0; }
-    else if (DIGIT_AMOUNT.test(w)) group += Number(w.replace(',', '.'));
-    else group += NUM_WORDS[w];
-  }
-  const result = total + group;
-  return started && result > 0 ? result : null;
-}
-
-// بيختار أقرب قسم/بند من كلام المستخدم
 function matchCategoryFromSpeech(rawText, fam) {
-  const t = ' ' + normAr(rawText).replace(/[.،,؛;!?؟]/g, ' ').replace(/\s+/g, ' ') + ' ';
-  const norm = x => ' ' + normAr(x) + ' ';
-  let best = null;
-  (fam.cats || []).filter(c => !c.archived).forEach(c => {
-    if (t.includes(norm(c.name))) {
-      if (!best || c.name.length > best.len) best = { catId: c.id, sub: null, len: c.name.length };
-    }
-    (c.subs || []).forEach(sub => {
-      if (sub && t.includes(norm(sub))) {
-        if (!best || sub.length > best.len) best = { catId: c.id, sub, len: sub.length };
-      }
-    });
-  });
-  if (best) return best;
-  // كلمات شائعة بتدل على قسم
-  const hints = [
-    [/مواصلات|تاكسي|ميكروباص|اتوبيس|بنزين|سولار|اوبر|كريم|مترو/, 'المواصلات', 'بنزين'],
-    [/اكل|غدا|عشا|فطار|سوبر ماركت|بقاله|خضار|لحمه|فراخ/, 'البيت', 'أكل وشرب'],
-    [/فواتير|كهربا|غاز|مياه|نت|انترنت|تليفون|ايجار/, 'البيت', 'فواتير'],
-    [/دكتور|دوا|ادويه|صيدليه|مستشفي|تحليل/, 'الصحة', 'أدوية'],
-    [/مدرسه|دروس|كتب|جامعه|كورس/, 'التعليم', 'دروس'],
-    [/خروج|سينما|قهوه|مطعم|فسحه/, 'الترفيه', 'خروجات']
-  ];
-  for (const [re, catName, subName] of hints) {
-    if (re.test(t)) {
-      const c = (fam.cats || []).find(x => normAr(x.name) === normAr(catName));
-      if (c) return { catId: c.id, sub: subName, len: 0 };
-    }
+  const txt = ' ' + cleanVoiceWords(rawText) + ' ';
+  const cats = (fam.cats || []).filter(c => !c.archived);
+  const exact = cats.flatMap(c => [
+    {name:c.name,catId:c.id,sub:null},
+    ...(c.subs || []).filter(Boolean).map(s => ({name:s,catId:c.id,sub:s}))
+  ]).sort((a,b) => b.name.length-a.name.length || Number(!!b.sub)-Number(!!a.sub));
+  const hits = exact.filter(v => hasVoicePhrase(txt, v.name));
+  const explicitCat = hits.find(v => !v.sub);
+  const bestSub = hits.find(v => v.sub && (!explicitCat || explicitCat.catId === v.catId));
+  if (bestSub && !hits.some(v => v.sub && normAr(v.sub) === normAr(bestSub.sub) && v.catId !== bestSub.catId && !explicitCat)) return bestSub;
+  const found = explicitCat;
+  let catOnly = found || null;
+  for (const hint of VOICE_HINTS) {
+    if (!hint.terms.some(term => hasVoicePhrase(txt, term))) continue;
+    const c = cats.find(x => normAr(x.name) === normAr(hint.cat) || normAr(x.name) === normAr(hint.cat).replace(/^ال/, ''));
+    if (!c || (found && found.catId !== c.id)) continue;
+    const sub = hint.sub && (c.subs || []).find(s => normAr(s) === normAr(hint.sub));
+    if (sub) return {catId:c.id, sub};
+    if (!catOnly) catOnly = {catId:c.id, sub:null};
   }
-  return null;
+  return catOnly;
 }
 
-// ===== تقسيم جملة واحدة لكذا مصروف، محلي بالكامل من غير أي API =====
-// Protect known names before looking for amount separators. Work longest-first for nested names.
-function splitSpokenSegments(rawText, fam) {
-  const known = [...new Set((fam.cats || []).filter(c => !c.archived)
-    .flatMap(c => [c.name, ...(c.subs || [])]).filter(Boolean).map(normAr))].sort((a, b) => b.length - a.length);
-  let text = normAr(rawText).replace(/(?<=\d)٬(?=\d{3}(?:\D|$))/g, '');
-  const protectedNames = [];
-  for (const name of known) {
-    const literal = name.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-    text = text.replace(new RegExp('(^|[\\s،,؛;])' + literal + '(?=$|[\\s.،,؛;!?؟])', 'g'), (_, prefix) => {
-      protectedNames.push(name);
-      return prefix + '\uE000' + protectedNames.length + '\uE001';
-    });
+// Keep original character offsets for notes, and protect known phrases before looking for amounts.
+function splitSpokenSegments(txt, fam) {
+  const words = voiceTokens(txt);
+  const names = (fam.cats || []).filter(c=>!c.archived).flatMap(c=>[c.name,...(c.subs || [])])
+    .filter(Boolean).map(name=>voiceTokens(name).map(t=>t.key)).filter(a=>a.length)
+    .sort((a,b)=>b.length-a.length || b.join('').length-a.join('').length);
+  for (let i=0; i<words.length; i++) {
+    const hit = names.find(parts => parts.every((w,j)=>words[i+j]?.key === w));
+    if (!hit) continue;
+    for (let j=0; j<hit.length; j++) words[i+j].protected = true;
+    i += hit.length-1;
   }
-  const restore = t => t.replace(/\uE000(\d+)\uE001/g, (_, i) => protectedNames[+i - 1]);
-  const parts = [];
-  // ASR may emit "و200", "و 200", "و ميتين", or a punctuation boundary.
-  const sep = /(?:\s+(?:و?كمان|بعدين|ثم)\s+|\s+و\s*|[،؛;]\s*و?\s*|(?<!\d),\s*و?\s*|,\s+و?\s*)/g;
-  let from = 0;
-  for (const m of text.matchAll(sep)) {
-    const next = text.slice(m.index + m[0].length).match(/^[0-9]+|^[\u0621-\u064a]+/)?.[0];
-    if (!next || !amountStart(next)) continue;
-    const prior = text.slice(from, m.index).trim();
-    // Don't split "مية وخمسة" or "ألف وميتين": the current amount needs a description first.
-    const tokens = voiceTokens(restore(prior)).map(amountToken);
-    const first = tokens.findIndex(amountStart);
-    const explicitBreak = !m[0].trim().startsWith('و') || m[0].trim().startsWith('وكمان');
-    if (first < 0 || (!explicitBreak && !tokens.slice(first + 1).some(w => w !== 'و' && !amountStart(w)))) continue;
-    parts.push(restore(prior));
-    from = m.index + m[0].length;
+  const number = i => words[i]?.protected ? '' : amountToken(words[i]?.key || '');
+  const spans = [];
+  for (let i=0;i<words.length;i++) {
+    if (!amountStart(number(i))) continue;
+    const first=i;
+    let group=0, total=0, digits=false;
+    for (; i<words.length; i++) {
+      const w=number(i);
+      if (w === 'و' && amountStart(number(i+1)) && !(digits && DIGIT_AMOUNT.test(number(i+1)))) continue;
+      if (!amountStart(w)) break;
+      if (i>first && /[،؛;!?؟.]/u.test(txt.slice(words[i-1].end, words[i].start))) break;
+      if (Object.hasOwn(NUM_THOUSANDS,w)) { total+=(group||1)*NUM_THOUSANDS[w];group=0; }
+      else if (DIGIT_AMOUNT.test(w)) { if (i>first) break; group+=Number(w.replace(',', '.'));digits=true; }
+      else group+=NUM_WORDS[w];
+    }
+    const afterNumber=i;
+    while (words[i] && VOICE_CURRENCY.has(words[i].key)) i++;
+    const noteStart=words[i-1]?.end ?? words[afterNumber-1].end;
+    spans.push({index:first, start:words[first].start, noteStart, amount:total+group});
+    i--;
   }
-  parts.push(restore(text.slice(from).trim()));
-  return parts.filter(Boolean);
+  return spans.map((part,i)=>{
+    let next = spans[i+1]?.index ?? words.length;
+    while (next>0 && words[next-1].start>=part.noteStart && VOICE_JOINERS.has(words[next-1].key)) next--;
+    const end = words[next]?.start ?? txt.length;
+    const trim = s=>s.replace(/^[\s،,؛;.!؟?]+|[\s،,؛;.!؟?]+$/g,'');
+    return {seg:trim(txt.slice(part.start,end)), note:trim(txt.slice(part.noteStart,end)), amount:part.amount};
+  });
 }
 function spokenDate(rawText) {
   const t = normAr(rawText);
@@ -1656,12 +1658,10 @@ function spokenDate(rawText) {
   return today();
 }
 function parseSpokenItems(rawText, fam) {
-  return splitSpokenSegments(rawText, fam).map(seg => {
-    const amount = parseSpokenAmount(seg);
-    const hit = matchCategoryFromSpeech(seg.replace(CURRENCY, '$1'), fam);
-    const catObj = hit ? fam.cats.find(c => c.id === hit.catId) : null;
-    const subName = hit ? (hit.sub || ((catObj?.subs || [])[0]) || 'أخرى') : '';
-    return {amountP: amount ? toPiasters(amount) : 0, catId: hit?.catId || '', subName, seg, confident: !!(amount && hit)};
+  return splitSpokenSegments(rawText, fam).map(({seg,note,amount})=>{
+    const hit=matchCategoryFromSpeech(note,fam);
+    const subName=hit?.sub || '';
+    return {amountP:amount>0?toPiasters(amount):0, catId:hit?.catId || '', subName, seg, note:note.slice(0,120), confident:!!(amount>0 && hit && subName)};
   });
 }
 function voiceCardHtml() {
@@ -1669,9 +1669,9 @@ function voiceCardHtml() {
   const cats = fam.cats.filter(c => !c.archived);
   const lines = voiceItems.map((it, i) => {
     const catObj = fam.cats.find(c => c.id === it.catId);
-    const subs = (catObj && catObj.subs && catObj.subs.length) ? catObj.subs : ['أخرى'];
+    const subs = catObj?.subs || [];
     const head = it.confident ? '✓ ' + esc(it.seg) : '<b>مش متأكد</b>' + (it.seg ? ' · ' + esc(it.seg) : ' · من غير بند');
-    return `<div style="border-top:1px solid var(--line);padding:10px 0"><div class="mut" style="margin-bottom:6px">${head}</div><div class="row"><input id="vi-amt-${i}" type="number" inputmode="decimal" value="${it.amountP ? fromPiasters(it.amountP) : ''}" placeholder="المبلغ"><select id="vi-cat-${i}" data-vcat="${i}">${it.catId ? '' : '<option value="" selected>اختار القسم</option>'}${cats.map(c => `<option value="${esc(c.id)}"${c.id === it.catId ? ' selected' : ''}>${esc(c.name)}</option>`).join('')}</select><select id="vi-sub-${i}">${subs.map(s => `<option value="${esc(s)}"${s === it.subName ? ' selected' : ''}>${esc(s)}</option>`).join('')}</select></div></div>`;
+    return `<div style="border-top:1px solid var(--line);padding:10px 0"><div class="mut" style="margin-bottom:6px">${head}</div><div class="row voice-review-row"><input aria-label="المبلغ" id="vi-amt-${i}" type="number" inputmode="decimal" value="${it.amountP ? fromPiasters(it.amountP) : ''}" placeholder="المبلغ"><select aria-label="القسم" id="vi-cat-${i}" data-vcat="${i}">${it.catId ? '' : '<option value="" selected>اختار القسم</option>'}${cats.map(c => `<option value="${esc(c.id)}"${c.id === it.catId ? ' selected' : ''}>${esc(c.name)}</option>`).join('')}</select><select aria-label="البند" id="vi-sub-${i}" data-vsub="${i}"><option value="">مش متأكد</option>${subs.map(s => `<option value="${esc(s)}"${s === it.subName ? ' selected' : ''}>${esc(s)}</option>`).join('')}</select></div><label class="mut" for="vi-note-${i}">ملاحظة</label><input id="vi-note-${i}" data-vnote="${i}" maxlength="120" value="${esc(it.note)}" placeholder="تفاصيل الحركة"></div>`;
   }).join('');
   return `<div class="card" style="border:2px solid var(--ac)"><h2>شوف كده صح!</h2><div class="mut" style="margin-bottom:8px">«${esc(voiceText)}» · ${dl(voiceDate)}</div>${lines}<button type="button" class="go" id="voiceSave" style="margin-top:10px">سجّل الكل</button><button type="button" class="btn-sec" id="voiceCancel" style="margin-top:8px;width:100%">إلغاء</button></div>`;
 }
@@ -1683,20 +1683,20 @@ async function saveVoiceItems() {
     if (!(amt > 0)) { toast('فيه سطر مبلغه مش صح', 'err'); return; }
     const catId = ($('#vi-cat-' + i) || {}).value;
     if (!catId) { toast('اختار القسم لكل سطر قبل الحفظ', 'err'); return; }
-    rows.push({ amt, catId, subName: ($('#vi-sub-' + i) || {}).value || 'أخرى' });
+    const note = ($('#vi-note-' + i)?.value || '').trim().slice(0,120);
+    rows.push({ amt, catId, subName: $('#vi-sub-' + i)?.value || '', note });
   }
   if (!rows.length) return;
   const date = voiceDate || today();
   const memObj = currentMembership() || fam.members[0] || {};
-  const note = (voiceText || '').trim().slice(0, 120);
   let done = 0;
   for (const row of rows) {
     const catObj = fam.cats.find(c => c.id === row.catId);
     const subObj = (catObj && Array.isArray(catObj.subList)) ? catObj.subList.find(s => s.name === row.subName && s.id) : null;
     const id = uuid(), idem = uuid();
-    fam.tx.push({ id, idempotencyKey: idem, type: 'out', amountP: row.amt, cat: catObj ? catObj.name : 'أخرى', sub: row.subName, mem: memObj.name || '—', date, note, ts: Date.now(), syncStatus: 'synced' });
+    fam.tx.push({ id, idempotencyKey: idem, type: 'out', amountP: row.amt, cat: catObj ? catObj.name : 'أخرى', sub: row.subName || 'أخرى', mem: memObj.name || '—', date, note: row.note, ts: Date.now(), syncStatus: 'synced' });
     if (state.mode === 'cloud' && sb && state.cloudFamily) {
-      const payload = { id, family_id: fam.id, type: 'out', amount_piasters: row.amt, category_id: row.catId || null, subcategory_id: subObj ? subObj.id : null, member_id: memObj.id || null, tx_date: date, note, is_salary: false, starts_new_period: false, idempotency_key: idem, created_by: state.cloudUser.id, updated_by: state.cloudUser.id };
+      const payload = { id, family_id: fam.id, type: 'out', amount_piasters: row.amt, category_id: row.catId || null, subcategory_id: subObj ? subObj.id : null, member_id: memObj.id || null, tx_date: date, note: row.note, is_salary: false, starts_new_period: false, idempotency_key: idem, created_by: state.cloudUser.id, updated_by: state.cloudUser.id };
       const s = await rawWrite('transactions', 'upsert', payload, null, 'family_id,idempotency_key');
       if (s === 'done') done++;
       else if (s === 'offline') state.syncQueue.push({ table: 'transactions', op: 'upsert', onConflict: 'family_id,idempotency_key', payload });
@@ -1727,13 +1727,12 @@ function applySpokenEntry(transcript) {
     toast('راجع التقسيم وعدّل اللي عايزه وبعدين دوس سجّل الكل', 'ok');
     return;
   }
-  applySpokenExpense(transcript);
+  applySpokenExpense(transcript, items[0]);
 }
 
-function applySpokenExpense(transcript) {
-  const fam = activeFamily();
-  const amount = parseSpokenAmount(transcript);
-  const hit = matchCategoryFromSpeech(transcript, fam);
+function applySpokenExpense(transcript, item) {
+  const amount = item?.amountP ? fromPiasters(item.amountP) : 0;
+  const hit = item?.catId ? {catId:item.catId,sub:item.subName} : null;
   if (amount) $('#f-amt').value = String(amount);
   if (hit && ty === 'out') {
     const catSel = $('#f-cat');
@@ -1742,7 +1741,7 @@ function applySpokenExpense(transcript) {
       updateSubsSelect(hit.sub || undefined);
     }
   }
-  const noteText = (transcript || '').trim().slice(0, 120);
+  const noteText = (item?.note ?? transcript ?? '').trim().slice(0, 120);
   if (noteText) $('#f-note').value = noteText;
   if (!amount) {
     toast('مسمعتش مبلغ واضح. اكتب المبلغ بنفسك والكلام اتحط في الملاحظة', 'err');
@@ -2405,18 +2404,30 @@ document.addEventListener('change', e => {
   if (e.target.id === 'r-cat') {
     const fam = activeFamily(); const c = fam && fam.cats.find(x => x.id === e.target.value);
     const sel = document.getElementById('r-sub');
-    if (sel) sel.innerHTML = ((c && c.subs && c.subs.length) ? c.subs : ['أخرى']).map(s => `<option value="${esc(s)}">${esc(s)}</option>`).join('');
+    const item = voiceItems?.[i];
+    if (item) { item.catId = e.target.value; item.subName = ''; }
+    if (sel) sel.innerHTML = '<option value="">مش متأكد</option>' + (c?.subs || []).map(s => `<option value="${esc(s)}">${esc(s)}</option>`).join('');
   }
   if (e.target.id === 'r-dur') {
     const box = document.getElementById('r-dur-n');
     if (box) box.style.display = (e.target.value === 'months' || e.target.value === 'times') ? '' : 'none';
   }
+  if (e.target.dataset && e.target.dataset.vsub !== undefined) {
+    const item = voiceItems?.[e.target.dataset.vsub];
+    if (item) item.subName = e.target.value;
+  }
   if (e.target.dataset && e.target.dataset.vcat !== undefined) {
     const i = e.target.dataset.vcat, fam = activeFamily();
     const c = fam && fam.cats.find(x => x.id === e.target.value);
     const sel = document.getElementById('vi-sub-' + i);
-    if (sel) sel.innerHTML = ((c && c.subs && c.subs.length) ? c.subs : ['أخرى']).map(s => `<option value="${esc(s)}">${esc(s)}</option>`).join('');
+    const item = voiceItems?.[i];
+    if (item) { item.catId = e.target.value; item.subName = ''; }
+    if (sel) sel.innerHTML = '<option value="">مش متأكد</option>' + (c?.subs || []).map(s => `<option value="${esc(s)}">${esc(s)}</option>`).join('');
   }
+});
+document.addEventListener('input', e => {
+  const noteItem = voiceItems?.[e.target?.dataset?.vnote];
+  if (noteItem) noteItem.note = e.target.value;
 });
 $('#f-src').onchange = () => syncSalUi();
 $('#f-src-add').onclick = () => {
