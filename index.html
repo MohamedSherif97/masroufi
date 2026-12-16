@@ -2040,20 +2040,27 @@ function applySpokenExpense(transcript, item) {
   toast('راجع المبلغ والقسم وبعدين احفظ', 'ok');
 }
 
-// Recognizers may replay a completed phrase at the beginning of a restarted session.
-// Match whole tokens at the boundary and keep the original spelling for the remainder.
-function mergeVoiceChunks(chunks) {
-  let merged = '';
-  for (const chunk of chunks) {
-    if (!chunk) continue;
-    const a = voiceTokens(merged), b = voiceTokens(chunk);
+// Each session replaces its own interim results. Compare only across a restart
+// whose previous session ended with an unconfirmed tail. A single word can be
+// replayed there. Finalized speech and repeats inside one session are preserved.
+function mergeVoiceSessions(sessions) {
+  let merged = '', previousTentative = false;
+  for (const results of sessions) {
+    const parts = results.filter(r => r.text);
+    if (!parts.length) continue;
+    const chunk = parts.map(r => r.text).join(' ');
+    const before = voiceTokens(merged), next = voiceTokens(chunk);
     let consumed = 0;
-    for (let n=Math.min(a.length,b.length);n>=2;n--) {
-      if (b.slice(0,n).every((w,i)=>w.key===a[a.length-n+i].key)) { consumed=n; break; }
+    if (previousTentative) {
+      for (let n = Math.min(before.length, next.length); n >= 1; n--) {
+        if (next.slice(0,n).every((w,i) => w.key === before[before.length-n+i].key)) { consumed = n; break; }
+      }
     }
-    if (consumed && consumed === b.length) continue;
-    const rest = consumed ? chunk.slice(b[consumed].start) : chunk;
-    merged = merged ? merged + ' ' + rest : rest;
+    if (consumed < next.length || !consumed) {
+      const rest = consumed ? chunk.slice(next[consumed].start) : chunk;
+      merged = merged ? merged + ' ' + rest : rest;
+    }
+    previousTentative = !parts.at(-1).final;
   }
   return merged;
 }
@@ -2082,14 +2089,12 @@ function paintVoiceHold(v) {
     : (v.state === 'retry' ? 'بيحاول يسمع تاني… خلي إيدك دايسة' : 'بيفتح الميكروفون… خلي إيدك دايسة'))
     : 'بنجهّز الكلام للمراجعة…';
   const text = $('#micTranscript');
-  const next = formatVoicePreview(mergeVoiceChunks([...v.chunks, ...v.results.map(r => r.text)]));
+  const next = formatVoicePreview(mergeVoiceSessions([...v.sessions, v.results]));
   if (text.textContent !== next) { text.textContent = next; text.scrollTop = text.scrollHeight; }
 }
 function keepVoiceResults(v) {
-  for (const r of v.results) {
-    if (r.text) v.chunks.push(r.text);
-    if (r.text && !r.final) v.uncertain = true;
-  }
+  if (v.results.some(r => r.text)) v.sessions.push(v.results);
+  if (v.results.some(r => r.text && !r.final)) v.uncertain = true;
   v.results = [];
 }
 function clearVoiceHold(v) {
@@ -2114,7 +2119,7 @@ function finishVoiceHold(v) {
   keepVoiceResults(v);
   clearVoiceHold(v);
   try { v.rec?.abort(); } catch (_) {}
-  const text = mergeVoiceChunks(v.chunks).trim();
+  const text = mergeVoiceSessions(v.sessions).trim();
   if (!text) {
     toast(v.network ? 'خدمة التعرّف على الصوت فصلت. اتأكد من النت وجرب تاني' : 'مسمعتش كلام واضح. اضغط وخليك دايس وإنت بتتكلم', 'err');
     return;
@@ -2182,7 +2187,7 @@ function openVoiceRecognizer(v) {
 function startVoiceHold(input) {
   if (voiceHold || !SpeechRec || !$('#sheet').classList.contains('show')) return;
   clearVoiceDraft();
-  const v = voiceHold = {input, held: true, state: 'opening', chunks: [], results: [], errors: 0};
+  const v = voiceHold = {input, held: true, state: 'opening', sessions: [], results: [], errors: 0};
   $('#f-amt').blur();
   paintVoiceHold(v);
   openVoiceRecognizer(v); // Browser requests microphone permission here, on the user's first press.
