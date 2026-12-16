@@ -340,7 +340,7 @@ let state = defaultLocalState();
 let setupDraftMembers = [];
 let editingMemberId = null;
 let tab = 'sum', planSub = 'budgets', moreSub = 'reports', reportMode = 'period', authMode = 'login';
-let pi = 0, ty = 'out', editId = null, smartAnswer = null, rtChannel = null;
+let pi = 0, ty = 'out', editId = null, recEditId = null, smartAnswer = null, rtChannel = null;
 let filters = { q: '', type: 'all', mem: 'all', cat: 'all', sort: 'newest', from: '', to: '', min: '', max: '' };
 
 function activeUser() {
@@ -484,6 +484,7 @@ async function syncFromSupabase() {
     const catMap = new Map((cRes.data || []).map(c => [c.id, c.name]));
     const subMap = new Map((sRes.data || []).map(s => [s.id, s.name]));
 
+    const prevRecEnds = new Map(((state.cloudFamily && state.cloudFamily.recurring) || []).map(r => [r.id, r.endsOn]));
     state.cloudFamily = {
       id: fid,
       name: fRes.data?.name || 'عيلتي',
@@ -503,10 +504,12 @@ async function syncFromSupabase() {
         ts: new Date(t.created_at).getTime(), syncStatus: 'synced'
       })),
       budgets: (bRes.data || []).map(b => ({ id: b.id, catId: b.category_id, catName: catMap.get(b.category_id) || 'أخرى', limitP: b.limit_piasters })),
-      recurring: (rRes.data || []).filter(r => r.is_active !== false).map(r => ({
+      recurring: (rRes.data || []).map(r => ({
         id: r.id, title: r.title, amountP: r.amount_piasters, catId: r.category_id, memId: r.member_id,
-        catName: catMap.get(r.category_id) || 'أخرى', subName: 'فواتير', memName: memMap.get(r.member_id) || '—',
-        freq: r.frequency, nextDueDate: r.next_due_date
+        subId: r.subcategory_id, subName: subMap.get(r.subcategory_id) || 'أخرى',
+        catName: catMap.get(r.category_id) || 'أخرى', memName: memMap.get(r.member_id) || '—',
+        freq: r.frequency, nextDueDate: r.next_due_date, active: r.is_active !== false,
+        endsOn: r.ends_on || prevRecEnds.get(r.id) || null
       })),
       debts: (dRes.data || []).map(d => ({ id: d.id, direction: d.direction, person: d.person_name, totalP: d.total_piasters, paidP: d.paid_piasters, date: d.debt_date, dueDate: d.due_date })),
       goals: (gRes.data || []).map(g => ({ id: g.id, title: g.title, targetP: g.target_piasters, savedP: g.saved_piasters, targetDate: g.target_date })),
@@ -699,9 +702,72 @@ function advanceDueDate(dateStr, freq) {
 }
 function dueRecurring(fam) {
   const t = today();
-  return (fam.recurring || []).filter(r => r && r.nextDueDate && r.nextDueDate <= t);
+  return (fam.recurring || []).filter(r => r && r.active !== false && r.nextDueDate && r.nextDueDate <= t);
 }
 function recFreqLabel(f) { return f === 'weekly' ? 'كل أسبوع' : f === 'yearly' ? 'كل سنة' : 'كل شهر'; }
+// آخر يوم مسموح للمتكرر. null = لحد ما أنا أقول (مفتوح)
+function recEndsOn(firstDue, freq, kind, n) {
+  if (kind === 'open' || !(n > 0)) return null;
+  if (kind === 'times') { let d = firstDue; for (let i = 1; i < n; i++) d = advanceDueDate(d, freq); return d; }
+  // سنة = ١٢ شهر، وشهور = n شهر. الأسبوعي والسنوي بيقفوا على آخر يوم في المدة
+  const months = kind === 'year' ? 12 : n;
+  if (freq === 'monthly') return addMonthsUTC(firstDue, months - 1);
+  const lastDay = addMonthsUTC(addMonthsUTC(firstDue, months), 0);
+  const [y, m, d] = lastDay.split('-').map(Number);
+  const t = new Date(Date.UTC(y, m - 1, d)); t.setUTCDate(t.getUTCDate() - 1);
+  return t.toISOString().slice(0, 10);
+}
+// كتابة المتكرر: لو عمود المدة (ends_on) لسه مش موجود في الداتابيز، منكسرش —
+// بنشيل المدة ونكتب تاني، والمتكرر يشتغل مفتوح والمدة تفضل محفوظة على الموبايل
+function isMissingColumnError(err) {
+  return !!err && (err.code === 'PGRST204' || /Could not find the '.*' column/i.test(err.message || ''));
+}
+// كتابة واحدة للسحابة من غير سحب: 'done' أو 'offline' أو 'error:...'
+async function rawWrite(table, op, payload, match, onConflict) {
+  if (!sb) return 'error:مفيش اتصال';
+  try {
+    const t = sb.from(table);
+    let res;
+    if (op === 'insert') res = await t.insert(payload);
+    else if (op === 'upsert') res = await t.upsert(payload, onConflict ? { onConflict } : undefined);
+    else if (op === 'update') res = await applyMatch(t.update(payload), match);
+    else if (op === 'delete') res = await applyMatch(t.delete(), match);
+    else return 'error:عملية غير معروفة';
+    if (!res || !res.error) return 'done';
+    if (isNetworkError(res.error) || res.error.name === 'TimeoutError') return 'offline';
+    return 'error:' + (res.error.message || JSON.stringify(res.error));
+  } catch (e) {
+    if (isNetworkError(e) || e.name === 'TimeoutError') return 'offline';
+    return 'error:' + (e.message || e);
+  }
+}
+async function writeRecurring(op, payload, match, queuedMsg) {
+  if (!(state.mode === 'cloud' && sb && state.cloudFamily)) return false;
+  const attempt = async (p) => {
+    const t = sb.from('recurring_transactions');
+    try {
+      if (op === 'insert') return await t.insert(p);
+      if (op === 'update') return await applyMatch(t.update(p), match);
+      if (op === 'delete') return await applyMatch(t.delete(), match);
+      return { error: { message: 'عملية غير معروفة' } };
+    } catch (e) { return { error: e }; }
+  };
+  let res = await attempt(payload);
+  if (res && res.error && payload && 'ends_on' in payload && isMissingColumnError(res.error)) {
+    const p2 = Object.assign({}, payload); delete p2.ends_on;
+    res = await attempt(p2);
+  }
+  if (!res || !res.error) { await syncFromSupabase(); return true; }
+  if (isNetworkError(res.error) || res.error.name === 'TimeoutError') {
+    const q = { table: 'recurring_transactions', op, payload: payload ? Object.assign({}, payload) : null, match: match || null };
+    if (q.payload && 'ends_on' in q.payload) delete q.payload.ends_on;
+    state.syncQueue.push(q); saveCache();
+    toast(queuedMsg || 'اتحفظ على الموبايل وهيتـرفع لما النت يرجع', 'err'); render(false);
+    return false;
+  }
+  toast('مشكلة في حفظ المتكرر: ' + ((res.error && res.error.message) || res.error), 'err');
+  return false;
+}
 // تنبيه نظام مرة واحدة لكل ميعاد، وأيضًا شارة على تاب التخطيط
 function checkRecurringReminders() {
   const fam = activeFamily();
@@ -1027,7 +1093,7 @@ function vSum(fam, p, P, items) {
   computeBudgetAlerts(fam, items).forEach(a => {
     h += `<div class="alert-banner ${a.level === 'danger' ? 'danger' : ''}">⚠️ ${esc(a.text)}</div>`;
   });
-  const dueRec = (fam.recurring || []).filter(r => r.nextDueDate <= today());
+  const dueRec = (fam.recurring || []).filter(r => r.active !== false && r.nextDueDate <= today());
   if (dueRec.length) h += `<div class="alert-banner">🔔 عندك ${dueRec.length} حاجات متكررة معادها جه ومستنية تأكيدك في «التخطيط».</div>`;
   const bySrc = sumByPiasters(items.filter(t => t.type === 'in'), t => t.src || (t.sal ? 'مرتب' : 'دخل تاني'));
   if (bySrc.length) h += `<div class="card"><h2>الدخل جانا من فين</h2>${bySrc.map(([src, v]) => `<div class="li"><span class="sp">${esc(src)}</span><b>${fmt(v)}</b></div>`).join('')}</div>`;
@@ -1161,8 +1227,28 @@ function vPlan(fam, items) {
       return `<div style="padding:10px 0;border-top:1px solid var(--line)"><div class="li" style="padding:0"><span class="sp"><b>${esc(b.catName)}</b> (${pct}%)</span><span>${fmt(spentP)} / ${fmt(b.limitP)}</span><button type="button" class="x" data-del-budget="${esc(b.id)}">✕</button></div><div class="bar ${cls}"><i style="width:${Math.min(100, pct)}%"></i></div><div class="mut" style="margin-top:4px">${remP >= 0 ? 'فاضل معاك: ' + fmt(remP) : 'عدّيت السقف بـ: ' + fmt(Math.abs(remP))}</div></div>`;
     }).join('') + `</div>`;
   } else if (planSub === 'rec') {
-    h += `<div class="card"><h2>🔁 ضيف مصروف بيتكرر</h2><div class="grid" style="gap:8px"><input id="r-title" placeholder="مثلاً: الإيجار أو باقة النت"><div class="row"><input id="r-amt" type="number" placeholder="المبلغ (ج.م)"><select id="r-freq"><option value="monthly">كل شهر</option><option value="weekly">كل أسبوع</option><option value="yearly">كل سنة</option></select></div><div class="row"><select id="r-cat">${activeCats.map(c => `<option value="${esc(c.id)}">${esc(c.name)}</option>`).join('')}</select><select id="r-mem">${activeMems.map(m => `<option value="${esc(m.id)}"${currentMembership()?.id === m.id ? ' selected' : ''}>${esc(m.name)}</option>`).join('')}</select></div><input id="r-due" type="date" value="${today()}"></div><button type="button" class="go" id="addRecBtn" style="margin-top:10px">إضافة</button></div>`;
-    h += `<div class="card"><h2>📅 مصاريف بتتكرر (لازم تأكيدك)</h2>${!(fam.recurring || []).length ? `<div class="empty">مفيش مصاريف متكررة متسجلة.</div>` : fam.recurring.map(r => `<div class="tx"><div class="sp"><div style="font-weight:700">${esc(r.title)} · ${fmtExact(r.amountP)}</div><div class="mut">${esc(r.catName)} · ${esc(r.memName)} · ${r.nextDueDate <= today() ? '<span class="rec-due">مستني تأكيدك — معاده ' + dl(r.nextDueDate) + '</span>' : 'المعاد الجاي: ' + dl(r.nextDueDate)}</div></div><button type="button" class="btn-ok" data-confirm-rec="${esc(r.id)}">أكّد وسجّل</button><button type="button" class="x" data-del-rec="${esc(r.id)}">✕</button></div>`).join('')}</div>`;
+    const recEditing = (fam.recurring || []).find(r => r.id === recEditId) || null;
+    const rCatId = recEditing ? recEditing.catId : (activeCats[0] && activeCats[0].id);
+    const rCatObj = fam.cats.find(c => c.id === rCatId);
+    const rSubs = (rCatObj && rCatObj.subs && rCatObj.subs.length) ? rCatObj.subs : ['أخرى'];
+    const rSub = recEditing ? (recEditing.subName || 'أخرى') : rSubs[rSubs.length - 1];
+    const rMem = recEditing ? recEditing.memId : (currentMembership()?.id || '');
+    const durOpts = [];
+    if (recEditing && recEditing.endsOn) durOpts.push(['keep', 'سيبها زي ما هي (آخر مرة ' + dl(recEditing.endsOn) + ')']);
+    durOpts.push(['open', 'لحد ما أنا أقول'], ['year', 'سنة (١٢ مرة)'], ['months', 'عدد شهور'], ['times', 'عدد مرات']);
+    const durSel = (recEditing && recEditing.endsOn) ? 'keep' : 'open';
+    h += `<div class="card"><h2>${recEditing ? '✏️ عدّل المتكرر' : '🔁 ضيف مصروف بيتكرر'}</h2><div class="grid" style="gap:8px"><input id="r-title" placeholder="مثلاً: الإيجار أو باقة النت" value="${esc(recEditing ? recEditing.title : '')}"><div class="row"><input id="r-amt" type="number" placeholder="المبلغ (ج.م)" value="${recEditing ? fromPiasters(recEditing.amountP) : ''}"><select id="r-freq">${['monthly', 'weekly', 'yearly'].map(f => `<option value="${f}"${(recEditing ? recEditing.freq : 'monthly') === f ? ' selected' : ''}>${recFreqLabel(f)}</option>`).join('')}</select></div><div class="row"><select id="r-cat">${activeCats.map(c => `<option value="${esc(c.id)}"${c.id === rCatId ? ' selected' : ''}>${esc(c.name)}</option>`).join('')}</select><select id="r-sub">${rSubs.map(s => `<option value="${esc(s)}"${s === rSub ? ' selected' : ''}>${esc(s)}</option>`).join('')}</select></div><div class="row"><select id="r-mem">${activeMems.map(m => `<option value="${esc(m.id)}"${m.id === rMem ? ' selected' : ''}>${esc(m.name)}</option>`).join('')}</select><input id="r-due" type="date" value="${recEditing ? recEditing.nextDueDate : today()}"></div><div class="row"><select id="r-dur">${durOpts.map(o => `<option value="${o[0]}"${o[0] === durSel ? ' selected' : ''}>${esc(o[1])}</option>`).join('')}</select><input id="r-dur-n" type="number" min="1" placeholder="العدد" style="display:none"></div></div><button type="button" class="go" id="addRecBtn" style="margin-top:10px">${recEditing ? 'حفظ التعديل' : 'إضافة'}</button>${recEditing ? '<button type="button" class="btn-sec" id="cancelRecEdit" style="margin-top:8px;width:100%">إلغاء التعديل</button>' : ''}</div>`;
+    const recRow = (r) => {
+      const st = r.active === false ? '<b>متوقف</b>' : (r.nextDueDate <= today() ? `<span class="rec-due">مستني تأكيدك — معاده ${dl(r.nextDueDate)}</span>` : 'المعاد الجاي: ' + dl(r.nextDueDate));
+      const endTxt = r.endsOn ? ` · آخر مرة: ${dl(r.endsOn)}` : '';
+      const acts = r.active === false
+        ? `<button type="button" class="btn-sec" data-resume-rec="${esc(r.id)}">▶️ شغّله تاني</button>`
+        : `<button type="button" class="btn-ok" data-confirm-rec="${esc(r.id)}">أكّد وسجّل</button><button type="button" class="btn-sec" data-pause-rec="${esc(r.id)}">⏸️ إيقاف</button>`;
+      return `<div class="tx" style="flex-wrap:wrap;align-items:flex-start"><div class="sp"><div style="font-weight:700">${esc(r.title)} · ${fmtExact(r.amountP)}</div><div class="mut">${esc(r.catName)} · ${esc(r.subName || 'أخرى')} · ${esc(r.memName)} · ${st}${endTxt}</div></div><div style="display:flex;gap:6px;flex-wrap:wrap;justify-content:flex-end;width:100%;margin-top:6px">${acts}<button type="button" class="btn-sec" data-edit-rec="${esc(r.id)}">✏️ تعديل</button><button type="button" class="btn-sec" data-end-rec="${esc(r.id)}">⏹ إنهاء</button></div></div>`;
+    };
+    const liveRec = (fam.recurring || []).filter(r => r.active !== false);
+    const stoppedRec = (fam.recurring || []).filter(r => r.active === false);
+    h += `<div class="card"><h2>📅 مصاريف بتتكرر (لازم تأكيدك)</h2>${!liveRec.length ? `<div class="empty">مفيش مصاريف متكررة شغالة.</div>` : liveRec.map(recRow).join('')}${stoppedRec.length ? `<div class="mut" style="margin:14px 0 2px;font-weight:700">متوقفة (مش بتولّد حركات)</div>${stoppedRec.map(recRow).join('')}` : ''}</div>`;
   } else if (planSub === 'debts') {
     const totB = (fam.debts || []).filter(d => d.direction === 'borrowed').reduce((s, d) => s + (d.totalP - d.paidP), 0);
     const totL = (fam.debts || []).filter(d => d.direction === 'lent').reduce((s, d) => s + (d.totalP - d.paidP), 0);
@@ -1889,37 +1975,81 @@ document.addEventListener('click', async e => {
     const amountP = toPiasters(parseFloat($('#r-amt').value));
     const freq = $('#r-freq').value;
     const catId = $('#r-cat').value, catObj = fam.cats.find(c => c.id === catId);
+    const subName = ($('#r-sub') && $('#r-sub').value) || 'أخرى';
+    const subObj = (catObj && Array.isArray(catObj.subList)) ? catObj.subList.find(s => s.name === subName && s.id) : null;
+    const subId = subObj ? subObj.id : null;
     const memId = $('#r-mem').value, memObj = fam.members.find(m => m.id === memId);
     const due = $('#r-due').value || today();
+    const durKind = ($('#r-dur') && $('#r-dur').value) || 'open';
+    const durN = parseInt((($('#r-dur-n') && $('#r-dur-n').value) || '').trim(), 10);
     if (!title) { toast('اكتب اسم المصروف المتكرر', 'err'); return; }
     if (!(amountP > 0)) { toast('اكتب مبلغ صح أكبر من صفر', 'err'); return; }
     if (!memObj) { toast('ضيف فرد عيلة الأول من الإعدادات', 'err'); return; }
-    const rec = { id: uuid(), title, amountP, catId, catName: catObj ? catObj.name : 'أخرى', memId, memName: memObj.name, freq, nextDueDate: due };
+    if (durKind !== 'open' && durKind !== 'keep' && !(durN > 0)) { toast('اكتب عدد صح للمدة، أو اختار «لحد ما أنا أقول»', 'err'); return; }
+    const recEditing = (fam.recurring || []).find(r => r.id === recEditId) || null;
+    const endsOn = durKind === 'keep' ? (recEditing ? recEditing.endsOn : null)
+      : durKind === 'open' ? null : recEndsOn(due, freq, durKind, durN);
+    if (recEditing) {
+      Object.assign(recEditing, { title, amountP, freq, catId, catName: catObj ? catObj.name : 'أخرى', subId, subName, memId, memName: memObj.name, nextDueDate: due, endsOn });
+      recEditId = null; saveCache(); render(false);
+      toast('اتحفظ تعديل المتكرر', 'ok');
+      await writeRecurring('update', { title, amount_piasters: amountP, category_id: catId || null, subcategory_id: subId, member_id: memId, frequency: freq, next_due_date: due, ends_on: endsOn }, [['id', recEditing.id]], 'التعديل اتحفظ على الموبايل وهيتـرفع لما النت يرجع');
+      return;
+    }
+    const rec = { id: uuid(), title, amountP, catId, catName: catObj ? catObj.name : 'أخرى', subId, subName, memId, memName: memObj.name, freq, nextDueDate: due, endsOn, active: true };
     fam.recurring.push(rec); saveCache(); render(false);
     toast('اتضاف — هنفكّرك في ' + dl(due), 'ok');
     askNotificationPermission();
-    if (state.mode === 'cloud' && sb) await cloudWriteThenSync({ table: 'recurring_transactions', op: 'insert', payload: { id: rec.id, family_id: fam.id, title, type: 'out', amount_piasters: amountP, category_id: catId || null, member_id: memId, frequency: freq, next_due_date: due, requires_confirmation: true, is_active: true, created_by: state.cloudUser.id } }, 'اتحفظ على الموبايل وهيتـرفع لما النت يرجع');
+    await writeRecurring('insert', { id: rec.id, family_id: fam.id, title, type: 'out', amount_piasters: amountP, category_id: catId || null, subcategory_id: subId, member_id: memId, frequency: freq, next_due_date: due, requires_confirmation: true, is_active: true, created_by: state.cloudUser.id, ends_on: endsOn }, null, 'اتحفظ على الموبايل وهيتـرفع لما النت يرجع');
+  }
+  else if (b.id === 'cancelRecEdit') { recEditId = null; render(false); }
+  else if (d.editRec) { recEditId = d.editRec; render(false); scrollTo(0, 0); }
+  else if (d.pauseRec) {
+    const r = (fam.recurring || []).find(x => x.id === d.pauseRec); if (!r) return;
+    r.active = false; saveCache(); render(false);
+    toast('اتوقف — مش هيولّد حركات جديدة', 'ok');
+    await writeRecurring('update', { is_active: false }, [['id', r.id]], 'الإيقاف اتحفظ على الموبايل وهيتـرفع لما النت يرجع');
+  }
+  else if (d.resumeRec) {
+    const r = (fam.recurring || []).find(x => x.id === d.resumeRec); if (!r) return;
+    r.active = true; saveCache(); render(false);
+    toast('رجع شغّال', 'ok');
+    await writeRecurring('update', { is_active: true }, [['id', r.id]], 'التشغيل اتحفظ على الموبايل وهيتـرفع لما النت يرجع');
+  }
+  else if (d.endRec) {
+    if (!b.dataset.sure) { b.dataset.sure = '1'; b.classList.add('danger'); b.textContent = 'متأكد؟ هيتشال خالص'; setTimeout(() => { b.dataset.sure = ''; b.classList.remove('danger'); b.textContent = '⏹ إنهاء'; }, 3000); return; }
+    const recId = d.endRec;
+    fam.recurring = (fam.recurring || []).filter(x => x.id !== recId);
+    if (recEditId === recId) recEditId = null;
+    saveCache(); render(false);
+    toast('المتكرر اتنهى — الحركات اللي اتسجلت قبل كده زي ما هي', 'ok');
+    await writeRecurring('delete', null, [['id', recId], ['family_id', fam.id]], 'الإنهاء اتحفظ على الموبايل وهيتنفذ لما النت يرجع');
   }
   else if (d.confirmRec) {
     const r = (fam.recurring || []).find(x => x.id === d.confirmRec); if (!r) return;
     const txId = uuid(), idem = uuid(), date = r.nextDueDate || today();
     const next = advanceDueDate(date, r.freq);
-    fam.tx.push({ id: txId, idempotencyKey: idem, type: 'out', amountP: r.amountP, cat: r.catName, sub: 'أخرى', mem: r.memName, date, note: r.title, ts: Date.now(), syncStatus: 'synced' });
-    r.nextDueDate = next;
+    const reachedEnd = !!(r.endsOn && next > r.endsOn);
+    fam.tx.push({ id: txId, idempotencyKey: idem, type: 'out', amountP: r.amountP, cat: r.catName, sub: r.subName || 'أخرى', mem: r.memName, date, note: r.title, ts: Date.now(), syncStatus: 'synced' });
+    if (reachedEnd) r.active = false; else r.nextDueDate = next;
     saveCache(); render(false);
-    toast('اتسجلت الحركة · الميعاد الجاي ' + dl(next), 'ok');
+    toast(reachedEnd ? 'اتسجلت الحركة · دي كانت آخر مرة، المتكرر اوقف لوحده' : 'اتسجلت الحركة · الميعاد الجاي ' + dl(next), 'ok');
     announceBudgetAlerts();
     if (state.mode === 'cloud' && sb) {
-      await cloudWriteThenSync({ table: 'transactions', op: 'upsert', onConflict: 'family_id,idempotency_key', payload: { id: txId, family_id: fam.id, type: 'out', amount_piasters: r.amountP, category_id: r.catId || null, member_id: r.memId || null, tx_date: date, note: r.title, is_salary: false, starts_new_period: false, idempotency_key: idem, created_by: state.cloudUser.id, updated_by: state.cloudUser.id } }, 'اتحفظ على الموبايل وهيتـرفع لما النت يرجع');
-      await cloudWriteThenSync({ table: 'recurring_transactions', op: 'update', payload: { next_due_date: next }, match: [['id', r.id]] }, 'الميعاد الجاي هيتحدّث لما النت يرجع');
+      const txPayload = { id: txId, family_id: fam.id, type: 'out', amount_piasters: r.amountP, category_id: r.catId || null, subcategory_id: r.subId || null, member_id: r.memId || null, tx_date: date, note: r.title, is_salary: false, starts_new_period: false, idempotency_key: idem, created_by: state.cloudUser.id, updated_by: state.cloudUser.id };
+      const recPatch = reachedEnd ? { next_due_date: date, is_active: false } : { next_due_date: next };
+      // مفيش سحب من السيرفر بين الكتابتين: السحب في النص كان بيرجّع الميعاد القديم
+      // من الداتابيز، فالضغطة اللي بعدها كانت تولّد حركة بنفس التاريخ تاني
+      const s1 = await rawWrite('transactions', 'upsert', txPayload, null, 'family_id,idempotency_key');
+      const s2 = await rawWrite('recurring_transactions', 'update', recPatch, [['id', r.id], ['family_id', fam.id]]);
+      if (s1 === 'offline' || s2 === 'offline') {
+        state.syncQueue.push({ table: 'transactions', op: 'upsert', onConflict: 'family_id,idempotency_key', payload: txPayload });
+        state.syncQueue.push({ table: 'recurring_transactions', op: 'update', payload: recPatch, match: [['id', r.id], ['family_id', fam.id]] });
+        saveCache(); toast('مفيش نت — اتسجلت على الموبايل وهتترفع لما النت يرجع', 'err'); render(false);
+      } else if (s1 !== 'done' || s2 !== 'done') {
+        toast('مشكلة في حفظ الحركة المتكررة: ' + (s1 !== 'done' ? s1 : s2), 'err'); render(false);
+      } else { await syncFromSupabase(); }
     }
-  }
-  else if (d.delRec) {
-    if (!b.dataset.sure) { b.dataset.sure = '1'; b.classList.add('danger'); b.textContent = 'متأكد؟'; setTimeout(() => { b.dataset.sure = ''; b.classList.remove('danger'); b.textContent = '✕'; }, 2500); return; }
-    fam.recurring = fam.recurring.filter(x => x.id !== d.delRec);
-    saveCache(); render(false);
-    toast('اتشال من المتكرر', 'ok');
-    if (state.mode === 'cloud' && sb) await cloudWriteThenSync({ table: 'recurring_transactions', op: 'update', payload: { is_active: false }, match: [['id', d.delRec]] }, 'هيتشال من السحابة لما النت يرجع');
   }
   else if (b.id === 'addBudgetBtn') {
     const catId = $('#b-cat').value, catObj = fam.cats.find(c => c.id === catId), limitP = toPiasters(parseFloat($('#b-lim').value));
@@ -1988,6 +2118,18 @@ document.addEventListener('click', async e => {
 
 $('#per').onchange = e => { pi = +e.target.value; render(false); };
 $('#f-cat').onchange = () => updateSubsSelect();
+document.addEventListener('change', e => {
+  if (!e.target) return;
+  if (e.target.id === 'r-cat') {
+    const fam = activeFamily(); const c = fam && fam.cats.find(x => x.id === e.target.value);
+    const sel = document.getElementById('r-sub');
+    if (sel) sel.innerHTML = ((c && c.subs && c.subs.length) ? c.subs : ['أخرى']).map(s => `<option value="${esc(s)}">${esc(s)}</option>`).join('');
+  }
+  if (e.target.id === 'r-dur') {
+    const box = document.getElementById('r-dur-n');
+    if (box) box.style.display = (e.target.value === 'months' || e.target.value === 'times') ? '' : 'none';
+  }
+});
 $('#f-src').onchange = () => syncSalUi();
 $('#f-src-add').onclick = () => {
   const nw = $('#f-src-new'); const v = (nw && nw.value || '').trim();
