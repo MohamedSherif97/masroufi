@@ -1659,7 +1659,7 @@ function voiceCardHtml() {
     const head = it.confident ? '✓ ' + esc(it.seg) : '<b>مش متأكد</b>' + (it.seg ? ' · ' + esc(it.seg) : ' · من غير بند');
     return `<div style="border-top:1px solid var(--line);padding:10px 0"><div class="mut" style="margin-bottom:6px">${head}</div><div class="row"><input id="vi-amt-${i}" type="number" inputmode="decimal" value="${it.amountP ? fromPiasters(it.amountP) : ''}" placeholder="المبلغ"><select id="vi-cat-${i}" data-vcat="${i}">${cats.map(c => `<option value="${esc(c.id)}"${c.id === it.catId ? ' selected' : ''}>${esc(c.name)}</option>`).join('')}</select><select id="vi-sub-${i}">${subs.map(s => `<option value="${esc(s)}"${s === it.subName ? ' selected' : ''}>${esc(s)}</option>`).join('')}</select></div></div>`;
   }).join('');
-  return `<div class="card" style="border:2px solid var(--ac)"><h2>قولّي شوف كده صح؟</h2><div class="mut" style="margin-bottom:8px">«${esc(voiceText)}» · ${dl(voiceDate)}</div>${lines}<button type="button" class="go" id="voiceSave" style="margin-top:10px">سجّل الكل</button><button type="button" class="btn-sec" id="voiceCancel" style="margin-top:8px;width:100%">إلغاء</button></div>`;
+  return `<div class="card" style="border:2px solid var(--ac)"><h2>شوف كده صح!</h2><div class="mut" style="margin-bottom:8px">«${esc(voiceText)}» · ${dl(voiceDate)}</div>${lines}<button type="button" class="go" id="voiceSave" style="margin-top:10px">سجّل الكل</button><button type="button" class="btn-sec" id="voiceCancel" style="margin-top:8px;width:100%">إلغاء</button></div>`;
 }
 async function saveVoiceItems() {
   const fam = activeFamily();
