@@ -333,14 +333,15 @@ const defaultLocalState = () => ({
     ],
     invitations: [], tx: [], budgets: [], recurring: [], debts: [], goals: [], auditLogs: []
   }],
-  syncQueue: []
+  syncQueue: [],
+  recSkips: {}
 });
 
 let state = defaultLocalState();
 let setupDraftMembers = [];
 let editingMemberId = null;
 let tab = 'sum', planSub = 'budgets', moreSub = 'reports', reportMode = 'period', authMode = 'login';
-let pi = 0, ty = 'out', editId = null, recEditId = null, smartAnswer = null, rtChannel = null;
+let pi = 0, ty = 'out', editId = null, recEditId = null, recConfirmId = null, smartAnswer = null, rtChannel = null;
 let filters = { q: '', type: 'all', mem: 'all', cat: 'all', sort: 'newest', from: '', to: '', min: '', max: '' };
 
 function activeUser() {
@@ -699,6 +700,54 @@ function advanceDueDate(dateStr, freq) {
   if (freq === 'weekly') return addDaysUTC(dateStr, 7);
   if (freq === 'yearly') return addMonthsUTC(dateStr, 12);
   return addMonthsUTC(dateStr, 1);
+}
+// التأكيد الشهري: «دفعت كذا؟» — يا إما يسجل بالمبلغ اللي يكتبه، يا إما يتخطى الشهر
+async function recConfirmAction(mode) {
+  const fam = activeFamily();
+  const r = (fam.recurring || []).find(x => x.id === recConfirmId);
+  if (!r) { recConfirmId = null; render(false); return; }
+  const date = r.nextDueDate || today();
+  const next = advanceDueDate(date, r.freq);
+  const reachedEnd = !!(r.endsOn && next > r.endsOn);
+  let amountP = r.amountP, updAmount = false;
+  if (mode === 'pay') {
+    amountP = toPiasters(parseFloat(($('#rc-amt') || {}).value));
+    if (!(amountP > 0)) { toast('اكتب مبلغ صح أكبر من صفر', 'err'); return; }
+    updAmount = !!($('#rc-upd') && $('#rc-upd').checked);
+  }
+  const txId = uuid(), idem = uuid();
+  if (mode === 'pay') {
+    fam.tx.push({ id: txId, idempotencyKey: idem, type: 'out', amountP, cat: r.catName, sub: r.subName || 'أخرى', mem: r.memName, date, note: r.title, ts: Date.now(), syncStatus: 'synced' });
+    if (updAmount) r.amountP = amountP;
+  } else {
+    state.recSkips = state.recSkips || {};
+    state.recSkips[r.id] = date;
+  }
+  r.nextDueDate = next;
+  if (reachedEnd) r.active = false;
+  recConfirmId = null;
+  saveCache(); render(false);
+  const ar = mode === 'pay' ? carryArithmetic(date) : null;
+  toast(ar || (mode === 'pay'
+    ? (reachedEnd ? 'اتسجلت الحركة · دي كانت آخر مرة، المتكرر اوقف لوحده' : 'اتسجلت الحركة · الميعاد الجاي ' + dl(next))
+    : 'اتخطى الشهر ده — مفيش حركة اتسجلت · الميعاد الجاي ' + dl(next)), 'ok');
+  announceBudgetAlerts();
+  if (state.mode === 'cloud' && sb) {
+    const recPatch = { next_due_date: next };
+    if (reachedEnd) recPatch.is_active = false;
+    if (updAmount) recPatch.amount_piasters = amountP;
+    const txPayload = mode === 'pay' ? { id: txId, family_id: fam.id, type: 'out', amount_piasters: amountP, category_id: r.catId || null, subcategory_id: r.subId || null, member_id: r.memId || null, tx_date: date, note: r.title, is_salary: false, starts_new_period: false, idempotency_key: idem, created_by: state.cloudUser.id, updated_by: state.cloudUser.id } : null;
+    // مفيش سحب بين الكتابتين، وبالتخطي مفيش كتابة حركة خالص
+    const s1 = txPayload ? await rawWrite('transactions', 'upsert', txPayload, null, 'family_id,idempotency_key') : 'done';
+    const s2 = await rawWrite('recurring_transactions', 'update', recPatch, [['id', r.id], ['family_id', fam.id]]);
+    if (s1 === 'offline' || s2 === 'offline') {
+      if (txPayload) state.syncQueue.push({ table: 'transactions', op: 'upsert', onConflict: 'family_id,idempotency_key', payload: txPayload });
+      state.syncQueue.push({ table: 'recurring_transactions', op: 'update', payload: recPatch, match: [['id', r.id], ['family_id', fam.id]] });
+      saveCache(); toast('مفيش نت — اتحفظ على الموبايل وهيتـرفع لما النت يرجع', 'err'); render(false);
+    } else if (s1 !== 'done' || s2 !== 'done') {
+      toast('مشكلة في حفظ المتكرر: ' + (s1 !== 'done' ? s1 : s2), 'err'); render(false);
+    } else { await syncFromSupabase(); }
+  }
 }
 function dueRecurring(fam) {
   const t = today();
@@ -1241,13 +1290,18 @@ function vPlan(fam, items) {
     const recRow = (r) => {
       const st = r.active === false ? '<b>متوقف</b>' : (r.nextDueDate <= today() ? `<span class="rec-due">مستني تأكيدك — معاده ${dl(r.nextDueDate)}</span>` : 'المعاد الجاي: ' + dl(r.nextDueDate));
       const endTxt = r.endsOn ? ` · آخر مرة: ${dl(r.endsOn)}` : '';
+      const skipTxt = (state.recSkips && state.recSkips[r.id]) ? ` · اتخطى ${dl(state.recSkips[r.id])}` : '';
       const acts = r.active === false
         ? `<button type="button" class="btn-sec" data-resume-rec="${esc(r.id)}">▶️ شغّله تاني</button>`
         : `<button type="button" class="btn-ok" data-confirm-rec="${esc(r.id)}">أكّد وسجّل</button><button type="button" class="btn-sec" data-pause-rec="${esc(r.id)}">⏸️ إيقاف</button>`;
-      return `<div class="tx" style="flex-wrap:wrap;align-items:flex-start"><div class="sp"><div style="font-weight:700">${esc(r.title)} · ${fmtExact(r.amountP)}</div><div class="mut">${esc(r.catName)} · ${esc(r.subName || 'أخرى')} · ${esc(r.memName)} · ${st}${endTxt}</div></div><div style="display:flex;gap:6px;flex-wrap:wrap;justify-content:flex-end;width:100%;margin-top:6px">${acts}<button type="button" class="btn-sec" data-edit-rec="${esc(r.id)}">✏️ تعديل</button><button type="button" class="btn-sec" data-end-rec="${esc(r.id)}">⏹ إنهاء</button></div></div>`;
+      return `<div class="tx" style="flex-wrap:wrap;align-items:flex-start"><div class="sp"><div style="font-weight:700">${esc(r.title)} · ${fmtExact(r.amountP)}</div><div class="mut">${esc(r.catName)} · ${esc(r.subName || 'أخرى')} · ${esc(r.memName)} · ${st}${endTxt}${skipTxt}</div></div><div style="display:flex;gap:6px;flex-wrap:wrap;justify-content:flex-end;width:100%;margin-top:6px">${acts}<button type="button" class="btn-sec" data-edit-rec="${esc(r.id)}">✏️ تعديل</button><button type="button" class="btn-sec" data-end-rec="${esc(r.id)}">⏹ إنهاء</button></div></div>`;
     };
     const liveRec = (fam.recurring || []).filter(r => r.active !== false);
     const stoppedRec = (fam.recurring || []).filter(r => r.active === false);
+    const rcT = (fam.recurring || []).find(r => r.id === recConfirmId) || null;
+    if (rcT) {
+      h += `<div class="card" style="border:2px solid var(--ac)"><h2>دفعت «${esc(rcT.title)}»؟</h2><div class="mut" style="margin-bottom:8px">المتكرر متسجل بـ${fmtExact(rcT.amountP)} · معاده ${dl(rcT.nextDueDate)}</div><div class="grid" style="gap:8px"><input id="rc-amt" type="number" inputmode="decimal" value="${fromPiasters(rcT.amountP)}"><label class="mut" style="display:flex;align-items:center;gap:8px"><input type="checkbox" id="rc-upd" style="width:auto"> حدّث المبلغ للمرات الجاية</label></div><button type="button" class="go" id="rc-yes" style="margin-top:10px">تمام، سجّل</button><button type="button" class="btn-sec" id="rc-skip" style="margin-top:8px;width:100%">تخطي الشهر ده</button><button type="button" class="btn-sec" id="rc-cancel" style="margin-top:8px;width:100%">إلغاء</button></div>`;
+    }
     h += `<div class="card"><h2>📅 مصاريف بتتكرر (لازم تأكيدك)</h2>${!liveRec.length ? `<div class="empty">مفيش مصاريف متكررة شغالة.</div>` : liveRec.map(recRow).join('')}${stoppedRec.length ? `<div class="mut" style="margin:14px 0 2px;font-weight:700">متوقفة (مش بتولّد حركات)</div>${stoppedRec.map(recRow).join('')}` : ''}</div>`;
   } else if (planSub === 'debts') {
     const totB = (fam.debts || []).filter(d => d.direction === 'borrowed').reduce((s, d) => s + (d.totalP - d.paidP), 0);
@@ -2029,32 +2083,10 @@ document.addEventListener('click', async e => {
     toast('المتكرر اتنهى — الحركات اللي اتسجلت قبل كده زي ما هي', 'ok');
     await writeRecurring('delete', null, [['id', recId], ['family_id', fam.id]], 'الإنهاء اتحفظ على الموبايل وهيتنفذ لما النت يرجع');
   }
-  else if (d.confirmRec) {
-    const r = (fam.recurring || []).find(x => x.id === d.confirmRec); if (!r) return;
-    const txId = uuid(), idem = uuid(), date = r.nextDueDate || today();
-    const next = advanceDueDate(date, r.freq);
-    const reachedEnd = !!(r.endsOn && next > r.endsOn);
-    fam.tx.push({ id: txId, idempotencyKey: idem, type: 'out', amountP: r.amountP, cat: r.catName, sub: r.subName || 'أخرى', mem: r.memName, date, note: r.title, ts: Date.now(), syncStatus: 'synced' });
-    if (reachedEnd) { r.active = false; r.nextDueDate = next; } else r.nextDueDate = next;
-    saveCache(); render(false);
-    toast(reachedEnd ? 'اتسجلت الحركة · دي كانت آخر مرة، المتكرر اوقف لوحده' : 'اتسجلت الحركة · الميعاد الجاي ' + dl(next), 'ok');
-    announceBudgetAlerts();
-    if (state.mode === 'cloud' && sb) {
-      const txPayload = { id: txId, family_id: fam.id, type: 'out', amount_piasters: r.amountP, category_id: r.catId || null, subcategory_id: r.subId || null, member_id: r.memId || null, tx_date: date, note: r.title, is_salary: false, starts_new_period: false, idempotency_key: idem, created_by: state.cloudUser.id, updated_by: state.cloudUser.id };
-      const recPatch = reachedEnd ? { next_due_date: next, is_active: false } : { next_due_date: next };
-      // مفيش سحب من السيرفر بين الكتابتين: السحب في النص كان بيرجّع الميعاد القديم
-      // من الداتابيز، فالضغطة اللي بعدها كانت تولّد حركة بنفس التاريخ تاني
-      const s1 = await rawWrite('transactions', 'upsert', txPayload, null, 'family_id,idempotency_key');
-      const s2 = await rawWrite('recurring_transactions', 'update', recPatch, [['id', r.id], ['family_id', fam.id]]);
-      if (s1 === 'offline' || s2 === 'offline') {
-        state.syncQueue.push({ table: 'transactions', op: 'upsert', onConflict: 'family_id,idempotency_key', payload: txPayload });
-        state.syncQueue.push({ table: 'recurring_transactions', op: 'update', payload: recPatch, match: [['id', r.id], ['family_id', fam.id]] });
-        saveCache(); toast('مفيش نت — اتسجلت على الموبايل وهتترفع لما النت يرجع', 'err'); render(false);
-      } else if (s1 !== 'done' || s2 !== 'done') {
-        toast('مشكلة في حفظ الحركة المتكررة: ' + (s1 !== 'done' ? s1 : s2), 'err'); render(false);
-      } else { await syncFromSupabase(); }
-    }
-  }
+  else if (d.confirmRec) { recConfirmId = d.confirmRec; render(false); setTimeout(() => { const el = document.getElementById('rc-amt'); if (el) el.scrollIntoView({ block: 'center' }); }, 60); }
+  else if (b.id === 'rc-cancel') { recConfirmId = null; render(false); }
+  else if (b.id === 'rc-yes') { await recConfirmAction('pay'); }
+  else if (b.id === 'rc-skip') { await recConfirmAction('skip'); }
   else if (b.id === 'addBudgetBtn') {
     const catId = $('#b-cat').value, catObj = fam.cats.find(c => c.id === catId), limitP = toPiasters(parseFloat($('#b-lim').value));
     if (!(limitP > 0)) return;
