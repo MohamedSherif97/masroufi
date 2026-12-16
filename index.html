@@ -5,6 +5,10 @@
 <title>مصروفي – متابعة مصروفات العيلة</title>
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="theme-color" content="#4F46E5">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="default">
+<meta name="apple-mobile-web-app-title" content="مصروفي">
 <link rel="manifest" href="./manifest.json">
 <link rel="apple-touch-icon" href="./icon-192.png">
 <link href="https://fonts.googleapis.com/css2?family=Cairo:wght@400;600;700;800&display=swap" rel="stylesheet">
@@ -15,9 +19,33 @@
 if ('serviceWorker' in navigator) {
   try { navigator.serviceWorker.register('./sw.js').catch(function () {}); } catch (e) {}
 }
+
+// زر التثبيت: كروم بيقولنا إمتى التطبيق قابل للتثبيت عن طريق beforeinstallprompt.
+window.__installPrompt = null;
+function showInstallBtn() {
+  var b = document.getElementById('installBtn');
+  if (!b) return;
+  var standalone = (window.matchMedia && window.matchMedia('(display-mode: standalone)').matches) || navigator.standalone === true;
+  var ios = /iphone|ipad|ipod/i.test(navigator.userAgent);
+  if (standalone) { b.classList.remove('show'); return; }
+  if (window.__installPrompt || ios) b.classList.add('show');
+}
+window.addEventListener('beforeinstallprompt', function (e) {
+  e.preventDefault();
+  window.__installPrompt = e;
+  showInstallBtn();
+});
+window.addEventListener('appinstalled', function () {
+  window.__installPrompt = null;
+  var b = document.getElementById('installBtn');
+  if (b) b.classList.remove('show');
+});
+document.addEventListener('DOMContentLoaded', showInstallBtn);
 </script>
 <script src="./supabase.min.js"></script>
 <style>
+.install-btn{display:none;align-items:center;gap:6px;background:var(--ac);color:#fff;border:0;border-radius:999px;padding:8px 14px;font:700 13px 'Cairo',Tahoma,sans-serif;cursor:pointer;white-space:nowrap}
+.install-btn.show{display:inline-flex}
 :root{
   --bg:#F3F5F9;--card:#FFFFFF;--tx:#141A26;--mut:#6B7488;--line:#E3E7EF;
   --g:#16A34A;--gs:#DCFCE7;--r:#E11D48;--rs:#FFE4EA;--w:#D97706;--ws:#FEF3C7;
@@ -171,6 +199,7 @@ nav button.has-alert .ndot{display:block;background:var(--r)}
     </div>
     <div class="hdr-actions">
       <select id="per" aria-label="الفترة المالية"></select>
+      <button id="installBtn" class="install-btn" type="button" title="ثبّت التطبيق على الموبايل">⬇️ ثبّت التطبيق</button>
       <button id="themeBtn" class="icon-btn" type="button" title="تغيير الشكل (فاتح / غامق)" aria-label="تغيير الشكل">🌓</button>
     </div>
   </header>
@@ -1609,6 +1638,20 @@ document.addEventListener('click', async e => {
   else if (b.id === 'micBtn') startVoiceEntry();
   else if (b.id === 'save') await saveTx();
   else if (b.id === 'themeBtn') toggleTheme();
+  else if (b.id === 'installBtn') {
+    const p = window.__installPrompt;
+    if (p && typeof p.prompt === 'function') {
+      try { p.prompt(); } catch (_) {}
+      try {
+        const ch = await p.userChoice;
+        if (ch && ch.outcome === 'accepted') toast('اتثبت — هتلاقيه في شاشة الموبايل', 'ok');
+      } catch (_) {}
+      window.__installPrompt = null;
+      b.classList.remove('show');
+    } else {
+      toast('من قايمة المتصفح: ⋮ ← «تثبيت التطبيق» أو «إضافة إلى الشاشة الرئيسية»', 'ok');
+    }
+  }
   else if (b.id === 'reloadAppBtn') { location.reload(); }
   else if (b.id === 'swHintOff') { try { localStorage.setItem('masroufi_sw_hint_off', '1'); } catch (_) {} render(false); }
   else if (b.id === 'retryNetBtn') {
