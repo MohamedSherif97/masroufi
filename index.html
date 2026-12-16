@@ -249,11 +249,9 @@ nav button.has-alert .ndot{display:block;background:var(--r)}
     <div id="micPreview" hidden><div id="micStatus" class="mut" role="status"></div><div id="micTranscript" dir="auto"></div></div>
 
     <button type="button" class="btn-sec" id="voiceTypeBtn" style="margin-top:8px" hidden>اكتب جملة</button>
-    <p id="voiceDisclosure" class="mut" style="margin:6px 0" hidden>النص بيتبعت لخدمة كلاودفلير عشان تقسّم المصروف. متقولش بيانات خاصة.</p>
     <section id="voicePrivacy" hidden aria-labelledby="voicePrivacyLabel">
       <label id="voicePrivacyLabel" for="voiceDraftText">اكتب المصروف في جملة</label>
-      <textarea id="voiceDraftText" dir="auto" maxlength="420" spellcheck="false" autocomplete="off" aria-describedby="voicePrivacyHint"></textarea>
-      <p id="voicePrivacyHint" class="mut" style="margin:6px 0">النص بيتبعت لخدمة كلاودفلير عشان تفهم المصروف. متكتبش بيانات خاصة.</p>
+      <textarea id="voiceDraftText" dir="auto" maxlength="420" spellcheck="false" autocomplete="off"></textarea>
       <div class="row"><button type="button" class="go" id="voiceAiSend">قسّم المصروف</button><button type="button" class="btn-sec" id="voiceAiLocal">كمّل على الجهاز</button></div>
       <p id="voiceAiStatus" class="mut" role="status" style="margin:6px 0 0" hidden></p>
     </section>
@@ -1607,7 +1605,6 @@ function updateSubsSelect(selectedSub) {
 function setTy(t) {
   ty = t;
   $('#voiceTypeBtn').hidden = !VOICE_AI_ENABLED || !!editId || t !== 'out';
-  $('#voiceDisclosure').hidden = $('#voiceTypeBtn').hidden || !voiceCanSend();
   document.querySelectorAll('.seg button').forEach(b => b.classList.toggle('on', b.dataset.ty === t));
   $('#f-out').style.display = t === 'out' ? '' : 'none';
   $('#f-in').style.display = t === 'in' ? '' : 'none';
@@ -1958,7 +1955,6 @@ function beginVoiceDraft(transcript, typed = false) {
   if (typed) {
     $('#voiceDraftText').value = transcript;
     $('#voiceAiSend').hidden = !voiceCanSend();
-    $('#voicePrivacyHint').hidden = $('#voiceAiSend').hidden;
     $('#voicePrivacy').hidden = false;
     $('#voiceDraftText').focus({preventScroll:true});
     $('#voiceDraftText').scrollIntoView({block:'nearest'});
