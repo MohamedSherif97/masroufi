@@ -150,6 +150,10 @@ nav b{font-size:20px;font-weight:400;line-height:1.1}
 #fab{flex:none;width:58px;height:58px;border-radius:50%;margin-top:-30px;background:linear-gradient(135deg,var(--ac),var(--ac2));color:#fff;font-size:30px;box-shadow:0 6px 18px rgba(79,70,229,.45);justify-content:center}
 #sheet{position:fixed;inset:0;background:rgba(0,0,0,.52);display:none;align-items:flex-end;justify-content:center;z-index:30}
 #sheet.show{display:flex}
+#micBtn{touch-action:none;user-select:none;-webkit-user-select:none;-webkit-touch-callout:none;min-width:92px;white-space:nowrap}
+#micBtn[data-listening="yes"]{background:var(--r);color:white}
+#micPreview{margin:7px 0 0;padding:8px 10px;border:1px solid var(--line);border-radius:10px;font-size:13px}
+#micTranscript{margin-top:4px;max-height:3.4em;overflow:auto;overflow-wrap:anywhere;line-height:1.4}
 #sheet .pan{background:var(--card);width:100%;max-width:560px;border-radius:24px 24px 0 0;padding:18px 16px calc(18px + env(safe-area-inset-bottom,0px));max-height:92vh;overflow:auto}
 .seg{display:flex;background:var(--bg);border-radius:14px;padding:4px;margin-bottom:12px}
 .seg button{flex:1;border:0;background:none;font:inherit;font-weight:700;padding:10px;border-radius:11px;color:var(--mut);cursor:pointer}
@@ -230,8 +234,9 @@ nav button.has-alert .ndot{display:block;background:var(--r)}
     <label for="f-amt">المبلغ (ج.م)</label>
     <div class="add" style="margin-top:0">
       <input id="f-amt" type="number" inputmode="decimal" min="0.01" step="0.01" placeholder="0">
-      <button type="button" class="btn-sec" id="micBtn" style="display:none">🎤 بالصوت</button>
+      <button type="button" class="btn-sec" id="micBtn" style="display:none" aria-label="اضغط باستمرار للتسجيل" aria-pressed="false" aria-describedby="micStatus">بالصوت</button>
     </div>
+    <div id="micPreview" hidden><div id="micStatus" class="mut" role="status"></div><div id="micTranscript" dir="auto"></div></div>
 
     <div id="f-out">
       <label for="f-cat">القسم</label>
@@ -1529,14 +1534,15 @@ function setTy(t) {
   const ml = $('#f-mem-label'); if (ml) ml.textContent = t === 'out' ? 'مين اللي صرف' : 'مين اللي قبض';
   g.className = 'go' + (t === 'in' ? ' i' : '');
 }
-// ===== إدخال بالصوت (Web Speech API، من غير سيرفر ولا مفتاح) =====
+// ===== إدخال بالصوت (التعرّف من المتصفح، والتقسيم على الجهاز) =====
 const SpeechRec = window.SpeechRecognition || window.webkitSpeechRecognition;
-let speechRec = null, speechBusy = false;
+let voiceHold = null, voiceReturnMessage = '';
 
 const AR_DIGIT_MAP = {'٠':'0','١':'1','٢':'2','٣':'3','٤':'4','٥':'5','٦':'6','٧':'7','٨':'8','٩':'9','٫':'.','٬':''};
 
 function normAr(t) {
   return (t || '')
+    .replace(/[۰-۹]/g, d => String(d.charCodeAt(0) - 1776))
     .replace(/[٠-٩٫٬]/g, d => (AR_DIGIT_MAP[d] !== undefined ? AR_DIGIT_MAP[d] : d))
     .replace(/[أإآٱ]/g, 'ا')
     .replace(/ى/g, 'ي')
@@ -1549,41 +1555,35 @@ function normAr(t) {
 const NUM_UNITS = {واحد:1, واحده:1, اتنين:2, اثنين:2, تلاته:3, ثلاثه:3, اربعه:4, خمسه:5, سته:6, سبعه:7, تمانيه:8, ثمانيه:8, تسعه:9, عشره:10,
   حداشر:11, احداشر:11, اتناشر:12, اثناشر:12, تلاتاشر:13, تلطاشر:13, اربعتاشر:14, خمستاشر:15, ستاشر:16, سبعتاشر:17, تمنتاشر:18, تسعتاشر:19};
 const NUM_TENS = {عشرين:20, تلاتين:30, ثلاثين:30, اربعين:40, خمسين:50, ستين:60, سبعين:70, تمانين:80, ثمانين:80, تسعين:90};
-const NUM_HUNDREDS = {ميه:100, مايه:100, مئه:100, ميه:100, ميتين:200, ميتان:200, تلتميه:300, تلتمائة:300, اربعميه:400, خمسميه:500, خمسمائة:500,
+const NUM_HUNDREDS = {ميه:100, مايه:100, مئه:100, مائه:100, ميتين:200, مئتين:200, ميتان:200, تلتميه:300, تلتمائه:300, تلاتميه:300, اربعميه:400, خمسميه:500, خمسمائه:500,
   ستميه:600, سبعميه:700, تمنميه:800, تسعميه:900};
-const NUM_THOUSANDS = {الف:1000, الاف:1000, تلاف:1000, الالف:1000};
+const NUM_THOUSANDS = {الف:1000, الاف:1000, تلاف:1000, الالف:1000, الفين:2000};
+const NUM_WORDS = {...NUM_UNITS, ...NUM_TENS, ...NUM_HUNDREDS, ...NUM_THOUSANDS};
+const DIGIT_AMOUNT = /[0-9]+(?:[.,][0-9]+)?/;
+const CURRENCY = /(^|\s)(?:جنيهات|جنيها|جنيه|ج)(?=\s|[.،,؛;!?؟]|$)/g;
+const amountStart = (word = '') => /^(?:\d|[٠-٩۰-۹])/.test(word) || Object.hasOwn(NUM_WORDS, word);
+const voiceTokens = t => (t.match(/[0-9]+(?:[.,][0-9]+)?|[\u0621-\u064a]+/g) || []);
+const amountToken = word => word[0] === 'و' && amountStart(word.slice(1)) ? word.slice(1) : word;
 
-// بيرجع المبلغ بالجنيه من الكلام، أو null لو مفيش رقم
+// Read the first contiguous amount. A second number after a description isn't part of this amount.
 function parseSpokenAmount(rawText) {
-  const t = normAr(rawText);
-  // رقم مكتوب بالأرقام (لاتيني أو عربي)
-  const digits = t.match(/\d+(?:[.,]\d+)?/);
-  if (digits) {
-    const v = parseFloat(digits[0].replace(',', '.'));
-    if (v > 0) return v;
+  let total = 0, group = 0, started = false;
+  for (const raw of voiceTokens(normAr(rawText))) {
+    if (raw === 'و') continue;
+    const w = amountToken(raw);
+    if (!amountStart(w)) { if (started) break; else continue; }
+    started = true;
+    if (Object.hasOwn(NUM_THOUSANDS, w)) { total += (group || 1) * NUM_THOUSANDS[w]; group = 0; }
+    else if (DIGIT_AMOUNT.test(w)) group += Number(w.replace(',', '.'));
+    else group += NUM_WORDS[w];
   }
-  const words = t.split(' ').filter(Boolean);
-  let total = 0, found = false, lastWasThousand = false;
-  for (const w of words) {
-    const bare = w.replace(/^و/, '');
-    if (NUM_THOUSANDS[bare] !== undefined) {
-      total = (total > 0 ? total : 1) * 1000;
-      found = true; lastWasThousand = true; continue;
-    }
-    if (NUM_HUNDREDS[bare] !== undefined) { total += NUM_HUNDREDS[bare]; found = true; lastWasThousand = false; continue; }
-    if (NUM_TENS[bare] !== undefined) { total += NUM_TENS[bare]; found = true; lastWasThousand = false; continue; }
-    if (NUM_UNITS[bare] !== undefined) {
-      // "مية وخمسة" معناها 105، لكن "خمسة" لوحدها 5
-      total += NUM_UNITS[bare]; found = true; lastWasThousand = false; continue;
-    }
-  }
-  if (!found || total <= 0) return null;
-  return total;
+  const result = total + group;
+  return started && result > 0 ? result : null;
 }
 
 // بيختار أقرب قسم/بند من كلام المستخدم
 function matchCategoryFromSpeech(rawText, fam) {
-  const t = ' ' + normAr(rawText) + ' ';
+  const t = ' ' + normAr(rawText).replace(/[.،,؛;!?؟]/g, ' ').replace(/\s+/g, ' ') + ' ';
   const norm = x => ' ' + normAr(x) + ' ';
   let best = null;
   (fam.cats || []).filter(c => !c.archived).forEach(c => {
@@ -1616,12 +1616,38 @@ function matchCategoryFromSpeech(rawText, fam) {
 }
 
 // ===== تقسيم جملة واحدة لكذا مصروف، محلي بالكامل من غير أي API =====
-function splitSpokenSegments(rawText) {
-  const numStart = '(?=[0-9]|ميه|مايه|ميتين|ميتان|تلتميه|اربعميه|خمسميه|ستميه|سبعميه|تمنميه|تسعميه|الف|الاف|عشرين|تلاتين|اربعين|خمسين|ستين|سبعين|تمانين|تسعين|واحد|اتنين|تلاته|اربعه|خمسه|سته|سبعه|تمانيه|تسعه|عشره)';
-  let s = ' ' + normAr(rawText) + ' ';
-  s = s.replace(/\s(?:وكمان|كمان|بعدين|ثم)\s/g, ' | ');
-  s = s.replace(new RegExp('\\sو' + numStart, 'g'), ' | ');
-  return s.split('|').map(x => x.trim()).filter(Boolean);
+// Protect known names before looking for amount separators. Work longest-first for nested names.
+function splitSpokenSegments(rawText, fam) {
+  const known = [...new Set((fam.cats || []).filter(c => !c.archived)
+    .flatMap(c => [c.name, ...(c.subs || [])]).filter(Boolean).map(normAr))].sort((a, b) => b.length - a.length);
+  let text = normAr(rawText).replace(/(?<=\d)٬(?=\d{3}(?:\D|$))/g, '');
+  const protectedNames = [];
+  for (const name of known) {
+    const literal = name.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+    text = text.replace(new RegExp('(^|[\\s،,؛;])' + literal + '(?=$|[\\s.،,؛;!?؟])', 'g'), (_, prefix) => {
+      protectedNames.push(name);
+      return prefix + '\uE000' + protectedNames.length + '\uE001';
+    });
+  }
+  const restore = t => t.replace(/\uE000(\d+)\uE001/g, (_, i) => protectedNames[+i - 1]);
+  const parts = [];
+  // ASR may emit "و200", "و 200", "و ميتين", or a punctuation boundary.
+  const sep = /(?:\s+(?:و?كمان|بعدين|ثم)\s+|\s+و\s*|[،؛;]\s*و?\s*|(?<!\d),\s*و?\s*|,\s+و?\s*)/g;
+  let from = 0;
+  for (const m of text.matchAll(sep)) {
+    const next = text.slice(m.index + m[0].length).match(/^[0-9]+|^[\u0621-\u064a]+/)?.[0];
+    if (!next || !amountStart(next)) continue;
+    const prior = text.slice(from, m.index).trim();
+    // Don't split "مية وخمسة" or "ألف وميتين": the current amount needs a description first.
+    const tokens = voiceTokens(restore(prior)).map(amountToken);
+    const first = tokens.findIndex(amountStart);
+    const explicitBreak = !m[0].trim().startsWith('و') || m[0].trim().startsWith('وكمان');
+    if (first < 0 || (!explicitBreak && !tokens.slice(first + 1).some(w => w !== 'و' && !amountStart(w)))) continue;
+    parts.push(restore(prior));
+    from = m.index + m[0].length;
+  }
+  parts.push(restore(text.slice(from).trim()));
+  return parts.filter(Boolean);
 }
 function spokenDate(rawText) {
   const t = normAr(rawText);
@@ -1629,26 +1655,13 @@ function spokenDate(rawText) {
   if (/امبارح|امس/.test(t)) return addDaysUTC(today(), -1);
   return today();
 }
-// كل جزء: مبلغ + أقرب قسم/بند. اللي مش متأكد منه بيرجع بند فاضي عشان يبان «مش متأكد»
 function parseSpokenItems(rawText, fam) {
-  const segs = splitSpokenSegments(rawText);
-  const parts = segs.map(seg => ({ seg, amount: parseSpokenAmount(seg), hit: matchCategoryFromSpeech(seg, fam) }));
-  const merged = [];
-  let carry = null;
-  for (const p of parts) {
-    if (p.amount && !p.hit) {
-      if (carry === null) { carry = p.amount; continue; }
-      p.amount += carry; carry = null; merged.push(p); continue;
-    }
-    if (carry !== null && p.amount) { p.amount += carry; carry = null; }
-    else if (carry !== null && !p.amount) { p.amount = carry; carry = null; }
-    merged.push(p);
-  }
-  if (carry !== null) merged.push({ seg: '', amount: carry, hit: null });
-  return merged.map(p => {
-    const catObj = p.hit ? fam.cats.find(c => c.id === p.hit.catId) : null;
-    const subName = p.hit ? (p.hit.sub || ((catObj && catObj.subs && catObj.subs[0]) || 'أخرى')) : '';
-    return { amountP: p.amount ? toPiasters(p.amount) : 0, catId: p.hit ? p.hit.catId : '', subName, seg: p.seg, confident: !!(p.amount && p.hit) };
+  return splitSpokenSegments(rawText, fam).map(seg => {
+    const amount = parseSpokenAmount(seg);
+    const hit = matchCategoryFromSpeech(seg.replace(CURRENCY, '$1'), fam);
+    const catObj = hit ? fam.cats.find(c => c.id === hit.catId) : null;
+    const subName = hit ? (hit.sub || ((catObj?.subs || [])[0]) || 'أخرى') : '';
+    return {amountP: amount ? toPiasters(amount) : 0, catId: hit?.catId || '', subName, seg, confident: !!(amount && hit)};
   });
 }
 function voiceCardHtml() {
@@ -1658,7 +1671,7 @@ function voiceCardHtml() {
     const catObj = fam.cats.find(c => c.id === it.catId);
     const subs = (catObj && catObj.subs && catObj.subs.length) ? catObj.subs : ['أخرى'];
     const head = it.confident ? '✓ ' + esc(it.seg) : '<b>مش متأكد</b>' + (it.seg ? ' · ' + esc(it.seg) : ' · من غير بند');
-    return `<div style="border-top:1px solid var(--line);padding:10px 0"><div class="mut" style="margin-bottom:6px">${head}</div><div class="row"><input id="vi-amt-${i}" type="number" inputmode="decimal" value="${it.amountP ? fromPiasters(it.amountP) : ''}" placeholder="المبلغ"><select id="vi-cat-${i}" data-vcat="${i}">${cats.map(c => `<option value="${esc(c.id)}"${c.id === it.catId ? ' selected' : ''}>${esc(c.name)}</option>`).join('')}</select><select id="vi-sub-${i}">${subs.map(s => `<option value="${esc(s)}"${s === it.subName ? ' selected' : ''}>${esc(s)}</option>`).join('')}</select></div></div>`;
+    return `<div style="border-top:1px solid var(--line);padding:10px 0"><div class="mut" style="margin-bottom:6px">${head}</div><div class="row"><input id="vi-amt-${i}" type="number" inputmode="decimal" value="${it.amountP ? fromPiasters(it.amountP) : ''}" placeholder="المبلغ"><select id="vi-cat-${i}" data-vcat="${i}">${it.catId ? '' : '<option value="" selected>اختار القسم</option>'}${cats.map(c => `<option value="${esc(c.id)}"${c.id === it.catId ? ' selected' : ''}>${esc(c.name)}</option>`).join('')}</select><select id="vi-sub-${i}">${subs.map(s => `<option value="${esc(s)}"${s === it.subName ? ' selected' : ''}>${esc(s)}</option>`).join('')}</select></div></div>`;
   }).join('');
   return `<div class="card" style="border:2px solid var(--ac)"><h2>شوف كده صح!</h2><div class="mut" style="margin-bottom:8px">«${esc(voiceText)}» · ${dl(voiceDate)}</div>${lines}<button type="button" class="go" id="voiceSave" style="margin-top:10px">سجّل الكل</button><button type="button" class="btn-sec" id="voiceCancel" style="margin-top:8px;width:100%">إلغاء</button></div>`;
 }
@@ -1668,7 +1681,9 @@ async function saveVoiceItems() {
   for (let i = 0; i < (voiceItems || []).length; i++) {
     const amt = toPiasters(parseFloat(($('#vi-amt-' + i) || {}).value));
     if (!(amt > 0)) { toast('فيه سطر مبلغه مش صح', 'err'); return; }
-    rows.push({ amt, catId: ($('#vi-cat-' + i) || {}).value || '', subName: ($('#vi-sub-' + i) || {}).value || 'أخرى' });
+    const catId = ($('#vi-cat-' + i) || {}).value;
+    if (!catId) { toast('اختار القسم لكل سطر قبل الحفظ', 'err'); return; }
+    rows.push({ amt, catId, subName: ($('#vi-sub-' + i) || {}).value || 'أخرى' });
   }
   if (!rows.length) return;
   const date = voiceDate || today();
@@ -1698,6 +1713,10 @@ async function saveVoiceItems() {
 function applySpokenEntry(transcript) {
   const fam = activeFamily();
   const items = parseSpokenItems(transcript, fam).filter(x => x.amountP > 0 || x.catId);
+  if (items.length <= 1 && (normAr(transcript).match(/[0-9]+(?:[.,][0-9]+)?/g) || []).length > 1) {
+    toast('سمعت أكتر من رقم ومقدرتش أقسّم الكلام. جرّب تاني أو سجّل الحركات واحدة واحدة', 'err');
+    return;
+  }
   const needsReview = items.length >= 2 || (items.length === 1 && !items[0].confident);
   if (needsReview) {
     voiceItems = items;
@@ -1732,41 +1751,169 @@ function applySpokenExpense(transcript) {
   toast('راجع المبلغ والقسم وبعدين احفظ', 'ok');
 }
 
-function startVoiceEntry() {
-  if (!SpeechRec) return;
-  if (speechBusy) return;
-  if (speechRec) { try { speechRec.abort(); } catch (_) {} speechRec = null; }
-  const rec = new SpeechRec();
-  speechRec = rec;
-  rec.lang = 'ar-EG';
-  rec.interimResults = false;
-  rec.maxAlternatives = 1;
-  rec.continuous = false;
-  speechBusy = true;
+function paintVoiceHold(v) {
+  const btn = $('#micBtn'), panel = $('#micPreview');
+  panel.hidden = !v;
+  btn.dataset.listening = v ? (v.held ? 'yes' : 'finishing') : '';
+  btn.textContent = v ? (v.held ? 'بيسجّل' : 'ثواني…') : 'بالصوت';
+  btn.setAttribute('aria-pressed', String(!!v?.held));
+  if (!v) return;
+  $('#micStatus').textContent = v.held ? (v.state === 'listening'
+    ? 'بيسجّل… شيل إيدك لما تخلص'
+    : (v.state === 'retry' ? 'بيحاول يسمع تاني… خلي إيدك دايسة' : 'بيفتح الميكروفون… خلي إيدك دايسة'))
+    : 'بنجهّز الكلام للمراجعة…';
+  const text = $('#micTranscript');
+  const next = [...v.chunks, ...v.results.map(r => r.text)].filter(Boolean).join(' ');
+  if (text.textContent !== next) { text.textContent = next; text.scrollTop = text.scrollHeight; }
+}
+function keepVoiceResults(v) {
+  for (const r of v.results) {
+    if (r.text) v.chunks.push(r.text);
+    if (r.text && !r.final) v.uncertain = true;
+  }
+  v.results = [];
+}
+function clearVoiceHold(v) {
+  voiceHold = null;
+  clearTimeout(v.retry);
+  clearTimeout(v.flush);
   const btn = $('#micBtn');
-  if (btn) { btn.dataset.listening = '1'; btn.textContent = '🎙️ بسمع...'; }
-  const done = () => {
-    speechBusy = false; speechRec = null;
-    if (btn) { btn.dataset.listening = ''; btn.textContent = '🎤 بالصوت'; }
+  try { if (typeof v.input === 'number' && btn.hasPointerCapture(v.input)) btn.releasePointerCapture(v.input); } catch (_) {}
+  paintVoiceHold(null);
+}
+function cancelVoiceHold(message, onReturn = false) {
+  const v = voiceHold;
+  if (!v) return;
+  clearVoiceHold(v);
+  try { v.rec?.abort(); } catch (_) {}
+  if (!message) return;
+  if (onReturn) voiceReturnMessage = message;
+  else toast(message, 'err');
+}
+function finishVoiceHold(v) {
+  if (voiceHold !== v || v.held) return;
+  keepVoiceResults(v);
+  clearVoiceHold(v);
+  try { v.rec?.abort(); } catch (_) {}
+  const text = v.chunks.join(' ').trim();
+  if (!text) {
+    toast(v.network ? 'خدمة التعرّف على الصوت فصلت. اتأكد من النت وجرب تاني' : 'مسمعتش كلام واضح. اضغط وخليك دايس وإنت بتتكلم', 'err');
+    return;
+  }
+  if ($('#sheet').classList.contains('show')) {
+    applySpokenEntry(text);
+    if (v.network || v.uncertain) toast('ممكن يكون فيه كلام ناقص. راجع النص والمبالغ قبل الحفظ', 'err');
+  }
+}
+function retryVoiceHold(v, delay) {
+  if (voiceHold !== v) return;
+  if (!v.held) { finishVoiceHold(v); return; }
+  v.state = 'retry';
+  paintVoiceHold(v);
+  clearTimeout(v.retry);
+  v.retry = setTimeout(() => { if (voiceHold === v && v.held) openVoiceRecognizer(v); }, delay);
+}
+function openVoiceRecognizer(v) {
+  let rec;
+  try { rec = new SpeechRec(); } catch (_) { cancelVoiceHold('مش قادر أفتح الميكروفون دلوقتي'); return; }
+  v.rec = rec;
+  const current = () => voiceHold === v && v.rec === rec;
+  rec.lang = 'ar-EG';
+  rec.interimResults = true;
+  rec.maxAlternatives = 1;
+  rec.continuous = true;
+  rec.onstart = () => {
+    if (!current()) return;
+    if (!v.held) { try { rec.stop(); } catch (_) {} return; }
+    v.state = 'listening';
+    paintVoiceHold(v);
   };
-  let finished = false;
-  const finish = () => { if (finished) return; finished = true; done(); };
   rec.onresult = ev => {
-    const text = ev.results && ev.results[0] && ev.results[0][0] ? ev.results[0][0].transcript : '';
-    finish();
-    if (text) applySpokenEntry(text);
-    else toast('مسمعتش حاجة، جرب تاني', 'err');
+    if (!current()) return;
+    v.errors = 0;
+    // The recognizer replaces its interim tail on each event. Don't concatenate revisions.
+    v.results = Array.from(ev.results || [], r => ({ text: (r[0]?.transcript || '').trim(), final: r.isFinal }));
+    paintVoiceHold(v);
   };
   rec.onerror = ev => {
-    const code = ev && ev.error;
-    finish();
-    if (code === 'not-allowed' || code === 'service-not-allowed') toast('محتاج إذن الميكروفون من إعدادات المتصفح', 'err');
-    else if (code === 'no-speech') toast('مسمعتش حاجة، جرب تاني', 'err');
-    else if (code === 'aborted') { /* اتقفل بمزاجنا */ }
-    else toast('المايك مش شغال دلوقتي، اكتب المبلغ بنفسك', 'err');
+    if (!current()) return;
+    const code = ev.error;
+    if (code === 'not-allowed' || code === 'service-not-allowed') {
+      cancelVoiceHold('اسمح بالميكروفون من إعدادات المتصفح وجرب تاني');
+    } else if (code === 'audio-capture') {
+      cancelVoiceHold('الميكروفون مش متاح. جرب تاني أو اكتب الحركة');
+    } else if (code === 'language-not-supported') {
+      cancelVoiceHold('المتصفح ده مش بيدعم التعرّف على العربي. اكتب الحركة');
+    } else if (code === 'network') {
+      v.network = true;
+      v.errors++;
+      v.state = 'retry';
+      paintVoiceHold(v);
+    }
   };
-  rec.onend = () => { if (!finished) { finish(); toast('مسمعتش حاجة، جرب تاني أو اكتب المبلغ بنفسك', 'err'); } };
-  try { rec.start(); } catch (_) { done(); toast('المايك مش شغال دلوقتي، اكتب المبلغ بنفسك', 'err'); }
+  rec.onend = () => {
+    if (!current()) return;
+    v.rec = null;
+    keepVoiceResults(v);
+    retryVoiceHold(v, v.errors ? Math.min(2000, 250 * 2 ** Math.min(3, v.errors)) : 100);
+  };
+  try { rec.start(); }
+  catch (_) { cancelVoiceHold('مش قادر أفتح الميكروفون دلوقتي. جرب تاني'); }
+}
+function startVoiceHold(input) {
+  if (voiceHold || !SpeechRec || !$('#sheet').classList.contains('show')) return;
+  const v = voiceHold = {input, held: true, state: 'opening', chunks: [], results: [], errors: 0};
+  $('#f-amt').blur();
+  paintVoiceHold(v);
+  openVoiceRecognizer(v); // Browser requests microphone permission here, on the user's first press.
+}
+function releaseVoiceHold(input) {
+  const v = voiceHold;
+  if (!v || !v.held || v.input !== input) return;
+  v.held = false;
+  clearTimeout(v.retry);
+  if (!v.rec) { finishVoiceHold(v); return; }
+  paintVoiceHold(v);
+  // Only a post-release fallback for browsers that don't deliver an end event. No hold limit.
+  v.flush = setTimeout(() => finishVoiceHold(v), 2500);
+  try { v.rec.stop(); } catch (_) { /* First permission prompt may still be open. */ }
+}
+function bindVoiceHold() {
+  const btn = $('#micBtn');
+  if (!SpeechRec || btn.dataset.bound) return;
+  btn.dataset.bound = 'yes';
+  btn.style.display = '';
+  btn.addEventListener('pointerdown', e => {
+    if (!e.isPrimary || e.button !== 0 || voiceHold) return;
+    e.preventDefault();
+    try { btn.setPointerCapture(e.pointerId); } catch (_) {}
+    startVoiceHold(e.pointerId);
+  });
+  for (const name of ['pointerup', 'pointercancel', 'lostpointercapture']) {
+    window.addEventListener(name, e => releaseVoiceHold(e.pointerId));
+  }
+  btn.addEventListener('contextmenu', e => e.preventDefault());
+  btn.addEventListener('keydown', e => {
+    if (e.key !== ' ' && e.key !== 'Enter') return;
+    e.preventDefault();
+    if (!e.repeat) startVoiceHold(e.key);
+  });
+  window.addEventListener('keyup', e => releaseVoiceHold(e.key));
+  btn.addEventListener('blur', () => {
+    if (typeof voiceHold?.input === 'string') cancelVoiceHold('التسجيل اتوقف. اضغط وسجّل تاني');
+  });
+  document.addEventListener('visibilitychange', () => {
+    if (document.hidden) cancelVoiceHold('التسجيل اتوقف لما سبت الصفحة. اضغط وسجّل تاني', true);
+    else if (voiceReturnMessage) { toast(voiceReturnMessage, 'err'); voiceReturnMessage = ''; }
+  });
+  window.addEventListener('pagehide', () => cancelVoiceHold('التسجيل اتوقف لما سبت الصفحة. اضغط وسجّل تاني', true));
+  window.addEventListener('pageshow', () => {
+    if (voiceReturnMessage) { toast(voiceReturnMessage, 'err'); voiceReturnMessage = ''; }
+  });
+}
+function dismissEntrySheet() {
+  cancelVoiceHold('التسجيل اتلغى لما قفلت الشاشة');
+  $('#sheet').classList.remove('show');
 }
 
 function openSheet(txToEdit) {
@@ -1907,9 +2054,8 @@ document.addEventListener('click', async e => {
   else if (d.msub) { moreSub = d.msub; render(false); }
   else if (d.amode) { authMode = d.amode; render(false); }
   else if (b.id === 'fab') openSheet(null);
-  else if (b.id === 'cancel' || b.id === 'cancelTop') $('#sheet').classList.remove('show');
-  else if (b.id === 'micBtn') startVoiceEntry();
-  else if (b.id === 'save') await saveTx();
+  else if (b.id === 'cancel' || b.id === 'cancelTop') dismissEntrySheet();
+  else if (b.id === 'save' && !voiceHold) await saveTx();
   else if (b.id === 'themeBtn') toggleTheme();
   else if (b.id === 'installBtn') {
     const p = window.__installPrompt;
@@ -2114,7 +2260,7 @@ document.addEventListener('click', async e => {
     }
   }
   else if (b.id === 'flt-clear') { filters = { q: '', type: 'all', mem: 'all', cat: 'all', sort: 'newest', from: '', to: '', min: '', max: '' }; render(false); }
-  else if (d.ty) setTy(d.ty);
+  else if (d.ty && !voiceHold) setTy(d.ty);
   else if (d.edit) { const item = fam.tx.find(x => x.id === d.edit); if (item) openSheet(item); }
   else if (d.del) {
     if (!b.dataset.sure) { b.dataset.sure = '1'; b.classList.add('danger'); b.textContent = 'متأكد؟'; setTimeout(() => { b.dataset.sure = ''; b.classList.remove('danger'); b.textContent = '✕'; }, 2500); return; }
@@ -2285,7 +2431,7 @@ $('#f-src-add').onclick = () => {
   if (nw) nw.value = '';
   syncSalUi();
 };
-$('#sheet').addEventListener('click', e => { if (e.target.id === 'sheet') $('#sheet').classList.remove('show'); });
+$('#sheet').addEventListener('click', e => { if (e.target.id === 'sheet') dismissEntrySheet(); });
 
 function setupAuthListener() {
   if (!sb) return;
@@ -2309,7 +2455,7 @@ function afterBoot() {
   try { announceBudgetAlerts(); } catch (e) { console.error('[alerts]', e); }
   try { checkRecurringReminders(); } catch (e) { console.error('[recurring]', e); }
   document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') { render(false); checkRecurringReminders(); } });
-  if (SpeechRec) { const mb = $('#micBtn'); if (mb) mb.style.display = ''; }
+  bindVoiceHold();
 }
 
 function ownerNameOf(fam) {
