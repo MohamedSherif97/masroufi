@@ -114,7 +114,9 @@ header select{width:auto;max-width:230px;font-size:13px;padding:8px 12px;font-we
 #voiceDraftText{width:100%;min-height:72px;padding:8px;resize:vertical;font:inherit;color:var(--tx);background:var(--bg);border:1px solid var(--line);border-radius:8px}
 #voicePrivacy .row{margin-top:8px;flex-wrap:wrap}
 #voicePrivacy .row button{margin:0;min-width:120px}
-#voicePrivacy:not([hidden]) ~ :not(#cancel){display:none!important}
+#voicePrivacy:not([hidden]) ~ :not(#voiceWorking):not(#cancel),#voiceWorking:not([hidden]) ~ :not(#cancel){display:none!important}
+#voiceWorking{padding:12px;border-radius:12px;border:1px solid var(--line);margin:10px 0;background:var(--card)}
+#voiceWorking p{margin:0 0 8px}
 .kpi{border-radius:16px;padding:12px;font-weight:700}
 .kpi small{display:block;font-weight:600;opacity:.9;font-size:12px;margin-bottom:2px}
 .in{background:var(--gs);color:var(--g)}.out{background:var(--rs);color:var(--r)}
@@ -247,14 +249,19 @@ nav button.has-alert .ndot{display:block;background:var(--r)}
     <div id="micPreview" hidden><div id="micStatus" class="mut" role="status"></div><div id="micTranscript" dir="auto"></div></div>
 
     <button type="button" class="btn-sec" id="voiceTypeBtn" style="margin-top:8px" hidden>اكتب جملة</button>
+    <p id="voiceDisclosure" class="mut" style="margin:6px 0" hidden>النص بيتبعت لخدمة كلاودفلير عشان تقسّم المصروف. متقولش بيانات خاصة.</p>
     <section id="voicePrivacy" hidden aria-labelledby="voicePrivacyLabel">
-      <label id="voicePrivacyLabel" for="voiceDraftText">راجع الكلام قبل ما تبعته</label>
+      <label id="voicePrivacyLabel" for="voiceDraftText">اكتب المصروف في جملة</label>
       <textarea id="voiceDraftText" dir="auto" maxlength="420" spellcheck="false" autocomplete="off" aria-describedby="voicePrivacyHint"></textarea>
-      <p id="voicePrivacyHint" class="mut" style="margin:6px 0">امسح أي اسم أو بيانات خاصة. هنبعت النص ده وتسميات الأقسام العادية لخدمة كلاودفلير عشان تقترح التقسيم. التسجيل نفسه مش بيتبعت للخدمة.</p>
-      <div class="row"><button type="button" class="go" id="voiceAiSend">افهم الكلام</button><button type="button" class="btn-sec" id="voiceAiLocal">كمّل على الجهاز</button></div>
+      <p id="voicePrivacyHint" class="mut" style="margin:6px 0">النص بيتبعت لخدمة كلاودفلير عشان تفهم المصروف. متكتبش بيانات خاصة.</p>
+      <div class="row"><button type="button" class="go" id="voiceAiSend">قسّم المصروف</button><button type="button" class="btn-sec" id="voiceAiLocal">كمّل على الجهاز</button></div>
       <p id="voiceAiStatus" class="mut" role="status" style="margin:6px 0 0" hidden></p>
     </section>
 
+    <section id="voiceWorking" hidden>
+      <p role="status" aria-live="polite">بنفهم المصروف… استنى لحظة.</p>
+      <button type="button" class="btn-sec" id="voiceWorkingLocal">كمّل على الجهاز</button>
+    </section>
     <div id="f-out">
       <label for="f-cat">القسم</label>
       <select id="f-cat"></select>
@@ -522,7 +529,8 @@ async function syncFromSupabase() {
       tx: (tRes.data || []).map(t => ({
         id: t.id, idempotencyKey: t.idempotency_key, type: t.type, amountP: t.amount_piasters,
         catId: t.category_id, subId: t.subcategory_id, memId: t.member_id,
-        cat: catMap.get(t.category_id) || 'أخرى', sub: subMap.get(t.subcategory_id) || 'أخرى',
+        cat: t.category_name_override || catMap.get(t.category_id) || 'أخرى', sub: t.subcategory_name_override || subMap.get(t.subcategory_id) || 'أخرى',
+        catOverride: t.category_name_override || '', subOverride: t.subcategory_name_override || '',
         mem: memMap.get(t.member_id) || '—', date: t.tx_date, note: t.note || '',
         sal: t.is_salary, startsPeriod: t.starts_new_period, src: t.income_source || (t.is_salary ? 'مرتب' : 'دخل تاني'),
         ts: new Date(t.created_at).getTime(), syncStatus: 'synced'
@@ -1579,6 +1587,7 @@ function fillSheetSelects(selectedCat, selectedSub, selectedMem) {
   const activeCats = fam.cats.filter(c => !c.archived);
   const activeMems = fam.members.filter(m => !m.archived);
   $('#f-cat').innerHTML = activeCats.map(c => `<option value="${esc(c.id)}"${c.name === selectedCat ? ' selected' : ''}>${esc(c.name)}</option>`).join('');
+  if (editVoiceNames?.category) { $('#f-cat').add(new Option(editVoiceNames.category,VOICE_ONE_OFF)); $('#f-cat').value = VOICE_ONE_OFF; }
   updateSubsSelect(selectedSub);
   // الافتراضي: العضو اللي داخل دلوقتي، وإلا أول عضو (نفس السلوك القديم)
   const meMemberId = currentMembership()?.id || null;
@@ -1589,13 +1598,16 @@ function fillSheetSelects(selectedCat, selectedSub, selectedMem) {
 }
 function updateSubsSelect(selectedSub) {
   const fam = activeFamily();
-  const cat = fam.cats.find(c => c.id === $('#f-cat').value) || fam.cats.find(c => !c.archived);
+  const selection = $('#f-cat').value;
+  const cat = selection===VOICE_ONE_OFF ? null : fam.cats.find(c => c.id === selection) || fam.cats.find(c => !c.archived);
   const subs = (cat && cat.subs && cat.subs.length) ? cat.subs : ['أخرى'];
   $('#f-sub').innerHTML = subs.map(s => `<option value="${esc(s)}"${s === selectedSub ? ' selected' : ''}>${esc(s)}</option>`).join('');
+  if (editVoiceNames?.item && selection===(editVoiceNames.category ? VOICE_ONE_OFF : editVoiceNames.catId)) { $('#f-sub').add(new Option(editVoiceNames.item,VOICE_ONE_OFF)); if (selectedSub===editVoiceNames.item) $('#f-sub').value=VOICE_ONE_OFF; }
 }
 function setTy(t) {
   ty = t;
   $('#voiceTypeBtn').hidden = !VOICE_AI_ENABLED || !!editId || t !== 'out';
+  $('#voiceDisclosure').hidden = $('#voiceTypeBtn').hidden || !voiceCanSend();
   document.querySelectorAll('.seg button').forEach(b => b.classList.toggle('on', b.dataset.ty === t));
   $('#f-out').style.display = t === 'out' ? '' : 'none';
   $('#f-in').style.display = t === 'in' ? '' : 'none';
@@ -1609,6 +1621,9 @@ const SpeechRec = window.SpeechRecognition || window.webkitSpeechRecognition;
 let voiceHold = null, voiceReturnMessage = '';
 // Switch on only after deployed Edge Function and free-only provider pass synthetic tests.
 const VOICE_AI_ENABLED = true;
+const VOICE_CLIENT_TIMEOUT_MS = 10000;
+const VOICE_ONE_OFF = '__voice_one_off__';
+let editVoiceNames = null;
 let voiceDraft = null;
 const VOICE_AI_LABELS = new Map([
   ['البيت', ['فواتير', 'صيانة', 'أكل وشرب', 'إيجار', 'أخرى']],
@@ -1747,10 +1762,14 @@ function voiceCardHtml() {
   const fam = activeFamily();
   const cats = fam.cats.filter(c => !c.archived);
   const lines = voiceItems.map((it, i) => {
-    const catObj = fam.cats.find(c => c.id === it.catId);
+    const catObj = cats.find(c => c.id === it.catId);
     const subs = catObj?.subs || [];
     const head = it.confident ? '✓ ' + esc(it.seg) : '<b>مش متأكد</b>' + (it.seg ? ' · ' + esc(it.seg) : ' · من غير بند');
-    return `<div style="border-top:1px solid var(--line);padding:10px 0"><div class="mut" style="margin-bottom:6px">${head}</div><div class="row voice-review-row"><input aria-label="المبلغ" id="vi-amt-${i}" data-vamt="${i}" type="number" inputmode="decimal" value="${it.amountP ? fromPiasters(it.amountP) : ''}" placeholder="المبلغ"><select aria-label="القسم" id="vi-cat-${i}" data-vcat="${i}">${it.catId ? '' : '<option value="" selected>اختار القسم</option>'}${cats.map(c => `<option value="${esc(c.id)}"${c.id === it.catId ? ' selected' : ''}>${esc(c.name)}</option>`).join('')}</select><select aria-label="البند" id="vi-sub-${i}" data-vsub="${i}"><option value="">مش متأكد</option>${subs.map(s => `<option value="${esc(s)}"${s === it.subName ? ' selected' : ''}>${esc(s)}</option>`).join('')}</select></div><label class="mut" for="vi-note-${i}">ملاحظة</label><input id="vi-note-${i}" data-vnote="${i}" maxlength="120" value="${esc(it.note)}" placeholder="تفاصيل الحركة"></div>`;
+    const catExtra = it.catOverride ? `<option value="${VOICE_ONE_OFF}"${!it.catId?' selected':''}>${esc(it.catOverride)}</option>` : '';
+    const subExtra = it.subOverride ? `<option value="${VOICE_ONE_OFF}"${!it.subName?' selected':''}>${esc(it.subOverride)}</option>` : '';
+    const catEdit = it.catOverride && !it.catId ? `<label for="vi-cat-name-${i}">قسم للحركة دي بس</label><input id="vi-cat-name-${i}" data-vcatname="${i}" maxlength="60" value="${esc(it.catOverride)}">` : '';
+    const subEdit = it.subOverride && !it.subName ? `<label for="vi-sub-name-${i}">بند للحركة دي بس</label><input id="vi-sub-name-${i}" data-vsubname="${i}" maxlength="60" value="${esc(it.subOverride)}">` : '';
+    return `<div style="border-top:1px solid var(--line);padding:10px 0"><div class="mut" style="margin-bottom:6px">${head}</div><div class="row voice-review-row"><input aria-label="المبلغ" id="vi-amt-${i}" data-vamt="${i}" type="number" inputmode="decimal" value="${it.amountP ? fromPiasters(it.amountP) : ''}" placeholder="المبلغ"><select aria-label="القسم" id="vi-cat-${i}" data-vcat="${i}">${it.catId || it.catOverride ? '' : '<option value="" selected>اختار القسم</option>'}${catExtra}${cats.map(c => `<option value="${esc(c.id)}"${c.id === it.catId ? ' selected' : ''}>${esc(c.name)}</option>`).join('')}</select><select aria-label="البند" id="vi-sub-${i}" data-vsub="${i}"><option value="">مش متأكد</option>${subExtra}${subs.map(s => `<option value="${esc(s)}"${s === it.subName ? ' selected' : ''}>${esc(s)}</option>`).join('')}</select></div>${catEdit}${subEdit}<label class="mut" for="vi-note-${i}">ملاحظة</label><input id="vi-note-${i}" data-vnote="${i}" maxlength="120" value="${esc(it.note)}" placeholder="تفاصيل الحركة"></div>`;
   }).join('');
   return `<div class="card" id="voiceReview" tabindex="-1" style="border:2px solid var(--ac)"><h2>شوف كده صح!</h2><div class="mut" style="margin-bottom:8px">«${esc(voiceText)}» · ${dl(voiceDate)}</div>${voiceReviewStatus ? '<p class="mut" role="status" style="margin:0 0 8px">' + esc(voiceReviewStatus) + '</p>' : ''}${lines}<button type="button" class="go" id="voiceSave" style="margin-top:10px"${voiceSaving ? ' disabled' : ''}>${voiceItems.length === 1 ? 'سجّل الحركة' : 'سجّل الكل'}</button><button type="button" class="btn-sec" id="voiceCancel" style="margin-top:8px;width:100%">إلغاء</button></div>`;
 }
@@ -1771,32 +1790,47 @@ async function commitVoiceItems() {
   for (let i = 0; i < (voiceItems || []).length; i++) {
     const amt = toPiasters(parseFloat(($('#vi-amt-' + i) || {}).value));
     if (!(amt > 0)) { toast('فيه سطر مبلغه مش صح', 'err'); return; }
-    const catId = ($('#vi-cat-' + i) || {}).value;
-    if (!fam.cats.some(c => c.id === catId && !c.archived)) { toast('اختار القسم لكل سطر قبل الحفظ', 'err'); return; }
+    const catChoice = $('#vi-cat-' + i)?.value || '';
+    const itemChoice = $('#vi-sub-' + i)?.value || '';
+    const existingCat = fam.cats.find(c=>c.id===catChoice && !c.archived);
+    const category = catChoice===VOICE_ONE_OFF ? ($('#vi-cat-name-' + i)?.value || '').trim() : existingCat?.name || '';
+    const item = itemChoice===VOICE_ONE_OFF ? ($('#vi-sub-name-' + i)?.value || '').trim() : itemChoice;
+    if (!validVoiceLabel(category) && !existingCat) { toast('اختار قسم أو اكتب اسم قسم صحيح لكل سطر', 'err'); return; }
+    if (itemChoice===VOICE_ONE_OFF && !validVoiceLabel(item)) { toast('اكتب اسم بند صحيح', 'err'); return; }
+    const mapped = mapVoiceNames(fam, category, item);
+    if (existingCat) { mapped.catId = existingCat.id; mapped.catOverride = ''; }
     const note = ($('#vi-note-' + i)?.value || '').trim().slice(0,120);
-    rows.push({ amt, catId, subName: $('#vi-sub-' + i)?.value || '', note });
+    rows.push({amt,...mapped,note,id:voiceItems[i].persistId ||= uuid(),idem:voiceItems[i].persistKey ||= uuid()});
   }
   if (!rows.length) return;
   const date = voiceDate || today();
+  const cloud = state.mode === 'cloud' && !!sb && !!state.cloudFamily;
+  const actorId = state.cloudUser?.id;
   const memObj = currentMembership() || fam.members[0] || {};
-  let done = 0;
+  let done = 0, queued = 0, failed = 0;
   for (const row of rows) {
     const catObj = fam.cats.find(c => c.id === row.catId);
-    const subObj = (catObj && Array.isArray(catObj.subList)) ? catObj.subList.find(s => s.name === row.subName && s.id) : null;
-    const id = uuid(), idem = uuid();
-    fam.tx.push({ id, idempotencyKey: idem, type: 'out', amountP: row.amt, cat: catObj ? catObj.name : 'أخرى', sub: row.subName || 'أخرى', mem: memObj.name || '—', date, note: row.note, ts: Date.now(), syncStatus: 'synced' });
-    if (state.mode === 'cloud' && sb && state.cloudFamily) {
-      const payload = { id, family_id: fam.id, type: 'out', amount_piasters: row.amt, category_id: row.catId || null, subcategory_id: subObj ? subObj.id : null, member_id: memObj.id || null, tx_date: date, note: row.note, is_salary: false, starts_new_period: false, idempotency_key: idem, created_by: state.cloudUser.id, updated_by: state.cloudUser.id };
-      const s = await rawWrite('transactions', 'upsert', payload, null, 'family_id,idempotency_key');
-      if (s === 'done') done++;
-      else if (s === 'offline') state.syncQueue.push({ table: 'transactions', op: 'upsert', onConflict: 'family_id,idempotency_key', payload });
-      else { toast('مشكلة في حفظ سطر: ' + s, 'err'); }
+    const subObj = catObj?.subList?.find(s => s.name === row.subName && s.id);
+    const localRow = {id:row.id,idempotencyKey:row.idem,type:'out',amountP:row.amt,catId:row.catId,subId:subObj?.id || '',cat:row.catOverride || catObj?.name || 'أخرى',sub:row.subOverride || row.subName || 'أخرى',catOverride:row.catOverride,subOverride:row.subOverride,mem:memObj.name || '—',date,note:row.note,ts:Date.now(),syncStatus:'synced'};
+    if (cloud) {
+      if (!actorId || state.cloudUser?.id !== actorId || activeFamily().id !== fam.id) { failed++; break; }
+      const payload = {id:row.id,family_id:fam.id,type:'out',amount_piasters:row.amt,category_id:row.catId || null,subcategory_id:subObj?.id || null,category_name_override:row.catOverride || null,subcategory_name_override:row.subOverride || null,member_id:memObj.id || null,tx_date:date,note:row.note,is_salary:false,starts_new_period:false,idempotency_key:row.idem,created_by:actorId,updated_by:actorId};
+      const result = await rawWrite('transactions','upsert',payload,null,'family_id,idempotency_key');
+      if (result === 'done') done++;
+      else if (result === 'offline') {
+        state.syncQueue = state.syncQueue.filter(q=>q.payload?.id!==row.id);
+        state.syncQueue.push({table:'transactions', op:'upsert', onConflict:'family_id,idempotency_key', payload});
+        localRow.syncStatus='pending'; queued++;
+      } else { failed++; continue; }
     } else done++;
+    const ix=fam.tx.findIndex(t=>t.id===row.id);
+    if (ix<0) fam.tx.push(localRow); else fam.tx[ix]=localRow;
   }
-  voiceItems = null; voiceText = ''; voiceDate = null; voiceFamilyId = null; voiceReviewStatus = '';
+  if (!failed) {voiceItems = null; voiceText = ''; voiceDate = null; voiceFamilyId = null; voiceReviewStatus = '';}
   saveCache(); render(false);
-  if (state.mode === 'cloud' && sb) await syncFromSupabase();
-  toast(done ? ('اتسجل ' + done + ' حركة') : 'اتحفظ على الموبايل وهيتـرفع لما النت يرجع', 'ok');
+  if (state.mode === 'cloud' && sb && done) await syncFromSupabase();
+  if (failed) toast('فيه حركة ما اتحفظتش. راجعها وجرب الحفظ تاني.', 'err');
+  else toast(queued ? 'اتحفظ على الموبايل وهيتـرفع لما النت يرجع' : 'اتسجل ' + done + ' حركة', 'ok');
   announceBudgetAlerts();
 }
 // Drop adjacent repeats of the same amount and detail, and incomplete repeats superseded by a full line.
@@ -1851,20 +1885,25 @@ function buildVoiceCatalog(fam) {
     return [{label, id:cat.id, pairs}];
   });
 }
-function scrubVoiceDraft(text, fam) {
-  let clean = String(text || '').normalize('NFKC')
-    .replace(/[\p{Cc}\p{Cf}]/gu, ' ')
-    .replace(/(?:https?:\/\/|www\.)\S+|\S+@\S+/giu, ' ')
-    .replace(/(?:\p{Nd}[\s().+٬٫-]*){7,}/gu, ' ');
-  const familyNames = [fam.name, fam.inviteCode, state.userName, state.cloudUser?.user_metadata?.full_name,
-    ...(fam.members || []).map(m => m.name)];
-  const privateWords = [...new Set(familyNames.flatMap(value => (String(value || '').match(/[\p{L}\p{M}\p{Nd}]+/gu) || [])
-    .map(value => normAr(value.normalize('NFKC'))).filter(value => value.length >= 2)))];
-  clean = clean.replace(/[\p{L}\p{M}\p{Nd}]+/gu, word => {
-    const key = normAr(word);
-    return privateWords.some(name => key === name || key === 'ل' + name || key === 'و' + name) ? ' ' : word;
-  });
-  return clean.replace(/\s+/g, ' ').trim();
+function cloudVoiceText(raw) {
+  const text = String(raw || '').normalize('NFKC').replace(/[\p{Cc}\p{Cf}]/gu, ' ').replace(/\s+/g,' ').trim();
+  return text.length <= 420 && /[\p{L}\p{Nd}]/u.test(text) &&
+    !/[@]|https?:|www\.|(?:\p{Nd}[\s().+٬٫-]*){7,}/iu.test(text) ? text : '';
+}
+function validVoiceLabel(value) {
+  return typeof value==='string' && value.length>0 && value.length<=60 && value===value.trim() &&
+    /[\p{L}\p{Nd}]/u.test(value) && /^[\p{L}\p{M}\p{N} ()/._&-]+$/u.test(value);
+}
+function oneLabel(labels, label, labelOf = x=>x) {
+  if (!label) return null;
+  const normalized = normAr(label).toLowerCase();
+  const matches = labels.filter(x=>normAr(labelOf(x)).toLowerCase()===normalized);
+  return matches.length===1 ? matches[0] : null;
+}
+function mapVoiceNames(fam, department, item) {
+  const cat = oneLabel(fam.cats.filter(c=>!c.archived), department, c=>c.name);
+  const subName = cat ? oneLabel(cat.subs || [], item) : null;
+  return {catId:cat?.id || '', catOverride:cat ? '' : department || '', subName:subName || '', subOverride:subName ? '' : item || ''};
 }
 function voiceCanSend() {
   return VOICE_AI_ENABLED && !!(sb && state.online && navigator.onLine !== false &&
@@ -1874,6 +1913,7 @@ function clearVoiceDraft() {
   voiceDraft?.abort?.abort();
   voiceDraft = null;
   $('#voicePrivacy').hidden = true;
+  $('#voiceWorking').hidden = true;
   $('#voiceDraftText').value = '';
   $('#voiceDraftText').readOnly = false;
   $('#voiceAiSend').disabled = false;
@@ -1908,30 +1948,31 @@ function applySpokenEntry(transcript) {
     return;
   }
   if (!VOICE_AI_ENABLED) { applyLegacySpokenEntry(transcript); return; }
-  if (!voiceCanSend()) { applyLocalVoiceReview(transcript); return; }
-  beginVoiceDraft(transcript);
+  const draft = beginVoiceDraft(transcript);
+  return sendVoiceDraft(transcript, draft);
 }
 function beginVoiceDraft(transcript, typed = false) {
   const fam = activeFamily(), catalog = buildVoiceCatalog(fam);
-  const sanitized = scrubVoiceDraft(transcript, fam);
-  if (!typed && (!catalog.length || !sanitized || sanitized.length > 420)) { applyLocalVoiceReview(transcript); return; }
   clearVoiceDraft();
   voiceDraft = {original:transcript, catalog, familyId:fam.id, userId:state.cloudUser?.id};
-  $('#voiceDraftText').value = sanitized;
-  $('#voiceAiSend').hidden = !voiceCanSend() || !catalog.length;
-  $('#voicePrivacyHint').hidden = $('#voiceAiSend').hidden;
-  $('#voicePrivacy').hidden = false;
+  if (typed) {
+    $('#voiceDraftText').value = transcript;
+    $('#voiceAiSend').hidden = !voiceCanSend();
+    $('#voicePrivacyHint').hidden = $('#voiceAiSend').hidden;
+    $('#voicePrivacy').hidden = false;
+    $('#voiceDraftText').focus({preventScroll:true});
+    $('#voiceDraftText').scrollIntoView({block:'nearest'});
+  }
   $('#save').disabled = true;
   $('#f-amt').disabled = true;
-  $('#voiceDraftText').scrollIntoView({block:'nearest'});
-  if (typed) $('#voiceDraftText').focus({preventScroll:true});
+  return voiceDraft;
 }
 async function queryVoiceAI(transcript, draft) {
   const sessionResult = await sb.auth.getSession();
   const session = sessionResult?.data?.session;
   if (draft.abort.signal.aborted || !session?.access_token || session?.user?.id !== draft.userId) return null;
   const categories = draft.catalog.map(c => ({label:c.label, items:c.pairs.map(i => i.label)}));
-  const result = await fetch(SUPABASE_URL + '/functions/v1/parse-voice', {
+  const result = await fetch(SUPABASE_URL + '/functions/v1/parse-voice-v2', {
     method:'POST', signal:draft.abort.signal, cache:'no-store', redirect:'error',
     headers:{authorization:'Bearer ' + session.access_token, apikey:SUPABASE_KEY, 'content-type':'application/json'},
     body:JSON.stringify({transcript, categories}),
@@ -1939,16 +1980,17 @@ async function queryVoiceAI(transcript, draft) {
   if (!result.ok) return null;
   const payload = await result.json();
   if (!Array.isArray(payload?.items) || !payload.items.length || payload.items.length > 8) return null;
+  const fam = activeFamily();
+  if (fam.id !== draft.familyId) return null;
   const rows = [];
   for (const row of payload.items) {
     if (!row || !Number.isSafeInteger(row.amountP) || row.amountP <= 0 || row.amountP > 100_000_000_000 ||
         typeof row.confident !== 'boolean' || typeof row.note !== 'string' || row.note.length > 120 ||
-        (row.note && !transcript.includes(row.note))) return null;
-    const cat = Number.isInteger(row.category) ? draft.catalog[row.category] : null;
-    const sub = Number.isInteger(row.item) && cat ? cat.pairs[row.item] : null;
-    if ((row.category !== null && !cat) || (row.item !== null && !sub)) return null;
-    rows.push({amountP:row.amountP, catId:cat?.id || '', subName:sub?.local || '', note:row.note, seg:row.note,
-      confident:row.confident && !!cat && !!sub});
+        (row.note && !transcript.includes(row.note)) || (row.department !== null && !validVoiceLabel(row.department)) ||
+        (row.item !== null && !validVoiceLabel(row.item))) return null;
+    const mapped = mapVoiceNames(fam, row.department, row.item);
+    const note = row.note || transcript.slice(0,120);
+    rows.push({...mapped, amountP:row.amountP, note, seg:note, confident:row.confident && !!row.department && !!row.item});
   }
   return rows;
 }
@@ -1956,37 +1998,31 @@ function currentVoiceDraft(draft) {
   return voiceDraft === draft && $('#sheet').classList.contains('show') && ty === 'out' && !editId &&
     activeFamily().id === draft.familyId && state.cloudUser?.id === draft.userId;
 }
-async function sendVoiceDraft() {
-  const draft = voiceDraft;
+const LOCAL_VOICE_STATUS = 'التقسيم ده من قواعد التطبيق على الجهاز. راجع المبلغ والقسم قبل الحفظ.';
+async function sendVoiceDraft(raw, draft = voiceDraft) {
   if (!draft || draft.abort || !currentVoiceDraft(draft)) return;
-  const reviewed = $('#voiceDraftText').value.trim();
-  const transcript = scrubVoiceDraft(reviewed, activeFamily());
-  if (transcript !== reviewed) {
-    $('#voiceDraftText').value = transcript;
-    $('#voiceAiStatus').textContent = 'شِلنا بيانات خاصة من النص. راجع النسخة دي قبل الإرسال.';
-    $('#voiceAiStatus').hidden = false;
-    return;
-  }
-  if (!transcript || !/[\p{L}\p{Nd}]/u.test(transcript) || transcript.length > 420) {
+  const original = String(raw || '').trim();
+  if (!original) {
     $('#voiceAiStatus').textContent = 'اكتب جملة فيها المصروف أو كمّل على الجهاز.';
     $('#voiceAiStatus').hidden = false;
     return;
   }
-  if (!voiceCanSend()) { applyLocalVoiceReview(transcript, 'مفيش اتصال. راجع التقسيم على الجهاز.'); return; }
+  const transcript = cloudVoiceText(original);
+  if (!transcript || !voiceCanSend()) { applyLocalVoiceReview(original, LOCAL_VOICE_STATUS); return; }
+  draft.original = original;
   draft.abort = new AbortController();
-  $('#voiceDraftText').readOnly = true;
-  $('#voiceAiSend').disabled = true;
-  $('#voiceAiStatus').textContent = 'بنفهم الكلام…';
-  $('#voiceAiStatus').hidden = false;
+  $('#voicePrivacy').hidden = true;
+  $('#voiceWorking').hidden = false;
+  $('#voiceWorking').scrollIntoView({block:'nearest'});
   let timer;
   const rows = await Promise.race([
     queryVoiceAI(transcript, draft).catch(() => null),
-    new Promise(resolve => { timer = setTimeout(() => { draft.abort.abort(); resolve(null); }, 5500); }),
+    new Promise(resolve => { timer = setTimeout(() => { draft.abort.abort(); resolve(null); }, VOICE_CLIENT_TIMEOUT_MS); }),
   ]);
   clearTimeout(timer);
   if (!currentVoiceDraft(draft)) { if (voiceDraft === draft) clearVoiceDraft(); return; }
-  if (rows) showVoiceReview(transcript, rows);
-  else applyLocalVoiceReview(transcript, 'الفهم أونلاين مش متاح. راجع التقسيم على الجهاز.');
+  if (rows) showVoiceReview(original, rows);
+  else applyLocalVoiceReview(original, LOCAL_VOICE_STATUS);
 }
 function applySpokenExpense(transcript, item) {
   const amount = item?.amountP ? fromPiasters(item.amountP) : 0;
@@ -2208,6 +2244,7 @@ function dismissEntrySheet() {
 function openSheet(txToEdit) {
   clearVoiceDraft();
   editId = txToEdit ? txToEdit.id : null;
+  editVoiceNames = txToEdit && (txToEdit.catOverride || txToEdit.subOverride) ? {category:txToEdit.catOverride || '', item:txToEdit.subOverride || '', catId:txToEdit.catId || ''} : null;
   $('#sheetTitle').textContent = editId ? 'عدّل الحركة دي' : 'سجّل حركة جديدة';
   fillSheetSelects(txToEdit?.cat, txToEdit?.sub, txToEdit?.mem);
   $('#f-amt').value = txToEdit ? fromPiasters(txToEdit.amountP) : '';
@@ -2229,7 +2266,9 @@ async function saveTx() {
   const memObj = fam.members.find(m => m.id === $('#f-mem').value) || fam.members[0];
   if (!memObj) { toast('ضيف فرد عيلة الأول من الإعدادات', 'err'); return; }
   const catObj = fam.cats.find(c => c.id === $('#f-cat').value);
-  const subName = $('#f-sub').value || 'أخرى';
+  const catOverride = $('#f-cat').value===VOICE_ONE_OFF ? editVoiceNames?.category || '' : '';
+  const subOverride = $('#f-sub').value===VOICE_ONE_OFF ? editVoiceNames?.item || '' : '';
+  const subName = subOverride || $('#f-sub').value || 'أخرى';
   // البند لازم يتبعت للسحابة بمعرّفه مش باسمه. من غيره بيرجع «أخرى» في السجل
   const subObj = (catObj && Array.isArray(catObj.subList))
     ? catObj.subList.find(s => s.name === subName && s.id) : null;
@@ -2251,13 +2290,15 @@ async function saveTx() {
     const cloudRow = {
       family_id: fam.id, type: ty, amount_piasters: amountP,
       category_id: ty === 'out' ? (catObj?.id || null) : null,
-      subcategory_id: ty === 'out' ? (subObj ? subObj.id : null) : null,
+      subcategory_id: ty === 'out' && !subOverride ? (subObj ? subObj.id : null) : null,
+      category_name_override: ty === 'out' ? (catOverride || null) : null,
+      subcategory_name_override: ty === 'out' ? (subOverride || null) : null,
       member_id: memObj.id, tx_date: date, note, is_salary: isSal, starts_new_period: startsNew,
       income_source: srcName,
       idempotency_key: idemKey, created_by: state.cloudUser.id, updated_by: state.cloudUser.id
     };
     if (editId) cloudRow.id = editId;
-    const pendingTx = { id: editId || uuid(), idempotencyKey: idemKey, type: ty, amountP, cat: catObj?.name || 'أخرى', sub: subName, mem: memObj.name, date, note, sal: isSal, startsPeriod: startsNew, src: srcName, ts: Date.now(), syncStatus: 'pending' };
+    const pendingTx = { id: editId || uuid(), idempotencyKey: idemKey, type: ty, amountP, cat: catOverride || catObj?.name || 'أخرى', sub: subName, catOverride, subOverride, catId:catObj?.id || '', mem: memObj.name, date, note, sal: isSal, startsPeriod: startsNew, src: srcName, ts: Date.now(), syncStatus: 'pending' };
     const keepPending = (msg) => {
       // تعديل لصف لسه مرفوعش: بنعدّل اللي مستني في الطابور ونحتفظ بمفتاحه الأصلي
       const qi = editId ? state.syncQueue.find(q => q.cloudRow && q.cloudRow.id === editId) : null;
@@ -2316,7 +2357,7 @@ async function saveTx() {
   }
 
   const payload = { id: editId || uuid(), idempotencyKey: idemKey, type: ty, amountP, mem: memObj.name, date, note, ts: Date.now(), syncStatus: 'synced' };
-  if (ty === 'out') { payload.cat = catObj ? catObj.name : 'أخرى'; payload.sub = subName; }
+  if (ty === 'out') { payload.cat = catOverride || catObj?.name || 'أخرى'; payload.sub = subName; payload.catOverride=catOverride; payload.subOverride=subOverride; payload.catId=catObj?.id || ''; }
   else { payload.sal = isSal; payload.startsPeriod = startsNew; payload.src = srcName; }
   if (editId) { const idx = fam.tx.findIndex(x => x.id === editId); if (idx !== -1) fam.tx[idx] = payload; }
   else { fam.tx.push(payload); if (isSal && startsNew) pi = 0; }
@@ -2346,11 +2387,11 @@ document.addEventListener('click', async e => {
   else if (b.id === 'fab') openSheet(null);
   else if (b.id === 'cancel' || b.id === 'cancelTop') dismissEntrySheet();
   else if (b.id === 'voiceTypeBtn' && !voiceHold && !voiceDraft && VOICE_AI_ENABLED && ty === 'out' && !editId) beginVoiceDraft('', true);
-  else if (b.id === 'voiceAiSend') await sendVoiceDraft();
-  else if (b.id === 'voiceAiLocal' && voiceDraft && currentVoiceDraft(voiceDraft)) {
+  else if (b.id === 'voiceAiSend') await sendVoiceDraft($('#voiceDraftText').value);
+  else if ((b.id === 'voiceAiLocal' || b.id === 'voiceWorkingLocal') && voiceDraft && currentVoiceDraft(voiceDraft)) {
     const text = $('#voiceDraftText').value.trim() || voiceDraft.original;
     if (!text) { $('#voiceAiStatus').textContent = 'اكتب جملة فيها المصروف الأول.'; $('#voiceAiStatus').hidden = false; }
-    else applyLocalVoiceReview(text);
+    else applyLocalVoiceReview(text, LOCAL_VOICE_STATUS);
   }
   else if (b.id === 'save' && !voiceHold && !voiceDraft) await saveTx();
   else if (b.id === 'themeBtn') toggleTheme();
@@ -2710,17 +2751,13 @@ document.addEventListener('change', e => {
     const box = document.getElementById('r-dur-n');
     if (box) box.style.display = (e.target.value === 'months' || e.target.value === 'times') ? '' : 'none';
   }
-  if (e.target.dataset && e.target.dataset.vsub !== undefined) {
+  if (e.target.dataset?.vsub !== undefined) {
     const item = voiceItems?.[e.target.dataset.vsub];
-    if (item) item.subName = e.target.value;
+    if (item) { item.subName = e.target.value === VOICE_ONE_OFF ? '' : e.target.value; if (e.target.value !== VOICE_ONE_OFF) item.subOverride = ''; render(false); }
   }
-  if (e.target.dataset && e.target.dataset.vcat !== undefined) {
-    const i = e.target.dataset.vcat, fam = activeFamily();
-    const c = fam && fam.cats.find(x => x.id === e.target.value);
-    const sel = document.getElementById('vi-sub-' + i);
-    const item = voiceItems?.[i];
-    if (item) { item.catId = e.target.value; item.subName = ''; }
-    if (sel) sel.innerHTML = '<option value="">مش متأكد</option>' + (c?.subs || []).map(s => `<option value="${esc(s)}">${esc(s)}</option>`).join('');
+  if (e.target.dataset?.vcat !== undefined) {
+    const item = voiceItems?.[e.target.dataset.vcat];
+    if (item) { item.catId = e.target.value === VOICE_ONE_OFF ? '' : e.target.value; if (e.target.value !== VOICE_ONE_OFF) item.catOverride = ''; item.subName = ''; item.subOverride = ''; render(false); }
   }
 });
 document.addEventListener('input', e => {
@@ -2728,6 +2765,10 @@ document.addEventListener('input', e => {
   if (noteItem) noteItem.note = e.target.value;
   const amtItem = voiceItems?.[e.target?.dataset?.vamt];
   if (amtItem) amtItem.amountP = toPiasters(e.target.value);
+  const catItem = voiceItems?.[e.target?.dataset?.vcatname];
+  if (catItem) catItem.catOverride = e.target.value;
+  const subItem = voiceItems?.[e.target?.dataset?.vsubname];
+  if (subItem) subItem.subOverride = e.target.value;
 });
 $('#f-src').onchange = () => syncSalUi();
 $('#f-src-add').onclick = () => {
