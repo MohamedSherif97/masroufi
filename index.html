@@ -1845,6 +1845,19 @@ function mergeVoiceChunks(chunks) {
   }
   return merged;
 }
+// Only clean the live readout. The recognizer's raw result still goes through the existing review path.
+function formatVoicePreview(raw) {
+  const tokens = voiceTokens(raw);
+  const echoes = [];
+  for (let i = 1; i < tokens.length; i++) {
+    const before = tokens[i-1], next = tokens[i];
+    if (next.key === before.key && /^\d+(?:[.,]\d+)?$/.test(next.key) && /^\s+$/u.test(raw.slice(before.end, next.start))) {
+      echoes.push([before.end, next.end]);
+    }
+  }
+  for (const [start,end] of echoes.reverse()) raw = raw.slice(0,start) + raw.slice(end);
+  return raw.replace(/[0-9]/g, d => '٠١٢٣٤٥٦٧٨٩'[Number(d)]);
+}
 function paintVoiceHold(v) {
   const btn = $('#micBtn'), panel = $('#micPreview');
   panel.hidden = !v;
@@ -1857,7 +1870,7 @@ function paintVoiceHold(v) {
     : (v.state === 'retry' ? 'بيحاول يسمع تاني… خلي إيدك دايسة' : 'بيفتح الميكروفون… خلي إيدك دايسة'))
     : 'بنجهّز الكلام للمراجعة…';
   const text = $('#micTranscript');
-  const next = mergeVoiceChunks([...v.chunks, ...v.results.map(r => r.text)]);
+  const next = formatVoicePreview(mergeVoiceChunks([...v.chunks, ...v.results.map(r => r.text)]));
   if (text.textContent !== next) { text.textContent = next; text.scrollTop = text.scrollHeight; }
 }
 function keepVoiceResults(v) {
