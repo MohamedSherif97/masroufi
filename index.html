@@ -2012,9 +2012,13 @@ document.addEventListener('click', async e => {
   }
   else if (d.resumeRec) {
     const r = (fam.recurring || []).find(x => x.id === d.resumeRec); if (!r) return;
-    r.active = true; saveCache(); render(false);
-    toast('رجع شغّال', 'ok');
-    await writeRecurring('update', { is_active: true }, [['id', r.id]], 'التشغيل اتحفظ على الموبايل وهيتـرفع لما النت يرجع');
+    r.active = true;
+    // لو المدة خلصت خلاص، التشغيل تاني معناه إنه عايز يكمّل — فبنشيل تاريخ النهاية
+    const expired = !!(r.endsOn && r.nextDueDate > r.endsOn);
+    if (expired) r.endsOn = null;
+    saveCache(); render(false);
+    toast(expired ? 'رجع شغّال — المدة كانت خلصت فبقى مفتوح لحد ما توقفه' : 'رجع شغّال', 'ok');
+    await writeRecurring('update', expired ? { is_active: true, ends_on: null } : { is_active: true }, [['id', r.id]], 'التشغيل اتحفظ على الموبايل وهيتـرفع لما النت يرجع');
   }
   else if (d.endRec) {
     if (!b.dataset.sure) { b.dataset.sure = '1'; b.classList.add('danger'); b.textContent = 'متأكد؟ هيتشال خالص'; setTimeout(() => { b.dataset.sure = ''; b.classList.remove('danger'); b.textContent = '⏹ إنهاء'; }, 3000); return; }
@@ -2031,13 +2035,13 @@ document.addEventListener('click', async e => {
     const next = advanceDueDate(date, r.freq);
     const reachedEnd = !!(r.endsOn && next > r.endsOn);
     fam.tx.push({ id: txId, idempotencyKey: idem, type: 'out', amountP: r.amountP, cat: r.catName, sub: r.subName || 'أخرى', mem: r.memName, date, note: r.title, ts: Date.now(), syncStatus: 'synced' });
-    if (reachedEnd) r.active = false; else r.nextDueDate = next;
+    if (reachedEnd) { r.active = false; r.nextDueDate = next; } else r.nextDueDate = next;
     saveCache(); render(false);
     toast(reachedEnd ? 'اتسجلت الحركة · دي كانت آخر مرة، المتكرر اوقف لوحده' : 'اتسجلت الحركة · الميعاد الجاي ' + dl(next), 'ok');
     announceBudgetAlerts();
     if (state.mode === 'cloud' && sb) {
       const txPayload = { id: txId, family_id: fam.id, type: 'out', amount_piasters: r.amountP, category_id: r.catId || null, subcategory_id: r.subId || null, member_id: r.memId || null, tx_date: date, note: r.title, is_salary: false, starts_new_period: false, idempotency_key: idem, created_by: state.cloudUser.id, updated_by: state.cloudUser.id };
-      const recPatch = reachedEnd ? { next_due_date: date, is_active: false } : { next_due_date: next };
+      const recPatch = reachedEnd ? { next_due_date: next, is_active: false } : { next_due_date: next };
       // مفيش سحب من السيرفر بين الكتابتين: السحب في النص كان بيرجّع الميعاد القديم
       // من الداتابيز، فالضغطة اللي بعدها كانت تولّد حركة بنفس التاريخ تاني
       const s1 = await rawWrite('transactions', 'upsert', txPayload, null, 'family_id,idempotency_key');
