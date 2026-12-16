@@ -950,31 +950,83 @@ function announceBudgetAlerts() {
   showAlertPop(fresh);
   return fresh;
 }
+const SMART_SCOPES = [
+  {key:'today', label:'النهارده', terms:['النهارده','النهاردا','النهاردة','نهارده','اليوم']},
+  {key:'yesterday',label:'امبارح',terms:['امبارح','مبارح','امس']},
+  {key:'week',label:'الأسبوع ده',terms:['الأسبوع ده','الأسبوع الحالي','هذا الأسبوع']},
+  {key:'month',label:'الشهر ده',terms:['الشهر ده','الشهر الحالي','هذا الشهر']},
+  {key:'prevMonth',label:'الشهر اللي فات',terms:['الشهر اللي فات','الشهر الماضي']},
+  {key:'period',label:'الفترة دي',terms:['الفترة دي','الفترة الحالية']},
+  {key:'all',label:'كل الفترات',terms:['كل الفترات','جميع الفترات','طول الوقت']}
+];
+const SMART_TOP = ['أكتر','أكثر','أعلى','أكبر'];
+const SMART_DETAIL = ['إيه','تفاصيل','تفصيل','توزيع'];
+const SMART_TOTAL = ['كام','كم','قد إيه','إجمالي','مجموع'];
+const SMART_INCOME = ['دخل','قبض','مرتب','قبضت','قبضنا','دخلنا','الدخل','المرتب'];
+const SMART_FILLER = new Set(voiceWords('هو هي عايز عاوز عايزين ممكن من فضلك قولي قوللي اعرف عارف لو سمحت بتاع بتاعت اللي الي على علي في ف من عن لـ ل كان كانت ده دي حاجه حاجة الحاجه صرف صرفت صرفنا صرفتها صرفناه صرفته اتصرف اتصرفت مصروف مصروفات مصاريف مصاريفنا مصاريفي انفقنا انفقت دفع دفعت دفعنا الفلوس الحركات حركة كل فلوس ج جنيه جنيهات'));
+function voiceWords(t) { return normAr(t).split(' ').filter(Boolean); }
+function smartBounds(scope, fam) {
+  const current = today(), first = current.slice(0,7) + '-01';
+  if (scope === 'today') return [current, addDaysUTC(current, 1)];
+  if (scope === 'yesterday') return [addDaysUTC(current, -1), current];
+  if (scope === 'week') {
+    const weekday = new Date(current + 'T00:00:00Z').getUTCDay();
+    const saturday = addDaysUTC(current, -((weekday + 1) % 7));
+    return [saturday, addDaysUTC(saturday, 7)];
+  }
+  if (scope === 'month') return [first,addMonthsUTC(first,1)];
+  if (scope === 'prevMonth') return [addMonthsUTC(first,-1),first];
+  if (scope === 'period') { const p=periods(fam)[0]; return [p.f,p.t,p.l]; }
+  return [null,null];
+}
+function smartAmount(p) { return fromPiasters(p).toLocaleString('ar-EG',{maximumFractionDigits:2}) + ' ج.م'; }
+function smartCount(n) { return n === 1 ? 'حركة واحدة' : n === 2 ? 'حركتين' : n.toLocaleString('ar-EG') + (n >= 3 && n <= 10 ? ' حركات' : ' حركة'); }
 function runSmartArabicSearch(fam, query) {
   const q = (query || '').trim(); if (!q) return null;
-  let subset = fam.tx.filter(t => !t.deletedAt);
-  let scopeLabel = 'كل الفترات';
-  const [cy, cm] = today().split('-').map(Number);
-  if (q.includes('الشهر اللي فات') || q.includes('الشهر الماضي')) {
-    const pm = cm === 1 ? 12 : cm - 1, py = cm === 1 ? cy - 1 : cy;
-    subset = subset.filter(t => t.date.startsWith(`${py}-${String(pm).padStart(2, '0')}`));
-    scopeLabel = 'الشهر اللي فات';
-  } else if (q.includes('الشهر ده') || q.includes('هذا الشهر')) {
-    subset = subset.filter(t => t.date.startsWith(`${cy}-${String(cm).padStart(2, '0')}`));
-    scopeLabel = 'الشهر ده';
-  } else if (q.includes('الفترة دي')) {
-    const P = periods(fam); subset = itemsInPeriod(fam, P[0]); scopeLabel = P[0].l;
+  const text = ' ' + cleanVoiceWords(q) + ' ';
+  const has = list => list.some(term => hasVoicePhrase(text,term));
+  const scopes = SMART_SCOPES.filter(s => has(s.terms));
+  const scope = scopes[0] || SMART_SCOPES.at(-1);
+  const [start,end,periodName] = smartBounds(scope.key,fam);
+  const scopeLabel = periodName || scope.label;
+  const options = fam.cats.filter(c => !c.archived).map(c => c.name);
+  const unknown = msg => ({query:q,error:msg,options});
+  if (scopes.length > 1) return unknown('فيه أكتر من فترة في السؤال. اختار فترة واحدة.');
+  const type = has(SMART_INCOME) ? 'in' : 'out';
+  const intent = has(SMART_TOP) ? 'top' : has(SMART_TOTAL) ? 'total' : has(SMART_DETAIL) ? 'detail' : '';
+  const mem = fam.members.filter(m => m.name && has([m.name])).map(m=>m.name);
+  const picked = matchCategoryFromSpeech(q,fam);
+  const cat = picked && fam.cats.find(c=>c.id===picked.catId);
+  if (!intent) return unknown('مش فاهم السؤال. جرّب «صرفت كام مواصلات؟» أو «إيه أكتر حاجة صرفتها؟».');
+  if (!cat) {
+    const frames = [...SMART_TOP,...SMART_DETAIL,...SMART_TOTAL,...SMART_INCOME,...SMART_SCOPES.flatMap(s=>s.terms),...mem];
+    const residual = frames.sort((a,b)=>b.length-a.length).reduce((acc,phrase)=>{
+      const p=cleanVoiceWords(phrase).replace(/[.*+?^${}()|[\]\\]/g,'\\$&');
+      return p ? acc.replace(new RegExp('(^|\\s)(?:و)?'+p+'(?=\\s|$)','g'),' ') : acc;
+    },text).trim().split(/\s+/).filter(Boolean).filter(w=>!SMART_FILLER.has(w));
+    if (residual.length) return unknown('مش فاهم البند أو القسم اللي بتسأل عنه. جرّب اسم من الأقسام دي.');
   }
-  const wantsIncome = q.includes('دخل') || q.includes('قبض') || q.includes('مرتب');
-  subset = subset.filter(t => t.type === (wantsIncome ? 'in' : 'out'));
-  const matchedSubs = [];
-  fam.cats.forEach(c => c.subs.forEach(s => { if (s !== 'أخرى' && s !== 'متفرقات' && q.includes(s)) matchedSubs.push(s); }));
-  const matchedCats = fam.cats.filter(c => q.includes(c.name)).map(c => c.name);
-  const matchedMems = fam.members.filter(m => q.includes(m.name)).map(m => m.name);
-  if (matchedSubs.length) subset = subset.filter(t => matchedSubs.includes(t.sub));
-  else if (matchedCats.length) subset = subset.filter(t => matchedCats.includes(t.cat));
-  if (matchedMems.length) subset = subset.filter(t => matchedMems.includes(t.mem));
-  return { query: q, scopeLabel, count: subset.length, totalP: subset.reduce((s, t) => s + t.amountP, 0) };
+  const rows = fam.tx.filter(t => !t.deletedAt && t.type === type && (!start || (t.date >= start && t.date < end)) &&
+    (!cat || t.cat === cat.name) && (!picked?.sub || t.sub === picked.sub) && (!mem.length || mem.includes(t.mem)));
+  let filterLabel = cat ? [cat.name,picked.sub].filter(Boolean).join(' · ') : type === 'in' ? 'الدخل' : 'المصروفات';
+  if (mem.length) filterLabel += ' · ' + mem.join('، ');
+  if (intent === 'total') return {query:q, scopeLabel, filterLabel, totalP:rows.reduce((s,t)=>s+(t.amountP||0),0), count:rows.length};
+  const groupBy = type === 'in' ? t=>t.src || 'دخل تاني' : picked?.sub ? t=>t.note || t.mem || 'حركات من غير تفاصيل' : cat ? t=>t.sub || 'أخرى' : t=>t.cat || 'أخرى';
+  const groups = new Map();
+  for (const row of rows) {
+    const name=groupBy(row), prev=groups.get(name)||{name,totalP:0,count:0};
+    prev.totalP+=row.amountP||0; prev.count++; groups.set(name,prev);
+  }
+  const ranked=[...groups.values()].sort((a,b)=>b.totalP-a.totalP || a.name.localeCompare(b.name,'ar'));
+  return {query:q, scopeLabel, filterLabel, kind:intent, count:rows.length, totalP:rows.reduce((s,t)=>s+(t.amountP||0),0), breakdown:intent === 'top' ? ranked.filter(r=>r.totalP===ranked[0]?.totalP) : ranked};
+}
+function smartAnswerHtml(a) {
+  if (!a) return '';
+  const summary=(p,n)=>`<b>${smartAmount(p)}</b> في <b>${smartCount(n)}</b>`;
+  if (a.error) return `<div id="smartResult" class="note" style="margin-top:10px" role="status"><b>${esc(a.error)}</b>${a.options.length?`<div>الأقسام المتاحة: ${esc(a.options.join('، '))}</div>`:''}</div>`;
+  const rows=(a.breakdown||[]).map(r=>`<div class="li"><span class="sp">${esc(r.name)}</span><span>${summary(r.totalP,r.count)}</span></div>`).join('');
+  const content=a.kind==='top' && rows ? `<div>الأعلى بالمبلغ:</div>${rows}` : `<div>${summary(a.totalP,a.count)}</div>${rows}`;
+  return `<div id="smartResult" class="note" style="margin-top:10px" role="status"><b>${esc(a.filterLabel)} · ${esc(a.scopeLabel)}</b>${content}</div>`;
 }
 function exportCSV(items) {
   const headers = ['النوع', 'المبلغ (ج.م)', 'القسم', 'البند', 'الفرد', 'التاريخ', 'الملاحظة'];
@@ -1345,7 +1397,7 @@ function vMore(fam, p, P, items) {
     const byCat = sumByPiasters(repItems.filter(t => t.type === 'out'), t => t.cat);
     return h + `<div class="card"><h2>🔎 اسأل مصروفي بالمصري</h2>
       <div class="add" style="margin-top:0"><input id="smartQInp" value="${esc(smartAnswer?.query || '')}" placeholder="مثال: عايز أعرف صرفنا كام على البنزين الشهر اللي فات"><button type="button" id="smartQBtn">اسأل</button></div>
-      ${smartAnswer ? `<div class="note" style="margin-top:10px"><b>الإجابة (${esc(smartAnswer.scopeLabel)}):</b> إجمالي <b>${fmtExact(smartAnswer.totalP)}</b> في <b>${smartAnswer.count}</b> حركة متسجلة فعلاً.</div>` : ''}
+      ${smartAnswerHtml(smartAnswer)}
     </div>
     <div class="card"><div class="li" style="padding-top:0"><h2 class="sp" style="margin:0">📊 ملخص الحسابات والتنزيل</h2>
       <select id="repModeSel" style="width:auto"><option value="period"${reportMode === 'period' ? ' selected' : ''}>الفترة دي</option><option value="all"${reportMode === 'all' ? ' selected' : ''}>كل الفترات</option></select></div>
