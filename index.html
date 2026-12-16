@@ -491,7 +491,8 @@ async function syncFromSupabase() {
       members: (mRes.data || []).map(m => ({ id: m.id, userId: m.user_id, name: m.display_name, role: m.role, archived: m.status === 'archived' })),
       cats: (cRes.data || []).map(c => ({
         id: c.id, name: c.name, archived: c.is_archived,
-        subs: (sRes.data || []).filter(s => s.category_id === c.id && !s.is_archived).map(s => s.name)
+        subs: (sRes.data || []).filter(s => s.category_id === c.id && !s.is_archived).map(s => s.name),
+        subList: (sRes.data || []).filter(s => s.category_id === c.id && !s.is_archived).map(s => ({ id: s.id, name: s.name }))
       })),
       tx: (tRes.data || []).map(t => ({
         id: t.id, idempotencyKey: t.idempotency_key, type: t.type, amountP: t.amount_piasters,
@@ -1554,6 +1555,9 @@ async function saveTx() {
   if (!memObj) { toast('ضيف فرد عيلة الأول من الإعدادات', 'err'); return; }
   const catObj = fam.cats.find(c => c.id === $('#f-cat').value);
   const subName = $('#f-sub').value || 'أخرى';
+  // البند لازم يتبعت للسحابة بمعرّفه مش باسمه. من غيره بيرجع «أخرى» في السجل
+  const subObj = (catObj && Array.isArray(catObj.subList))
+    ? catObj.subList.find(s => s.name === subName && s.id) : null;
   let srcName = null;
   if (ty === 'in') {
     const sel = $('#f-src');
@@ -1572,6 +1576,7 @@ async function saveTx() {
     const cloudRow = {
       family_id: fam.id, type: ty, amount_piasters: amountP,
       category_id: ty === 'out' ? (catObj?.id || null) : null,
+      subcategory_id: ty === 'out' ? (subObj ? subObj.id : null) : null,
       member_id: memObj.id, tx_date: date, note, is_salary: isSal, starts_new_period: startsNew,
       income_source: srcName,
       idempotency_key: idemKey, created_by: state.cloudUser.id, updated_by: state.cloudUser.id
@@ -1579,20 +1584,47 @@ async function saveTx() {
     if (editId) cloudRow.id = editId;
     const pendingTx = { id: editId || uuid(), idempotencyKey: idemKey, type: ty, amountP, cat: catObj?.name || 'أخرى', sub: subName, mem: memObj.name, date, note, sal: isSal, startsPeriod: startsNew, src: srcName, ts: Date.now(), syncStatus: 'pending' };
     const keepPending = (msg) => {
-      state.syncQueue.push({ idempotencyKey: idemKey, cloudRow });
+      // تعديل لصف لسه مرفوعش: بنعدّل اللي مستني في الطابور ونحتفظ بمفتاحه الأصلي
+      const qi = editId ? state.syncQueue.find(q => q.cloudRow && q.cloudRow.id === editId) : null;
+      if (qi) {
+        qi.cloudRow = Object.assign({}, qi.cloudRow, cloudRow, { id: editId, idempotency_key: qi.cloudRow.idempotency_key || qi.idempotencyKey });
+      } else if (editId) {
+        // تعديل لصف موجود على السيرفر: update بالمعرّف. الـupsert هنا بيدخل فرع insert ويرمي duplicate key
+        const row = Object.assign({}, cloudRow);
+        delete row.id; delete row.idempotency_key;
+        state.syncQueue.push({ table: 'transactions', op: 'update', payload: row, match: [['id', editId], ['family_id', fam.id]] });
+      } else {
+        state.syncQueue.push({ idempotencyKey: idemKey, cloudRow });
+      }
       applyPendingTx(fam, pendingTx, editId);
       saveCache(); $('#sheet').classList.remove('show'); render(false);
       { const ar = ty === 'in' ? carryArithmetic(date) : null; toast(ar || msg, ar ? 'ok' : 'err'); }
       announceBudgetAlerts();
     };
+    // لو الصف اللي بنعدّله لسه مستني في الطابور، التعديل بيتم على الطابور مش على السيرفر
+    if (editId && state.syncQueue.some(q => q.cloudRow && q.cloudRow.id === editId)) {
+      keepPending('اتعدلت على الموبايل وهتترفع لما النت يرجع');
+      if (state.online) flushCloudQueue();
+      return;
+    }
     if (!state.online || !(state.cloudUser && state.cloudUser.id)) {
       keepPending('اتحفظت على الموبايل وهتترفع لما النت يرجع');
       return;
     }
     let upErr = null;
     try {
-      const r = await withNetTimeout(sb.from('transactions').upsert(cloudRow, { onConflict: 'family_id,idempotency_key' }), 15000);
-      upErr = r && r.error;
+      if (editId) {
+        // تعديل: update على نفس الصف، ومفتاح التكرار الأصلي مبيتغيرش.
+        // الـupsert على (family_id,idempotency_key) بمفتاح جديد كان بيدخل فرع insert
+        // بمعرّف موجود ويرمي duplicate key value violates unique constraint "transactions_pkey"
+        const row = Object.assign({}, cloudRow);
+        delete row.id; delete row.idempotency_key;
+        const r = await withNetTimeout(sb.from('transactions').update(row).eq('id', editId).eq('family_id', fam.id), 15000);
+        upErr = r && r.error;
+      } else {
+        const r = await withNetTimeout(sb.from('transactions').upsert(cloudRow, { onConflict: 'family_id,idempotency_key' }), 15000);
+        upErr = r && r.error;
+      }
     } catch (e) { upErr = e; }
     if (upErr) {
       // النت قطع في نص الحفظ: الحركة مبتضيعش — بتتحفظ على الموبايل وتترفع لوحدها بعدين
@@ -1937,7 +1969,20 @@ document.addEventListener('click', async e => {
     c.archived = true; saveCache(); render(false);
   }
   else if (d.ds) { const [cid, si] = d.ds.split('|'); const c = fam.cats.find(x => x.id === cid); if (c && c.subs.length > 1) { c.subs.splice(+si, 1); saveCache(); render(false); } }
-  else if (d.as) { const v = ($('#ns-' + d.as)?.value || '').trim(); const c = fam.cats.find(x => x.id === d.as); if (c && v && !c.subs.includes(v)) { c.subs.push(v); saveCache(); render(false); } }
+  else if (d.as) {
+    const v = ($('#ns-' + d.as)?.value || '').trim(); const c = fam.cats.find(x => x.id === d.as);
+    if (c && v && !c.subs.includes(v)) {
+      c.subs.push(v);
+      // من غير معرّف لحد ما السحابة ترد بالمعرّف الحقيقي (السحب بعد الحفظ بيملاه)
+      if (Array.isArray(c.subList)) c.subList.push({ id: null, name: v });
+      saveCache(); render(false);
+      // البند الجديد لازم يبقى له صف في السحابة، وإلا الحركة ترجع «أخرى» بعد المزامنة
+      if (state.mode === 'cloud' && sb && state.cloudFamily && state.cloudUser) {
+        const sid = uuid();
+        await cloudWriteThenSync({ table: 'subcategories', op: 'insert', payload: { id: sid, family_id: fam.id, category_id: c.id, name: v, is_archived: false } }, 'البند اتحفظ على الموبايل وهيتـرفع لما النت يرجع');
+      }
+    }
+  }
   else if (d.ac !== undefined) { const v = $('#nc').value.trim(); if (v && !fam.cats.some(c => c.name === v && !c.archived)) { fam.cats.push({ id: uuid(), name: v, archived: false, subs: ['أخرى'] }); saveCache(); render(false); } }
 });
 
