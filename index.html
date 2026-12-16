@@ -349,7 +349,7 @@ let setupDraftMembers = [];
 let editingMemberId = null;
 let tab = 'sum', planSub = 'budgets', moreSub = 'reports', reportMode = 'period', authMode = 'login';
 let pi = 0, ty = 'out', editId = null, recEditId = null, recConfirmId = null, smartAnswer = null, rtChannel = null;
-let voiceItems = null, voiceText = '', voiceDate = null;
+let voiceItems = null, voiceText = '', voiceDate = null, voiceSaving = false;
 let filters = { q: '', type: 'all', mem: 'all', cat: 'all', sort: 'newest', from: '', to: '', min: '', max: '' };
 
 function activeUser() {
@@ -1725,9 +1725,19 @@ function voiceCardHtml() {
     const head = it.confident ? '✓ ' + esc(it.seg) : '<b>مش متأكد</b>' + (it.seg ? ' · ' + esc(it.seg) : ' · من غير بند');
     return `<div style="border-top:1px solid var(--line);padding:10px 0"><div class="mut" style="margin-bottom:6px">${head}</div><div class="row voice-review-row"><input aria-label="المبلغ" id="vi-amt-${i}" type="number" inputmode="decimal" value="${it.amountP ? fromPiasters(it.amountP) : ''}" placeholder="المبلغ"><select aria-label="القسم" id="vi-cat-${i}" data-vcat="${i}">${it.catId ? '' : '<option value="" selected>اختار القسم</option>'}${cats.map(c => `<option value="${esc(c.id)}"${c.id === it.catId ? ' selected' : ''}>${esc(c.name)}</option>`).join('')}</select><select aria-label="البند" id="vi-sub-${i}" data-vsub="${i}"><option value="">مش متأكد</option>${subs.map(s => `<option value="${esc(s)}"${s === it.subName ? ' selected' : ''}>${esc(s)}</option>`).join('')}</select></div><label class="mut" for="vi-note-${i}">ملاحظة</label><input id="vi-note-${i}" data-vnote="${i}" maxlength="120" value="${esc(it.note)}" placeholder="تفاصيل الحركة"></div>`;
   }).join('');
-  return `<div class="card" style="border:2px solid var(--ac)"><h2>شوف كده صح!</h2><div class="mut" style="margin-bottom:8px">«${esc(voiceText)}» · ${dl(voiceDate)}</div>${lines}<button type="button" class="go" id="voiceSave" style="margin-top:10px">سجّل الكل</button><button type="button" class="btn-sec" id="voiceCancel" style="margin-top:8px;width:100%">إلغاء</button></div>`;
+  return `<div class="card" style="border:2px solid var(--ac)"><h2>شوف كده صح!</h2><div class="mut" style="margin-bottom:8px">«${esc(voiceText)}» · ${dl(voiceDate)}</div>${lines}<button type="button" class="go" id="voiceSave" style="margin-top:10px"${voiceSaving ? ' disabled' : ''}>سجّل الكل</button><button type="button" class="btn-sec" id="voiceCancel" style="margin-top:8px;width:100%">إلغاء</button></div>`;
 }
 async function saveVoiceItems() {
+  if (voiceSaving) return;
+  voiceSaving = true;
+  const btn = $('#voiceSave'); if (btn) btn.disabled = true;
+  try { await commitVoiceItems(); }
+  finally {
+    voiceSaving = false;
+    const current = $('#voiceSave'); if (current) current.disabled = false;
+  }
+}
+async function commitVoiceItems() {
   const fam = activeFamily();
   const rows = [];
   for (let i = 0; i < (voiceItems || []).length; i++) {
@@ -1761,11 +1771,27 @@ async function saveVoiceItems() {
   toast(done ? ('اتسجل ' + done + ' حركة') : 'اتحفظ على الموبايل وهيتـرفع لما النت يرجع', 'ok');
   announceBudgetAlerts();
 }
+// Drop adjacent repeats of the same amount and detail, and incomplete repeats superseded by a full line.
+// Equal amounts with different descriptions are still separate expenses.
+function dedupeSpokenItems(items) {
+  const fresh = [];
+  for (const item of items) {
+    const prev = fresh.at(-1);
+    if (prev && prev.amountP === item.amountP) {
+      const a = cleanVoiceWords(prev.note), b = cleanVoiceWords(item.note);
+      if (!a && b) { fresh[fresh.length-1] = item; continue; }
+      if (!b || a === b) continue;
+    }
+    fresh.push(item);
+  }
+  return fresh;
+}
 // جملة واحدة فيها كذا حاجة → قايمة مراجعة. حاجة واحدة → نفس السلوك القديم (تعبئة الفورم)
 function applySpokenEntry(transcript) {
   const fam = activeFamily();
-  const items = parseSpokenItems(transcript, fam).filter(x => x.amountP > 0 || x.catId);
-  if (items.length <= 1 && (normAr(transcript).match(/[0-9]+(?:[.,][0-9]+)?/g) || []).length > 1) {
+  const rawItems = parseSpokenItems(transcript, fam).filter(x => x.amountP > 0 || x.catId);
+  const items = dedupeSpokenItems(rawItems);
+  if (rawItems.length <= 1 && (normAr(transcript).match(/[0-9]+(?:[.,][0-9]+)?/g) || []).length > 1) {
     toast('سمعت أكتر من رقم ومقدرتش أقسّم الكلام. جرّب تاني أو سجّل الحركات واحدة واحدة', 'err');
     return;
   }
@@ -1802,6 +1828,23 @@ function applySpokenExpense(transcript, item) {
   toast('راجع المبلغ والقسم وبعدين احفظ', 'ok');
 }
 
+// Recognizers may replay a completed phrase at the beginning of a restarted session.
+// Match whole tokens at the boundary and keep the original spelling for the remainder.
+function mergeVoiceChunks(chunks) {
+  let merged = '';
+  for (const chunk of chunks) {
+    if (!chunk) continue;
+    const a = voiceTokens(merged), b = voiceTokens(chunk);
+    let consumed = 0;
+    for (let n=Math.min(a.length,b.length);n>=2;n--) {
+      if (b.slice(0,n).every((w,i)=>w.key===a[a.length-n+i].key)) { consumed=n; break; }
+    }
+    if (consumed && consumed === b.length) continue;
+    const rest = consumed ? chunk.slice(b[consumed].start) : chunk;
+    merged = merged ? merged + ' ' + rest : rest;
+  }
+  return merged;
+}
 function paintVoiceHold(v) {
   const btn = $('#micBtn'), panel = $('#micPreview');
   panel.hidden = !v;
@@ -1814,7 +1857,7 @@ function paintVoiceHold(v) {
     : (v.state === 'retry' ? 'بيحاول يسمع تاني… خلي إيدك دايسة' : 'بيفتح الميكروفون… خلي إيدك دايسة'))
     : 'بنجهّز الكلام للمراجعة…';
   const text = $('#micTranscript');
-  const next = [...v.chunks, ...v.results.map(r => r.text)].filter(Boolean).join(' ');
+  const next = mergeVoiceChunks([...v.chunks, ...v.results.map(r => r.text)]);
   if (text.textContent !== next) { text.textContent = next; text.scrollTop = text.scrollHeight; }
 }
 function keepVoiceResults(v) {
@@ -1846,7 +1889,7 @@ function finishVoiceHold(v) {
   keepVoiceResults(v);
   clearVoiceHold(v);
   try { v.rec?.abort(); } catch (_) {}
-  const text = v.chunks.join(' ').trim();
+  const text = mergeVoiceChunks(v.chunks).trim();
   if (!text) {
     toast(v.network ? 'خدمة التعرّف على الصوت فصلت. اتأكد من النت وجرب تاني' : 'مسمعتش كلام واضح. اضغط وخليك دايس وإنت بتتكلم', 'err');
     return;
