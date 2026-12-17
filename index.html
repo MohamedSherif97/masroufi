@@ -1577,10 +1577,10 @@ function savingsTotals(fam) {
   let goldP = 0, silverP = 0, buyP = 0, gramsGold = 0, gramsSilver = 0, unpriced = 0;
   let fxP = 0, otherP = 0;
   s.holdings.forEach(h => {
-    // مؤقتًا: قيمة اللي معاك بسعر BTC Sells لحد ما يتأكد المقصود بكلمة «بيع/شراء»
-    const v = savingsHoldValueP(h, 'ask');
+    // قيمة اللي معاك = BTC Buys (اللي هيقبضه لو باع). حاسبة الشراء تحت بتستخدم BTC Sells.
+    const v = savingsHoldValueP(h, 'bid');
     if (v == null) { unpriced++; return; }
-    const b = savingsHoldValueP(h, 'bid');
+    const b = savingsHoldValueP(h, 'ask');
     if (h.kind === 'gold') { goldP += v; gramsGold += h.grams; }
     else if (h.kind === 'silver') { silverP += v; gramsSilver += h.grams; }
     else if (h.kind === 'currency') { fxP += v; }
@@ -1982,22 +1982,41 @@ function savingsAdviceCard(fam, t) {
   const cashP = t.cashP;
   let bars = '';
   if (g24 && cashP > 0) {
-    const perGramP = toPiasters(g24);
-    const grams = cashP / perGramP;
     const btcBars = (savingsPrice() || {}).btc && savingsPrice().btc.bars ? savingsPrice().btc.bars : null;
-    const realSizes = btcBars ? Object.keys(btcBars).map(Number).filter(x => x > 0).sort((a, b) => a - b) : [];
-    bars = `<div class="li" style="padding:0 0 8px"><span class="sp">بسيولتك (${fmtExact(cashP)}) تقدر تشتري حوالي</span><b>${num(grams)} جرام</b></div>` +
-      BAR_SIZES.map(size => {
-        const btcSell = savingsBtcBar(size, 'sell');
-        const oneP = btcSell ? Math.round(toPiasters(btcSell)) : Math.round(size * perGramP);
+    const sizes = btcBars ? Object.keys(btcBars).map(Number).filter(x => x > 0).sort((a, b) => a - b) : [];
+    if (sizes.length) {
+      const rows = sizes.map(size => {
+        const sell = savingsBtcBar(size, 'sell');
+        if (!sell) return '';
+        const oneP = Math.round(toPiasters(sell));
         const n = Math.floor(cashP / oneP);
         const leftP = cashP - n * oneP;
-        const tag = btcSell ? '' : ' <span class="mut">(تقديري)</span>';
-        return `<div class="li"><span class="sp">سبيكة ${num(size, 1)} جرام${tag}</span><b>${num(n, 0)} سبيكة${n > 0 ? ' · فاضل ' + fmt(leftP) : ' · مش كفاية'}</b></div>`;
-      }).join('') +
-      (realSizes.length
-        ? `<div class="mut" style="margin-top:6px">أسعار السبائك (${realSizes.map(x => num(x, 1)).join(' / ')} جرام) من <b>BTC Sells</b> — اللي بتدفعه فعلًا لو اشتريت، ومش تقدير. المقاسات اللي مكتوب عليها «تقديري» لسه بسعر الجرام قبل المصنعية.</div>`
-        : `<div class="mut" style="margin-top:6px">الحساب <b>تقديري بسعر الجرام قبل المصنعية</b> (${fmtExact(toPiasters(g24))} للجرام عيار ٢٤). مصدر أسعار السبائك مش متاح دلوقتي.</div>`);
+        return `<div class="li"><span class="sp">سبيكة ${num(size, 1)} جرام · ${fmtExact(oneP)}</span><b>${n > 0 ? num(n, 0) + ' سبيكة · يتبقى ' + fmt(leftP) : 'مش كفاية'}</b></div>`;
+      }).join('');
+      const best = [...sizes].reverse().find(size => {
+        const s = savingsBtcBar(size, 'sell');
+        return s && cashP >= Math.round(toPiasters(s));
+      });
+      let head;
+      if (best) {
+        const bestP = Math.round(toPiasters(savingsBtcBar(best, 'sell')));
+        head = `بسيولتك (${fmtExact(cashP)}) تقدر تشتري <b>سبيكة ${num(best, 1)} جرام</b> ويتبقى معاك <b>${fmt(cashP - bestP)}</b> كاش.`;
+      } else {
+        const smallest = Math.round(toPiasters(savingsBtcBar(sizes[0], 'sell')));
+        head = `بسيولتك (${fmtExact(cashP)}) مش كفاية لأصغر سبيكة: ${num(sizes[0], 1)} جرام بـ ${fmtExact(smallest)}.`;
+      }
+      const g21 = savingsGram('21', 'ask');
+      const g18 = savingsGram('18', 'ask');
+      const gramRow = (label, v, note) => v
+        ? `<div class="li"><span class="sp">جرامات عيار ${label} بسعر الشراء</span><b>${num(cashP / toPiasters(v))} جرام${note ? ' <span class="mut">' + note + '</span>' : ''}</b></div>`
+        : '';
+      bars = `<div class="mut" style="margin-bottom:6px">${head}</div>` + rows +
+        gramRow('٢١', g21) +
+        gramRow('١٨', g18, '(محسوب من سعر عيار ٢٤ في نفس جدول BTC)') +
+        `<div class="mut" style="margin-top:6px">أسعار السبائك والجرامات من <b>BTC Sells</b> — اللي بتدفعه فعلًا. المقاسات المكتوبة هي اللي BTC بينشرها بس، مفيش أوزان مخترعة.</div>`;
+    } else {
+      bars = `<div class="alert-banner">مصدر أسعار السبائك مش متاح دلوقتي، فمش هحسبلك سبايك بأرقام مخترعة. دوس «حدّث» في كارت السعر.</div>`;
+    }
   } else {
     bars = `<div class="empty">محتاج سعر الجرام والسيولة الأول عشان أحسبلك السبايك.</div>`;
   }
