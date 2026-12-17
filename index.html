@@ -1295,6 +1295,37 @@ function swReadyHint() {
   </div>`;
 }
 
+// تقرير الفترة: دخل ومصروف وأكبر ٣ بنود ومقارنة بالفترة اللي فاتت، والفرق بالجرام
+function vMonthReport(fam, p, P, items) {
+  const outs = items.filter(t => t.type === 'out');
+  const incP = items.filter(t => t.type === 'in').reduce((a, t) => a + (t.amountP || 0), 0);
+  const outP = outs.reduce((a, t) => a + (t.amountP || 0), 0);
+  const top3 = sumByPiasters(outs, t => t.cat || 'أخرى').slice(0, 3);
+  const prev = P[pi + 1] ? itemsInPeriod(fam, P[pi + 1]) : null;
+  const prevOutP = prev ? prev.filter(t => t.type === 'out').reduce((a, t) => a + (t.amountP || 0), 0) : null;
+  const diffP = prevOutP != null ? outP - prevOutP : null;
+  const p21 = savingsMarketGram('21', 'buy');
+  const grams = (diffP != null && p21 > 0) ? Math.abs(diffP) / toPiasters(p21) : null;
+  let h = `<div class="card"><div class="li" style="padding:0"><h2 class="sp" style="margin:0">📄 تقرير الفترة</h2><button type="button" class="btn-sec" id="reportToggle">${state.reportOpen ? 'إخفاء' : 'اعرض'}</button></div>`;
+  if (!state.reportOpen) {
+    h += `<div class="mut">${fmtExact(incP)} دخل · ${fmtExact(outP)} مصروف${top3.length ? ' · أعلى بند: ' + esc(top3[0][0]) : ''}</div></div>`;
+    return h;
+  }
+  h += `<div class="li"><span class="sp">الدخل</span><b>${fmtExact(incP)}</b></div>
+    <div class="li"><span class="sp">المصروف</span><b>${fmtExact(outP)}</b></div>
+    <div class="li"><span class="sp">الوفر</span><b style="color:${incP - outP < 0 ? 'var(--r)' : 'var(--g)'}">${fmtExact(incP - outP)}</b></div>`;
+  if (top3.length) {
+    h += `<div class="mut" style="margin-top:8px">أكبر ٣ بنود</div>` + top3.map(([name, v]) => `<div class="li"><span class="sp">${esc(name)}</span><b>${fmtExact(v)} · ${outP ? Math.round((v / outP) * 100) : 0}٪</b></div>`).join('');
+  }
+  if (prevOutP != null) {
+    h += `<div class="li" style="margin-top:6px"><span class="sp">عن الفترة اللي فاتت</span><b>${diffP === 0 ? 'زي ما هي' : (diffP > 0 ? 'أكتر ' : 'أقل ') + fmtExact(Math.abs(diffP))}</b></div>`;
+    if (grams != null) h += `<div class="li"><span class="sp">الفرق ده كان يجيب دهب عيار 21</span><b>${num(grams, 2)} جرام</b></div>`;
+  } else {
+    h += `<div class="mut" style="margin-top:6px">مفيش فترة قبلها للمقارنة.</div>`;
+  }
+  h += `<div class="mut" style="margin-top:6px">${p21 ? 'بسعر المحل النهارده ' + fmtExact(toPiasters(p21)) + ' / جرام عيار 21' : 'سعر الدهب مش متاح دلوقتي'}</div></div>`;
+  return h;
+}
 function vSum(fam, p, P, items) {
   const outs = items.filter(t => t.type === 'out');
   const lg = periodLedger(fam)[pi] || { incP: 0, outP: 0, carryP: 0, remainingP: 0 };
@@ -1324,6 +1355,8 @@ function vSum(fam, p, P, items) {
   if (dueRec.length) h += `<div class="alert-banner">🔔 عندك ${dueRec.length} حاجات متكررة معادها جه ومستنية تأكيدك في «التخطيط».</div>`;
   const bySrc = sumByPiasters(items.filter(t => t.type === 'in'), t => t.src || (t.sal ? 'مرتب' : 'دخل تاني'));
   if (bySrc.length) h += `<div class="card"><h2>الدخل</h2>${bySrc.map(([src, v]) => `<div class="li"><span class="sp">${esc(src)}</span><b>${fmt(v)}</b></div>`).join('')}</div>`;
+
+  h += vMonthReport(fam, p, P, items);
 
   if (!outs.length) return h + `<div class="card empty">لسه مفيش مصروفات في الفترة دي.<br>دوس على <b>+</b> تحت وسجّل أول مصروف أو مرتب 👇</div>`;
 
@@ -3920,6 +3953,7 @@ document.addEventListener('click', async e => {
     else { await savingsSetCash(toPiasters(v)); toast('السيولة اتظبطت', 'ok'); }
   }
   else if (b.id === 'savManualPrice') { await savingsSetManualPrice(); }
+  else if (b.id === 'reportToggle') { state.reportOpen = !state.reportOpen; render(false); }
   else if (b.id === 'savAlertOpen') { state.savAlertOpen = true; render(false); }
   else if (b.id === 'savAlertCancel') { state.savAlertOpen = false; render(false); }
   else if (b.id === 'savAlertClear') { savingsSetAlert(fam, { target: null, pct: null, base: null, firedValue: null, firedAt: null }); state.savAlertOpen = false; render(false); toast('التنبيه اتمسح', 'ok'); }
