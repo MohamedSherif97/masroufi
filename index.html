@@ -239,7 +239,7 @@ nav button.has-alert .ndot{display:block;background:var(--r)}
   <button type="button" data-t="sum" class="on"><b>📊</b>الملخص</button>
   <button type="button" data-t="log"><b>🧾</b>السجل</button>
   <button type="button" id="fab" aria-label="سجل حركة جديدة">+</button>
-  <button type="button" data-t="plan"><b>🎯</b>التخطيط<i class="ndot"></i></button>
+  <button type="button" data-t="sav"><b>💰</b>المدخرات<i class="ndot"></i></button>
   <button type="button" data-t="more"><b>☰</b>المزيد</button>
 </nav>
 
@@ -284,7 +284,7 @@ nav button.has-alert .ndot{display:block;background:var(--r)}
       <select id="f-src"></select>
       <div class="add" id="f-src-new-wrap" style="display:none;margin-top:6px">
         <input id="f-src-new" maxlength="40" placeholder="اسم المصدر (مثلاً: بيع حاجة)">
-        <button type="button" id="f-src-add">ضيف</button>
+        <button type="button" id="f-src-add">إضافة</button>
       </div>
       <label class="chk" id="f-sal-mode-wrap" style="display:none;padding-inline-start:22px">
         <input type="checkbox" id="f-sal-period" checked>
@@ -1167,7 +1167,7 @@ function setupNewFamilyForm(defaultOwnerName) {
     </div>
     <div class="add">
       <input id="setup-mem-inp" placeholder="اكتب اسم فرد (مثلاً: مريم، سيف...)">
-      <button type="button" id="setupAddMemBtn">ضيف</button>
+      <button type="button" id="setupAddMemBtn">إضافة</button>
     </div>
 
     <button type="button" class="go ac" id="finishSetupBtn" style="margin-top:18px">ابدأ مصروفي دلوقتي 🚀</button>`;
@@ -1474,7 +1474,7 @@ function savingsMatchAsset(text) {
 
 async function fetchFxRates(force) {
   const f = state.savingsFx;
-  if (!force && f && f.fetchedAt && (Date.now() - f.fetchedAt) < 6 * 3600 * 1000) return f;
+  if (!force && f && f.fetchedAt && (Date.now() - f.fetchedAt) < SAVINGS_PRICE_TTL_MS) return f;
   try {
     const res = await withNetTimeout(fetch('https://open.er-api.com/v6/latest/USD'), 20000);
     if (!res || !res.ok) throw new Error('HTTP ' + (res ? res.status : 'timeout'));
@@ -1638,13 +1638,20 @@ function savingsOpen() {
   const cached = savingsPrice();
   // نسخة قديمة من غير أسعار السبائك: نحدّثها على طول
   if (!cached || !cached.btc || savingsPriceAgeMs() > SAVINGS_PRICE_TTL_MS) fetchSavingsPrice(!cached || !cached.btc);
-  if (!state.savingsFx || (Date.now() - (state.savingsFx.fetchedAt || 0)) > 6 * 3600 * 1000) {
+  if (!state.savingsFx || (Date.now() - (state.savingsFx.fetchedAt || 0)) > SAVINGS_PRICE_TTL_MS) {
     fetchFxRates(false).then(() => render(false)).catch(() => {});
   }
-  if (!state.savingsHistory || (Date.now() - (state.savingsHistory.fetchedAt || 0)) > 6 * 3600 * 1000) {
+  if (!state.savingsHistory || (Date.now() - (state.savingsHistory.fetchedAt || 0)) > SAVINGS_PRICE_TTL_MS) {
     fetchGoldHistory(false).then(() => render(false)).catch(() => {});
   }
 }
+// تحديث تلقائي: بنبص كل ١٠ دقايق، وبنطلب أسعار جديدة بس لو عدّت ساعة من آخر قراءة.
+// الطلب بيروح للفانكشن اللي على السيرفر، وهي كمان عندها كاش، فمفيش ضغط على المصادر.
+setInterval(() => {
+  if (document.hidden) return;
+  if (savingsPriceAgeMs() > SAVINGS_PRICE_TTL_MS) fetchSavingsPrice(false);
+}, 10 * 60 * 1000);
+
 async function savingsEnsureInit(fam) {
   const s = savingsOf(fam);
   if (s.holdings.length || s.moves.length) return;
@@ -1923,7 +1930,7 @@ const SAVINGS_ANALYST_FRESH_DAYS = 45;
 
 async function fetchGoldHistory(force) {
   const h = state.savingsHistory;
-  if (!force && h && h.fetchedAt && (Date.now() - h.fetchedAt) < 6 * 3600 * 1000) return h;
+  if (!force && h && h.fetchedAt && (Date.now() - h.fetchedAt) < SAVINGS_PRICE_TTL_MS) return h;
   try {
     const res = await withNetTimeout(fetch('https://api.coingecko.com/api/v3/coins/pax-gold/market_chart?vs_currency=usd&days=30'), 20000);
     if (!res || !res.ok) throw new Error('HTTP ' + (res ? res.status : 'timeout'));
@@ -1997,34 +2004,59 @@ function savingsAdviceCard(fam, t) {
     const btcBars = (savingsPrice() || {}).btc && savingsPrice().btc.bars ? savingsPrice().btc.bars : null;
     const sizes = btcBars ? Object.keys(btcBars).map(Number).filter(x => x > 0).sort((a, b) => a - b) : [];
     if (sizes.length) {
-      const rows = sizes.map(size => {
-        const sell = savingsBtcBar(size, 'sell');
-        if (!sell) return '';
-        const oneP = Math.round(toPiasters(sell));
-        const n = Math.floor(cashP / oneP);
-        const leftP = cashP - n * oneP;
-        return `<div class="li"><span class="sp">سبيكة ${num(size, 1)} جرام · ${fmtExact(oneP)}</span><b>${n > 0 ? num(n, 0) + ' سبيكة · يتبقى ' + fmt(leftP) : 'مش كفاية'}</b></div>`;
-      }).join('');
-      const best = [...sizes].reverse().find(size => {
-        const s = savingsBtcBar(size, 'sell');
-        return s && cashP >= Math.round(toPiasters(s));
+      const priceOf = size => { const s = savingsBtcBar(size, 'sell'); return s ? Math.round(toPiasters(s)) : null; };
+      // المقاسات اللي سيولته متكفياها بس
+      const affordable = sizes.filter(size => { const p = priceOf(size); return p && cashP >= p; });
+      // خطة مجمّعة: من الأكبر للأصغر لحد ما الباقي يبقى أقل من أرخص سبيكة
+      let leftP = cashP;
+      const plan = [];
+      [...affordable].sort((a, b) => b - a).forEach(size => {
+        const oneP = priceOf(size);
+        const n = Math.floor(leftP / oneP);
+        if (n > 0) { plan.push({ size, n, oneP }); leftP -= n * oneP; }
       });
+      const planTotalP = cashP - leftP;
       let head;
-      if (best) {
-        const bestP = Math.round(toPiasters(savingsBtcBar(best, 'sell')));
-        head = `بسيولتك (${fmtExact(cashP)}) تقدر تشتري <b>سبيكة ${num(best, 1)} جرام</b> ويتبقى معاك <b>${fmt(cashP - bestP)}</b> كاش.`;
+      if (plan.length) {
+        head = `بسيولتك (${fmtExact(cashP)}) تقدر تشتري: ` +
+          plan.map(x => `<b>${num(x.n, 0)} × سبيكة ${num(x.size, 1)} جم</b>`).join(' + ') +
+          ` = <b>${fmtExact(planTotalP)}</b>، ويتبقى معاك <b>${fmt(leftP)}</b> كاش.`;
       } else {
-        const smallest = Math.round(toPiasters(savingsBtcBar(sizes[0], 'sell')));
-        head = `بسيولتك (${fmtExact(cashP)}) مش كفاية لأصغر سبيكة: ${num(sizes[0], 1)} جرام بـ ${fmtExact(smallest)}.`;
+        const cheapest = sizes.map(s => priceOf(s)).filter(Boolean).sort((a, b) => a - b)[0];
+        head = `بسيولتك (${fmtExact(cashP)}) مش كفاية لأصغر سبيكة${cheapest ? ' (' + fmtExact(cheapest) + ')' : ''}.`;
       }
+      const rows = affordable.length
+        ? affordable.map(size => {
+          const oneP = priceOf(size);
+          const inPlan = plan.find(x => x.size === size);
+          return `<div class="li"><span class="sp">سبيكة ${num(size, 1)} جرام · ${fmtExact(oneP)}</span><b>${inPlan ? num(inPlan.n, 0) + ' في الخطة' : 'متاحة'}</b></div>`;
+        }).join('')
+        : '';
       const g21 = savingsGram('21', 'ask');
       const g18 = savingsGram('18', 'ask');
       const gramRow = (label, v, note) => v
         ? `<div class="li"><span class="sp">جرامات عيار ${label} بسعر الشراء</span><b>${num(cashP / toPiasters(v))} جرام${note ? ' <span class="mut">' + note + '</span>' : ''}</b></div>`
         : '';
+      // حاسبة: يختار المقاس والعدد ويشوف التكلفة والباقي
+      const pick = state.savPick || {};
+      const pickSize = affordable.includes(Number(pick.size)) ? Number(pick.size) : (affordable[0] || null);
+      const pickQty = Math.max(0, Math.floor(Number(pick.qty) || 0));
+      let calc = '';
+      if (pickSize) {
+        const oneP = priceOf(pickSize);
+        const totalP = oneP * pickQty;
+        calc = `<div style="margin-top:10px;padding-top:8px;border-top:1px solid var(--line)">
+          <div class="mut" style="margin-bottom:6px">احسب اللي عايز تشتريه</div>
+          <div class="row"><select id="sav-pick-size">${affordable.map(size => `<option value="${size}"${size === pickSize ? ' selected' : ''}>سبيكة ${num(size, 1)} جم — ${fmtExact(priceOf(size))}</option>`).join('')}</select>
+          <input id="sav-pick-qty" type="number" min="0" step="1" inputmode="numeric" value="${pickQty}" style="max-width:90px"></div>
+          <div class="li" style="padding:6px 0 0"><span class="sp">الإجمالي</span><b>${fmtExact(totalP)}</b></div>
+          <div class="li" style="padding:2px 0 0"><span class="sp">الباقي من سيولتك</span><b style="color:${cashP - totalP < 0 ? 'var(--r)' : 'var(--g)'}">${cashP - totalP < 0 ? 'مش كفاية بـ ' + fmtExact(totalP - cashP) : fmt(cashP - totalP)}</b></div>
+        </div>`;
+      }
       bars = `<div class="mut" style="margin-bottom:6px">${head}</div>` + rows +
         gramRow('٢١', g21) +
         gramRow('١٨', g18, '(محسوب من سعر عيار ٢٤ في نفس جدول BTC)') +
+        calc +
         `<div class="mut" style="margin-top:6px">أسعار السبائك والجرامات من <b>BTC Sells</b> — اللي بتدفعه فعلًا. المقاسات المكتوبة هي اللي BTC بينشرها بس، مفيش أوزان مخترعة.</div>`;
     } else {
       bars = `<div class="alert-banner">لسه مجبتش أسعار السبائك من BTC. دوس «حدّث» في كارت السعر — مش هحسبلك سبايك بأرقام مخترعة.</div>`;
@@ -2142,16 +2174,15 @@ function vSavings(fam, items) {
     <div id="sav-other-row" style="display:none"><input id="sav-other-val" type="text" inputmode="decimal" data-money placeholder="القيمة بالجنيه (يدوي)"></div>
     <input id="sav-label" maxlength="40" placeholder="وصف (اختياري) — مثلاً سبيكة ٥ جرام">
   </div>
-  <div class="row" style="margin-top:10px"><button type="button" class="go" id="savAddHolding">ضيف للمدخرات</button><button type="button" class="btn-sec" id="savAddCancel" style="flex:0 0 auto">إلغاء</button></div></div>`;
+  <div class="row" style="margin-top:10px"><button type="button" class="go" id="savAddHolding">إضافة للمدخرات</button><button type="button" class="btn-sec" id="savAddCancel" style="flex:0 0 auto">إلغاء</button></div></div>`;
   } else {
-    h += `<button type="button" class="btn-sec" id="savAddOpen" style="width:100%;margin-top:10px">＋ أضف للمدخرات</button></div>`;
+    h += `<button type="button" class="btn-sec" id="savAddOpen" style="width:100%;margin-top:10px">＋ إضافة للمدخرات</button></div>`;
   }
 
   h += `<div class="card"><h2>🏦 السيولة (فلوس البنك أو الرصيد)</h2>
     <div class="li"><span class="sp">المتاح دلوقتي</span><b>${fmtExact(t.cashP)}</b></div>
     <div class="row" style="margin-top:8px"><input id="sav-cash" type="text" inputmode="decimal" data-money placeholder="الرصيد اللي في البنك"><button type="button" id="savCashSet">ظبط</button></div>
-    <div class="mut" style="margin-top:6px">اكتب الرصيد الحقيقي والتطبيق يحسب الفرق لوحده. وفايض أي فترة تخلص بيتحوّل هنا لوحده.</div>
-  </div>`;
+      </div>`;
 
   const walletP = savingsWalletP(fam);
   h += `<div class="card"><h2>🤝 الاستلاف — أوتوماتيك</h2>
@@ -2171,7 +2202,6 @@ function vSavings(fam, items) {
 
 function vPlan(fam, items) {
   let h = `<div class="subtabs">
-    <button type="button" class="${planSub === 'savings' ? 'on' : ''}" data-psub="savings">💰 المدخرات</button>
     <button type="button" class="${planSub === 'budgets' ? 'on' : ''}" data-psub="budgets">🎯 الميزانيات</button>
     <button type="button" class="${planSub === 'rec' ? 'on' : ''}" data-psub="rec">🔁 المتكرر</button>
     <button type="button" class="${planSub === 'debts' ? 'on' : ''}" data-psub="debts">🤝 الديون</button>
@@ -2228,7 +2258,7 @@ function vPlan(fam, items) {
     <div class="card"><h2>🤝 سجّل دين جديد</h2><div class="grid" style="gap:8px"><div class="row"><select id="d-dir"><option value="borrowed">استلفت من حد</option><option value="lent">سلّفت حد</option></select><input id="d-person" placeholder="اسم الشخص"></div><div class="row"><input id="d-amt" type="text" inputmode="decimal" data-money placeholder="المبلغ (ج.م)"><input id="d-due" type="date" value="${today()}"></div></div><button type="button" class="go" id="addDebtBtn" style="margin-top:10px">حفظ الدين</button></div>
     <div class="card"><h2>📋 دفتر الديون</h2>${!(fam.debts || []).length ? `<div class="empty">الحمد لله مفيش ديون متسجلة.</div>` : fam.debts.map(d => { const rem = d.totalP - d.paidP; return `<div class="tx"><div class="sp"><div style="font-weight:700">${d.direction === 'borrowed' ? 'عليك لـ' : 'ليك عند'} ${esc(d.person)}</div><div class="mut">المبلغ: ${fmtExact(d.totalP)} · ادفع: ${fmtExact(d.paidP)} · الفاضل: <b>${fmtExact(rem)}</b></div></div>${rem > 0 ? `<button type="button" class="btn-sec" data-pay-debt="${esc(d.id)}">سجّل دفعة</button>` : `<span class="badge owner">خالص ✓</span>`}<button type="button" class="x" data-del-debt="${esc(d.id)}">✕</button></div>`; }).join('')}</div>`;
   } else {
-    h += `<div class="card"><h2>🏦 اعمل هدف تحوش عشانه</h2><div class="grid" style="gap:8px"><input id="g-title" placeholder="مثلاً: تحويشة طوارئ"><div class="row"><input id="g-target" type="text" inputmode="decimal" data-money placeholder="المبلغ المطلوب (ج.م)"><input id="g-date" type="date" value="${today()}"></div></div><button type="button" class="go i" id="addGoalBtn" style="margin-top:10px">ضيف الهدف</button></div>
+    h += `<div class="card"><h2>🏦 اعمل هدف تحوش عشانه</h2><div class="grid" style="gap:8px"><input id="g-title" placeholder="مثلاً: تحويشة طوارئ"><div class="row"><input id="g-target" type="text" inputmode="decimal" data-money placeholder="المبلغ المطلوب (ج.م)"><input id="g-date" type="date" value="${today()}"></div></div><button type="button" class="go i" id="addGoalBtn" style="margin-top:10px">إضافة الهدف</button></div>
     <div class="card"><h2>✨ أهداف التحويش</h2>${!(fam.goals || []).length ? `<div class="empty">لسه معملتش أهداف تحويش.</div>` : fam.goals.map(g => { const pct = Math.min(100, Math.round((g.savedP / g.targetP) * 100)); return `<div style="padding:10px 0;border-top:1px solid var(--line)"><div class="li" style="padding:0"><span class="sp"><b>${esc(g.title)}</b> (${pct}%)</span><span>${fmt(g.savedP)} / ${fmt(g.targetP)}</span><button type="button" class="x" data-del-goal="${esc(g.id)}">✕</button></div><div class="bar ok"><i style="width:${pct}%"></i></div><div class="li" style="padding:6px 0 0"><span class="mut sp">فاضل: ${fmt(Math.max(0, g.targetP - g.savedP))}</span><button type="button" class="btn-sec" data-add-save="${esc(g.id)}">+ حوش مبلغ</button></div></div>`; }).join('')}</div>`;
   }
   return h;
@@ -2305,13 +2335,13 @@ function vMore(fam, p, P, items) {
         ${owner && m.role !== 'owner' ? `<button type="button" class="x" data-toggle-mem="${esc(m.id)}" title="${m.archived ? 'استعادة' : 'حذف / أرشفة'}">${m.archived ? '↺' : '✕'}</button>` : ''}
       </div>
     `).join('')}
-    ${owner ? `<div class="add"><input id="nm" placeholder="ضيف فرد جديد في العيلة"><button type="button" data-am>ضيف</button></div>` : ''}
+    ${owner ? `<div class="add"><input id="nm" placeholder="ضيف فرد جديد في العيلة"><button type="button" data-am>إضافة</button></div>` : ''}
   </div>`;
 
   activeCats.forEach(c => {
-    h += `<div class="card"><div class="li" style="padding-top:0"><h2 class="sp" style="margin:0">${esc(c.name)}</h2><button type="button" class="x" data-arch-cat="${esc(c.id)}">🗑</button></div><div>${c.subs.map((s, si) => `<span class="chip">${esc(s)}<button type="button" class="x" data-ds="${esc(c.id)}|${si}">✕</button></span>`).join('')}</div><div class="add"><input id="ns-${esc(c.id)}" placeholder="بند جديد"><button type="button" data-as="${esc(c.id)}">ضيف</button></div></div>`;
+    h += `<div class="card"><div class="li" style="padding-top:0"><h2 class="sp" style="margin:0">${esc(c.name)}</h2><button type="button" class="x" data-arch-cat="${esc(c.id)}">🗑</button></div><div>${c.subs.map((s, si) => `<span class="chip">${esc(s)}<button type="button" class="x" data-ds="${esc(c.id)}|${si}">✕</button></span>`).join('')}</div><div class="add"><input id="ns-${esc(c.id)}" placeholder="بند جديد"><button type="button" data-as="${esc(c.id)}">إضافة</button></div></div>`;
   });
-  h += `<div class="card"><h2>➕ قسم جديد</h2><div class="add" style="margin:0"><input id="nc" placeholder="مثلاً: الأقساط"><button type="button" data-ac>ضيف</button></div></div>`;
+  h += `<div class="card"><h2>➕ قسم جديد</h2><div class="add" style="margin:0"><input id="nc" placeholder="مثلاً: الأقساط"><button type="button" data-ac>إضافة</button></div></div>`;
   return h;
 }
 
@@ -2366,7 +2396,7 @@ function renderInner(preserveInput) {
   if (pi >= P.length) pi = 0;
   const p = P[pi], items = itemsInPeriod(fam, p);
   $('#per').innerHTML = P.map((x, i) => `<option value="${i}"${i === pi ? ' selected' : ''}>${esc(x.l)}</option>`).join('');
-  document.querySelectorAll('nav [data-t]').forEach(b => b.classList.toggle('on', b.dataset.t === tab));
+  document.querySelectorAll('nav [data-t]').forEach(b => b.classList.toggle('on', b.dataset.t === tab || (b.dataset.t === 'sav' && tab === 'plan' && planSub === 'savings')));
   const planBtn = document.querySelector('nav [data-t="plan"]');
   if (planBtn) planBtn.classList.toggle('has-alert', showApp && currentBudgetAlerts().length > 0);
   if (planBtn) planBtn.classList.toggle('has-rec', showApp && dueRecurring(activeFamily()).length > 0);
@@ -2407,6 +2437,8 @@ function bindDynamicInputs() {
     refreshAssetHint();
   };
   if ($('#sav-name')) $('#sav-name').oninput = refreshAssetHint;
+  if ($('#sav-pick-size')) $('#sav-pick-size').onchange = e => { state.savPick = { size: Number(e.target.value), qty: (state.savPick || {}).qty || 0 }; render(false); };
+  if ($('#sav-pick-qty')) $('#sav-pick-qty').onchange = e => { state.savPick = { size: (state.savPick || {}).size || 0, qty: Number(e.target.value) || 0 }; render(false); };
   const fq = $('#flt-q');
   if (fq) { fq.oninput = e => { filters.q = e.target.value; const pos = fq.selectionStart; render(false); const nf = $('#flt-q'); if (nf) { nf.focus(); nf.setSelectionRange(pos, pos); } }; }
   if ($('#flt-type')) $('#flt-type').onchange = e => { filters.type = e.target.value; render(false); };
@@ -3250,7 +3282,8 @@ function toast(msg, kind) {
 document.addEventListener('click', async e => {
   const b = e.target.closest('button'); if (!b) return;
   const d = b.dataset, fam = activeFamily();
-  if (d.t) { tab = d.t; render(false); scrollTo(0, 0); }
+  if (d.t === 'sav') { tab = 'plan'; planSub = 'savings'; render(false); scrollTo(0, 0); savingsOpen(); }
+  else if (d.t) { tab = d.t; render(false); scrollTo(0, 0); }
   else if (d.psub) { planSub = d.psub; render(false); if (planSub === 'savings') savingsOpen(); }
   else if (d.gosavings) { tab = 'plan'; planSub = 'savings'; render(false); scrollTo(0, 0); savingsOpen(); }
   else if (d.msub) { moreSub = d.msub; render(false); }
@@ -3554,6 +3587,7 @@ document.addEventListener('click', async e => {
     else { fam.budgets = fam.budgets.filter(x => x.id !== d.delBudget); saveCache(); render(false); }
   }
   else if (b.id === 'savPriceRefresh') { await fetchSavingsPrice(true); toast(savingsPrice() ? 'السعر اتحدّث' : 'مقدرتش أجيب السعر — جرّب تاني أو اكتبه بإيدك', savingsPrice() ? 'ok' : 'err'); }
+  else if (b.id === 'sav-pick-size' || b.id === 'sav-pick-qty') { /* بيتعاملوا بالحدث تحت */ }
   else if (b.id === 'savAddOpen') { state.savAddOpen = true; render(false); }
   else if (b.id === 'savAddCancel') { state.savAddOpen = false; render(false); }
   else if (b.id === 'savAddHolding') { const k = $('#sav-kind') ? $('#sav-kind').value : 'gold'; await savingsAddHolding(k === 'silver' ? 'silver' : k === 'asset' ? 'asset' : 'gold'); }
