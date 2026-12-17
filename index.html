@@ -3066,7 +3066,7 @@ function vPlan(fam, items) {
     const totL = (fam.debts || []).filter(d => d.direction === 'lent').reduce((s, d) => s + (d.totalP - d.paidP), 0);
     h += `<div class="stats-strip" style="grid-template-columns:1fr 1fr"><div class="stat-mini"><small>فلوس عليك للناس</small><b style="color:var(--r)">${fmtExact(totB)}</b></div><div class="stat-mini"><small>فلوس ليك عند الناس</small><b style="color:var(--g)">${fmtExact(totL)}</b></div></div>
     <div class="note" style="margin-bottom:12px">الديون لوحدها بره حساب صافي المرتب عشان الفلوس متتحسبش مرتين.</div>
-    <div class="card"><h2>🤝 سجّل دين جديد</h2><div class="grid" style="gap:8px"><div class="row"><select id="d-dir"><option value="borrowed">عليّا فلوس لفلان</option><option value="lent">فلوس ليّا عند فلان</option></select><input id="d-person" placeholder="اسم الشخص"></div><div class="row"><select id="d-reason"><option value="cash">فلوس استلمتها</option><option value="item">حاجة اتشريتلي</option></select><input id="d-item" placeholder="اسم الحاجة (لو اتشريتلك)"></div><div class="row"><input id="d-amt" type="text" inputmode="decimal" data-money placeholder="المبلغ الإجمالي (ج.م)"><input id="d-due" type="date" value="${today()}"></div><div class="row"><input id="d-inst" type="text" inputmode="decimal" data-money placeholder="قيمة القسط (اختياري)"><span class="mut" style="font-size:12px;align-self:center">التاريخ فوق = ميعاد القسط الجاي</span></div></div><button type="button" class="go" id="addDebtBtn" style="margin-top:10px">حفظ الدين</button></div>
+    <div class="card"><h2>🤝 سجّل دين جديد</h2><div class="grid" style="gap:8px"><div class="row"><select id="d-dir"><option value="borrowed">عليّا فلوس لفلان</option><option value="lent">فلوس ليّا عند فلان</option></select><input id="d-person" placeholder="اسم الشخص"></div><div class="row"><input id="d-amt" type="text" inputmode="decimal" data-money placeholder="المبلغ الإجمالي (ج.م)"><input id="d-due" type="date" value="${today()}"></div><div id="d-borrow-only" style="display:flex;flex-direction:column;gap:8px"><div class="row"><select id="d-reason"><option value="cash">فلوس استلمتها</option><option value="item">حاجة اتشريتلي</option></select><input id="d-item" placeholder="اسم الحاجة (لو اتشريتلك)"></div><div class="row"><input id="d-inst" type="text" inputmode="decimal" data-money placeholder="قيمة القسط (اختياري)"><span class="mut" style="font-size:12px;align-self:center">التاريخ فوق = ميعاد القسط الجاي</span></div></div></div><button type="button" class="go" id="addDebtBtn" style="margin-top:10px">حفظ الدين</button></div>
     <div class="card"><h2>📋 دفتر الديون</h2>${!(fam.debts || []).length ? `<div class="empty">الحمد لله مفيش ديون متسجلة.</div>` : fam.debts.map(d => { const rem = d.totalP - d.paidP; return `<div class="tx"><div class="sp"><div style="font-weight:700">${d.direction === 'borrowed' ? 'عليك لـ' : 'ليك عند'} ${esc(d.person)}</div><div class="mut">${d.reason === 'item' && d.item ? esc(d.item) + ' · ' : ''}${Number(d.instalP) > 0 ? 'قسط ' + fmtExact(d.instalP) + ' · ' : ''}المبلغ: ${fmtExact(d.totalP)} · ادفع: ${fmtExact(d.paidP)} · الفاضل: <b>${fmtExact(rem)}</b></div></div>${rem > 0 ? (state.debtPayId === d.id
       ? `<div style="width:100%;display:flex;gap:6px;flex-wrap:wrap;margin-top:6px"><input id="dpay-amt" type="text" inputmode="decimal" data-money placeholder="المبلغ اللي دفعته (الفاضل ${fmtExact(rem)})" style="flex:1;min-width:150px"><button type="button" class="btn-ok" data-pay-debt-go="${esc(d.id)}">سجّل</button><button type="button" class="btn-sec" data-pay-debt-cancel="${esc(d.id)}">إلغاء</button></div>`
       : `<button type="button" class="btn-sec" data-pay-debt="${esc(d.id)}">سجّل دفعة</button>`) : `<span class="badge owner">خالص ✓</span>`}<button type="button" class="x" data-del-debt="${esc(d.id)}">✕</button></div>`; }).join('')}</div>`;
@@ -4805,9 +4805,9 @@ document.addEventListener('click', async e => {
     if (!person) { toast('اكتب اسم الشخص', 'err'); return; }
     if (!(totalP > 0)) { toast('اكتب مبلغ صح أكبر من صفر', 'err'); return; }
     // سبب الدين: فلوس استلمتها، أو حاجة اتشريتلك وبتقسطها. الاتنين دين — بس التاني مش نقدي.
-    const reason = ($('#d-reason') && $('#d-reason').value === 'item') ? 'item' : 'cash';
-    const itemDesc = (($('#d-item') && $('#d-item').value) || '').trim();
-    const instalP = toPiasters(numVal('#d-inst'));
+    const reason = (dir !== 'lent' && $('#d-reason') && $('#d-reason').value === 'item') ? 'item' : 'cash';
+    const itemDesc = dir === 'lent' ? '' : (($('#d-item') && $('#d-item').value) || '').trim();
+    const instalP = dir === 'lent' ? 0 : toPiasters(numVal('#d-inst'));
     if (reason === 'item' && !itemDesc) { toast('اكتب اسم الحاجة اللي اتشريتلك', 'err'); return; }
     // السلف مش مصروف: تسليف = كاش ينزل، استلاف = كاش يزيد. المصروف العادي بيفضل على wallet لوحده.
     const newDebtId = uuid();
@@ -4896,6 +4896,11 @@ document.addEventListener('click', async e => {
 
 $('#per').onchange = e => { pi = +e.target.value; render(false); };
 $('#f-cat').onchange = () => updateSubsSelect();
+// حقول السبب والحاجة والقسط بتخص الدين اللي عليّا بس — «فلوس ليّا عند فلان» مالها لازمة فيها
+if ($('#d-dir')) $('#d-dir').onchange = () => {
+  const box = $('#d-borrow-only');
+  if (box) box.style.display = $('#d-dir').value === 'lent' ? 'none' : 'flex';
+};
 document.addEventListener('change', e => {
   if (!e.target) return;
   if (e.target.id === 'r-cat') {
