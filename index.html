@@ -4537,9 +4537,13 @@ document.addEventListener('click', async e => {
   else if (b.id === 'savZakatPaid') { savingsSetZakat(fam, { hawlStart: today(), paidAt: today() }); render(false); toast('اتسجلت — الحول الجديد بدأ من النهارده', 'ok'); }
   else if (b.id === 'addDebtBtn') {
     const person = $('#d-person').value.trim(), totalP = toPiasters(numVal('#d-amt'));
-    if (!person || !(totalP > 0)) return;
-    if (state.mode === 'cloud' && sb) { const newDebtId = uuid(); fam.debts.push({ id: newDebtId, direction: $('#d-dir').value, person, totalP, paidP: 0, date: today(), dueDate: $('#d-due').value || today() }); saveCache(); render(false); await cloudWriteThenSync({ table: 'debts', op: 'insert', payload: { id: newDebtId, family_id: fam.id, direction: $('#d-dir').value, person_name: person, total_piasters: totalP, debt_date: today(), due_date: $('#d-due').value || today(), created_by: state.cloudUser.id, updated_by: state.cloudUser.id } }, 'اتحفظ على الموبايل وهيتـرفع لما النت يرجع'); }
-    else { fam.debts.push({ id: uuid(), direction: $('#d-dir').value, person, totalP, paidP: 0, date: today(), dueDate: $('#d-due').value || today() }); saveCache(); render(false); }
+    // الاتجاه والتاريخ بيتقروا قبل الرسم: الرسم بيرجّع الفورم للافتراضي «استلفت» فاللي كان بيتخزن غلط
+    const dir = ($('#d-dir').value === 'lent') ? 'lent' : 'borrowed';
+    const due = $('#d-due').value || today();
+    if (!person) { toast('اكتب اسم الشخص', 'err'); return; }
+    if (!(totalP > 0)) { toast('اكتب مبلغ صح أكبر من صفر', 'err'); return; }
+    if (state.mode === 'cloud' && sb) { const newDebtId = uuid(); fam.debts.push({ id: newDebtId, direction: dir, person, totalP, paidP: 0, date: today(), dueDate: due }); saveCache(); render(false); await cloudWriteThenSync({ table: 'debts', op: 'insert', payload: { id: newDebtId, family_id: fam.id, direction: dir, person_name: person, total_piasters: totalP, debt_date: today(), due_date: due, created_by: state.cloudUser.id, updated_by: state.cloudUser.id } }, 'اتحفظ على الموبايل وهيتـرفع لما النت يرجع'); }
+    else { fam.debts.push({ id: uuid(), direction: dir, person, totalP, paidP: 0, date: today(), dueDate: due }); saveCache(); render(false); }
   }
   else if (d.payDebt) { state.debtPayId = d.payDebt; render(false); }
   else if (d.payDebtCancel) { state.debtPayId = null; render(false); }
