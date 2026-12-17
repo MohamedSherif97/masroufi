@@ -2230,12 +2230,15 @@ function vSavings(fam, items) {
       const qty = Math.max(0, Math.floor(Number(sp.qty) || 0));
       const oneP = Math.round(toPiasters(b[String(size)].buy));
       const totalP = oneP * qty;
+      // «قديمة» يعني عدّى ٣٠ دقيقة على آخر قراءة من BTC — أقل من كده مش تحذير
+      const btcAgeMs = btcSell.readAt ? (Date.now() - new Date(btcSell.readAt).getTime()) : Infinity;
+      const btcOld = btcAgeMs > 30 * 60000;
       h += `<div class="card"><h2>💵 حاسبة البيع — اللي هتقبضه لو بعت</h2>
         <div class="mut" style="margin-bottom:8px">أسعار BTC Buys: السعر اللي BTC بتشتري بيه منك، بنفس قراءة السعر اللي فوق.</div>
         <div class="row"><select id="sav-sell-size">${sellSizes.map(sz => `<option value="${sz}"${sz === size ? ' selected' : ''}>سبيكة ${sizeLbl(sz)} جرام — ${fmtExact(toPiasters(b[String(sz)].buy))}</option>`).join('')}</select>
         <input id="sav-sell-qty" type="number" min="0" step="1" inputmode="numeric" value="${qty}" style="max-width:90px"></div>
         <div class="li" style="padding:8px 0 0"><span class="sp">الإجمالي اللي هتقبضه</span><b style="color:var(--g)">${fmtExact(totalP)}</b></div>
-        <div class="mut" style="margin-top:6px">${btcSell.stale ? '⚠️ الأسعار قديمة — آخر قراءة ناجحة ' + esc(savingsAgo(new Date(btcSell.readAt).getTime())) : 'قرأتها ' + esc(savingsAgo(new Date(btcSell.readAt).getTime()))} · المصدر: ${esc(p.btcSource || 'BTC')}<br>${esc(p.btcSourceUrl || 'https://bulliontradingcenter.com/')}</div>
+        <div class="mut" style="margin-top:6px">${btcOld ? '⚠️ الأسعار قديمة — آخر قراءة ناجحة ' + esc(savingsAgo(new Date(btcSell.readAt).getTime())) : 'قرأتها ' + esc(savingsAgo(new Date(btcSell.readAt).getTime()))} · المصدر: ${esc(p.btcSource || 'BTC')}<br>${esc(p.btcSourceUrl || 'https://bulliontradingcenter.com/')}</div>
         <div class="mut" style="margin-top:4px">تقديري بسعر المتجر النهارده — مش توصية استثمارية ولا سعر نهائي.</div>
       </div>`;
     }
