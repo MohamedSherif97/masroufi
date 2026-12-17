@@ -1548,11 +1548,12 @@ function savingsGram(karat, basis) {
   return v > 0 ? v : null;
 }
 // سعر جرام السوق (LivePriceofGold) — الجرامات بتتسعّر من السوق، والسبائك بس من BTC
+// بناخد الرقم الأساسي اللي المصدر بينشره (Spot)، مش الـ ask: الـ ask زايد عليه سبريد + مصنعية ~٤.٥٪
 function savingsMarketGram(karat) {
   const p = savingsPrice();
   const row = p && p.gold ? p.gold[String(karat)] : null;
   if (!row) return null;
-  const v = row.ask || row.mid;
+  const v = row.mid || row.ask;
   return v > 0 ? v : null;
 }
 function savingsBtcBar(size, side) {
