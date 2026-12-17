@@ -1704,6 +1704,7 @@ function savingsZakatCfg(fam) {
     paidAt: z.paidAt || null,
     includeJewellery: z.includeJewellery === true,
     purposes: (z.purposes && typeof z.purposes === 'object') ? z.purposes : {},
+    nisabFrom: z.nisabFrom || null,
     ownedSince: (z.ownedSince && typeof z.ownedSince === 'object') ? z.ownedSince : {}
   };
 }
@@ -1762,11 +1763,10 @@ function savingsZakatCalc(fam, t) {
   const nisabP = cfg.basis === 'silver' ? nisabSilverP : nisabGoldP;
   const reached = nisabP != null && baseP >= nisabP;
   const zakatP = reached ? Math.round(baseP * 0.025) : 0;
-  // بداية الحول = أحدث تاريخ شراء بين الحيازات الداخلة، لو هو أحدث من المخزّن
-  let hawlStart = cfg.hawlStart;
-  // لو فيه تواريخ شراء، هي الأصل — وأي تاريخ قديم اتسجل تلقائيًا بيتشال من الحساب.
+  // الحول بيتحسب من تاريخ بلوغ النصاب اللي بيسجله هو — مش من تاريخ شراء أي حيازة.
   // الدفعة الأخيرة («دفعت الزكاة») بتبدأ حول جديد من تاريخها لو هي الأحدث.
-  if (latestOwned) hawlStart = (cfg.paidAt && cfg.paidAt > latestOwned) ? cfg.paidAt : latestOwned;
+  let hawlStart = cfg.nisabFrom;
+  if (hawlStart && cfg.paidAt && cfg.paidAt > hawlStart) hawlStart = cfg.paidAt;
   let hawlEnd = null, daysLeft = null;
   if (hawlStart) {
     const end = new Date(new Date(hawlStart + 'T00:00:00').getTime() + ZAKAT_HAWL_DAYS * 86400000);
@@ -1776,22 +1776,16 @@ function savingsZakatCalc(fam, t) {
   // نصاب كل عيار بالجرام = ٨٥ جم دهب خالص ÷ نسبة العيار
   const nisabG = {};
   ['24', '22', '21', '18'].forEach(k => { nisabG[k] = Math.round((ZAKAT_GOLD_NISAB_G * 24 / Number(k)) * 100) / 100; });
-  return { cfg, p24, pAg, goldP, silverP: t.silverP, cashP, otherP: t.otherP, baseP, nisabGoldP, nisabSilverP, nisabP, reached, zakatP, hawlStart, hawlEnd, daysLeft, byKarat, jewelP, jewelG, nisabG, latestOwned, missingOwned, needOwned };
+  return { cfg, p24, pAg, goldP, silverP: t.silverP, cashP, otherP: t.otherP, baseP, nisabGoldP, nisabSilverP, nisabP, reached, zakatP, hawlStart, hawlEnd, daysLeft, byKarat, jewelP, jewelG, nisabG, needsNisab: reached && !cfg.nisabFrom };
 }
 function savingsZakatCard(fam, t) {
   const z = savingsZakatCalc(fam, t);
-  // كاش بس (مفيش حيازات ليها تاريخ): الحول يبدأ أول يوم توصل النصاب.
-  // لو فيه حيازة من غير تاريخ شراء، مفيش رقم خالص — بنسأل بدل ما نخمّن.
-  if (z.reached && !z.missingOwned && !z.latestOwned && !z.cfg.hawlStart) {
-    savingsSetZakat(fam, { hawlStart: today() });
-    const z2 = savingsZakatCalc(fam, t);
-    z.cfg = z2.cfg; z.hawlStart = z2.hawlStart; z.hawlEnd = z2.hawlEnd; z.daysLeft = z2.daysLeft;
-  }
-  const due = z.reached && !z.missingOwned && z.daysLeft != null && z.daysLeft <= 0;
+  // لو تاريخ بلوغ النصاب مش مسجل، مفيش رقم ولا عدّاد — بنسأله بدل ما نخمّن.
+  const due = z.reached && !z.needsNisab && z.daysLeft != null && z.daysLeft <= 0;
   const line = !z.reached
     ? 'مفيش زكاة — لسه تحت النصاب'
-    : (z.missingOwned
-      ? 'محتاج تاريخ الشراء عشان أحسب الحول'
+    : (z.needsNisab
+      ? 'محتاج تاريخ بلوغ النصاب عشان أحسب الحول'
       : (due ? 'الزكاة المفروضة: ' + fmtExact(z.zakatP) : 'الحول لسه ما تمّ — فاضل ' + num(z.daysLeft, 0) + ' يوم'));
   const b = (key, label) => {
     const on = z.cfg.basis === key;
@@ -1801,14 +1795,11 @@ function savingsZakatCard(fam, t) {
   let h = `<div class="card"><h2>🕌 الزكاة</h2>
     <div style="font-weight:700;font-size:15px">${line}</div>`;
   if (due) h += `<button type="button" class="btn-sec" id="savZakatPaid" style="width:100%;margin-top:8px">دفعت الزكاة</button>`;
-  if (z.reached && z.missingOwned) {
-    h += `<button type="button" class="btn-sec" id="zakatOwnedBtn" style="width:100%;margin-top:8px">${state.zakatOwnedOpen ? 'إخفاء' : 'حدّد تاريخ الشراء'}</button>`;
-    if (state.zakatOwnedOpen) {
-      const hs = (savingsOf(fam).holdings || []).filter(x => z.needOwned.indexOf(x.id) >= 0);
-      hs.forEach(x => {
-        const nm = (x.kind === 'gold' ? ('ذهب عيار ' + x.karat) : ('فضة ' + (x.purity || 925))) + ' · ' + num(x.grams, 2) + ' جم' + (x.label ? ' · ' + esc(x.label) : '');
-        h += `<div class="li" style="margin-top:6px"><span class="sp">${nm}</span></div><div class="add" style="margin-top:0"><input type="date" id="own-${esc(x.id)}" max="${today()}"><button type="button" data-own="${esc(x.id)}">حفظ</button></div>`;
-      });
+  if (z.needsNisab) {
+    h += `<button type="button" class="btn-sec" id="zakatNisabBtn" style="width:100%;margin-top:8px">${state.zakatNisabOpen ? 'إخفاء' : 'حدّد التاريخ'}</button>`;
+    if (state.zakatNisabOpen) {
+      h += `<div class="mut" style="margin-top:6px">إمتى بقى معاك المال ده فوق النصاب؟ (أو ذكرى الزكاة اللي انت متأكد منها)</div>
+        <div class="add" style="margin-top:0"><input type="date" id="nisabFromInp" max="${today()}"><button type="button" id="zakatNisabSave">حفظ</button></div>`;
     }
   }
   // كل التفاصيل ورا «ليه؟» — مش على الشاشة
@@ -2166,8 +2157,6 @@ async function savingsAddHolding(kind) {
     row.label = label || null;
     const purpose = $('#sav-purpose') ? $('#sav-purpose').value : 'ادخار';
     if (purpose && purpose !== 'ادخار') savingsSetPurpose(fam, row.id, purpose);
-    const owned = ($('#sav-ownedsince') && $('#sav-ownedsince').value) || '';
-    if (owned && (kind === 'gold' || kind === 'silver')) savingsSetOwnedSince(fam, row.id, owned);
   }
   s.holdings.push({
     id: row.id, kind, karat: row.karat, purity: row.purity, grams: row.grams || 0,
@@ -2641,8 +2630,6 @@ function vSavings(fam, items) {
     <div id="sav-other-row" style="display:none"><input id="sav-other-val" type="text" inputmode="decimal" data-money placeholder="القيمة بالجنيه (يدوي)"></div>
     <input id="sav-label" maxlength="40" placeholder="وصف (اختياري) — مثلاً سبيكة ٥ جرام">
     <select id="sav-purpose"><option value="ادخار">ادخار</option><option value="استثمار">استثمار</option><option value="تجارة">تجارة</option><option value="زينة">زينة</option></select>
-    <div class="mut">من إمتى عندك؟ (اختياري — منه بتبدأ سنة الحول)</div>
-    <input id="sav-ownedsince" type="date" max="${today()}" aria-label="تاريخ الشراء">
   </div>
   <div class="row" style="margin-top:10px"><button type="button" class="go" id="savAddHolding">إضافة للمدخرات</button><button type="button" class="btn-sec" id="savAddCancel" style="flex:0 0 auto">إلغاء</button></div></div>`;
   } else {
@@ -4146,11 +4133,11 @@ document.addEventListener('click', async e => {
   else if (d.zakatJewel) { savingsSetZakat(fam, { includeJewellery: !savingsZakatCfg(fam).includeJewellery }); render(false); }
   else if (d.purposeHolding) { state.savPurFor = state.savPurFor === d.purposeHolding ? null : d.purposeHolding; render(false); }
   else if (d.setPurpose) { const [hid, pur] = d.setPurpose.split('|'); savingsSetPurpose(fam, hid, pur); state.savPurFor = null; render(false); }
-  else if (b.id === 'zakatOwnedBtn') { state.zakatOwnedOpen = !state.zakatOwnedOpen; render(false); }
-  else if (d.own) {
-    const v = (($('#own-' + d.own) || {}).value || '').trim();
+  else if (b.id === 'zakatNisabBtn') { state.zakatNisabOpen = !state.zakatNisabOpen; render(false); }
+  else if (b.id === 'zakatNisabSave') {
+    const v = (($('#nisabFromInp') || {}).value || '').trim();
     if (!v) { toast('اختار التاريخ الأول', 'err'); return; }
-    savingsSetOwnedSince(fam, d.own, v); render(false); toast('اتحفظ تاريخ الشراء', 'ok');
+    savingsSetZakat(fam, { nisabFrom: v }); state.zakatNisabOpen = false; render(false); toast('اتحفظ تاريخ بلوغ النصاب', 'ok');
   }
   else if (d.zakatBasis) { savingsSetZakat(fam, { basis: d.zakatBasis === 'silver' ? 'silver' : 'gold' }); render(false); }
   else if (b.id === 'savZakatPaid') { savingsSetZakat(fam, { hawlStart: today(), paidAt: today() }); render(false); toast('اتسجلت — الحول الجديد بدأ من النهارده', 'ok'); }
