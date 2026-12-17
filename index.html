@@ -1473,6 +1473,7 @@ function commitmentsCalc(fam, p) {
 function vCommitments(fam, p, P, items) {
   const c = commitmentsCalc(fam, p);
   const rows = c.rows, totalP = c.totalP;
+  state.commitRows = rows;
   let h = `<div class="card"><div class="li" style="padding:0"><h2 class="sp" style="margin:0">💸 مطلوب منك</h2><button type="button" class="btn-sec" id="commitToggle">${state.commitOpen ? 'إخفاء' : 'تفاصيل'}</button></div>`;
   if (!rows.length) { h += `<div class="mut">مفيش مطلوب منك في الفترة دي.</div></div>`; return h; }
   const visRows = rows.filter(r => !r.hidden);
@@ -4322,8 +4323,8 @@ document.addEventListener('click', async e => {
   else if (d.paid) { state.confirmPaid = d.paid; render(false); }
   else if (b.id === 'paidNo') { state.confirmPaid = null; render(false); }
   else if (d.paidYes) {
-    const c = commitmentsCalc(fam, p);
-    const row = c.rows.find(r => r.key === d.paidYes);
+    const rows = state.commitRows || [];
+    const row = rows.find(r => r.key === d.paidYes);
     if (!row) return;
     const txId = await recordPaidExpense(fam, row.key, row.title, row.amountP, row.date, row.catId, row.subId, row.memId);
     if (!txId) return;
