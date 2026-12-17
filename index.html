@@ -1390,45 +1390,79 @@ function swReadyHint() {
 }
 
 // الالتزامات الجاية: المتكرر المستحق + الأقساط اللي عليك، ومقارنتها بالمرتب
+// علامة «دفعته» للالتزامات — بتتحفظ على الجهاز لكل عيلة، وبترجع تظهر لما شهرها اللي بعده يبدأ
+function paidOblKey(fam) { return 'masroufi_paid_' + (fam && fam.id ? fam.id : 'local'); }
+function paidOblStore(fam) {
+  try { return JSON.parse(localStorage.getItem(paidOblKey(fam)) || '{}') || {}; } catch (_) { return {}; }
+}
+function paidOblSet(fam, key, cycle) {
+  const m = paidOblStore(fam);
+  if (cycle) m[key] = cycle; else delete m[key];
+  try { localStorage.setItem(paidOblKey(fam), JSON.stringify(m)); } catch (_) {}
+}
+function paidOblHidden(fam, key, dateStr) {
+  const m = paidOblStore(fam);
+  const cyc = m[key];
+  if (!cyc) return false;
+  const dueYM = String(dateStr || '').slice(0, 7);
+  const curYM = today().slice(0, 7);
+  return !!dueYM && cyc === dueYM && curYM <= dueYM;
+}
+// تاريخ بأرقام لاتينية: «28 ديسمبر»
+function dlLat(d) {
+  if (!d || !/^\d{4}-\d{2}-\d{2}$/.test(d)) return d || '';
+  const [y, m, day] = d.split('-').map(Number);
+  const s = new Date(Date.UTC(y, m - 1, day, 12, 0, 0)).toLocaleDateString('ar-EG-u-nu-latn', { day: 'numeric', month: 'long', timeZone: 'UTC' });
+  return s;
+}
 function commitmentsCalc(fam, p) {
   const horizon = p && p.open ? addDaysUTC(today(), 30) : (p ? p.t : addDaysUTC(today(), 30));
   const rec = [], debt = [];
   (fam.recurring || []).forEach(r => {
     if (!r || r.active === false || !r.nextDueDate) return;
     if (r.nextDueDate > horizon) return;
-    rec.push({ title: r.title || 'متكرر', date: r.nextDueDate, amountP: r.amountP || 0 });
+    const k = 'rec:' + r.id;
+    rec.push({ key: k, title: r.title || 'متكرر', date: r.nextDueDate, amountP: r.amountP || 0, hidden: paidOblHidden(fam, k, r.nextDueDate) });
   });
   (fam.debts || []).forEach(d => {
     const rem = (d.totalP || 0) - (d.paidP || 0);
     if (d.direction !== 'borrowed' || !(rem > 0)) return;
     if (d.dueDate && d.dueDate > horizon) return;
-    debt.push({ title: 'قسط ' + (d.person || ''), date: d.dueDate || '', amountP: rem });
+    const k = 'debt:' + d.id;
+    debt.push({ key: k, title: 'قسط ' + (d.person || ''), date: d.dueDate || '', amountP: rem, hidden: paidOblHidden(fam, k, d.dueDate) });
   });
   const rows = rec.concat(debt).sort((a, b) => String(a.date || '9999').localeCompare(String(b.date || '9999')));
   const recP = rec.reduce((a, r) => a + r.amountP, 0);
   const debtP = debt.reduce((a, r) => a + r.amountP, 0);
-  return { rows, rec, debt, recP, debtP, totalP: recP + debtP };
+  const paidP = rows.filter(r => r.hidden).reduce((a, r) => a + r.amountP, 0);
+  return { rows, rec, debt, recP, debtP, totalP: recP + debtP, paidP };
 }
 function vCommitments(fam, p, P, items) {
   const c = commitmentsCalc(fam, p);
   const rows = c.rows, totalP = c.totalP;
   let h = `<div class="card"><div class="li" style="padding:0"><h2 class="sp" style="margin:0">💸 مطلوب منك</h2><button type="button" class="btn-sec" id="commitToggle">${state.commitOpen ? 'إخفاء' : 'تفاصيل'}</button></div>`;
   if (!rows.length) { h += `<div class="mut">مفيش مطلوب منك في الفترة دي.</div></div>`; return h; }
+  const visRows = rows.filter(r => !r.hidden);
   if (!state.commitOpen) {
     // مقفول: الإجمالي بس — مفيش بنود ولا سطر «+ ن التزام كمان»
-    h += `<div class="li"><span class="sp mut">الإجمالي</span><b style="font-size:16px">${fmtExact(totalP)}</b></div></div>`;
+    h += `<div class="li"><span class="sp mut">الإجمالي</span><b style="font-size:16px">${fmtExact(totalP)}</b></div>`;
+    if (c.paidP > 0) h += `<div class="mut" style="margin-top:4px">منهم ${fmtExact(c.paidP)} مدفوعة خلاص</div>`;
+    h += `</div>`;
     return h;
   }
   // مفتوح: كل بند بالتاريخ والنوع، ومجموع كل نوع، والمجموعين لازم يساووا الرقم اللي فوق
+  const paidBtn = r => `<button type="button" class="btn-sec" data-paid="${esc(r.key)}" style="flex:0 0 auto;padding:4px 9px;font-size:12px">✓ دفعت</button>`;
   if (c.rec.length) {
     h += `<div class="li" style="margin-top:8px"><span class="sp"><b>مصاريف متكررة</b></span><b>${fmtExact(c.recP)}</b></div>`;
-    c.rec.forEach(r => { h += `<div class="li"><span class="sp">${esc(r.title)}${r.date ? ' · ' + dl(r.date) : ''}</span><b>${fmtExact(r.amountP)}</b></div>`; });
+    c.rec.filter(r => !r.hidden).forEach(r => { h += `<div class="li"><span class="sp">${esc(r.title)}${r.date ? ' · ' + dlLat(r.date) : ''}</span><b>${fmtExact(r.amountP)}</b>${paidBtn(r)}</div>`; });
   }
   if (c.debt.length) {
     h += `<div class="li" style="margin-top:8px"><span class="sp"><b>ديون عليك</b></span><b>${fmtExact(c.debtP)}</b></div>`;
-    c.debt.forEach(r => { h += `<div class="li"><span class="sp">${esc(r.title)}${r.date ? ' · ' + dl(r.date) : ''}</span><b>${fmtExact(r.amountP)}</b></div>`; });
+    c.debt.filter(r => !r.hidden).forEach(r => { h += `<div class="li"><span class="sp">${esc(r.title)}${r.date ? ' · ' + dlLat(r.date) : ''}</span><b>${fmtExact(r.amountP)}</b>${paidBtn(r)}</div>`; });
   }
   h += `<div class="li" style="margin-top:8px;border-top:1px solid var(--line)"><span class="sp">الإجمالي</span><b>${fmtExact(c.recP + c.debtP)}</b></div>`;
+  if (c.paidP > 0) h += `<div class="mut" style="margin-top:4px">منهم ${fmtExact(c.paidP)} مدفوعة خلاص — اتشالت من القايمة وبترجع أول شهرها الجاي. الإجمالي لسه شاملها.</div>`;
+  if (!visRows.length) h += `<div class="mut" style="margin-top:4px">كل حاجة اتعلّمت مدفوعة.</div>`;
   h += `</div>`;
   return h;
 }
@@ -4245,6 +4279,15 @@ document.addEventListener('click', async e => {
   }
   else if (b.id === 'savManualPrice') { await savingsSetManualPrice(); }
   else if (b.id === 'commitToggle') { state.commitOpen = !state.commitOpen; render(false); }
+  else if (d.paid) {
+    const parts = String(d.paid).split(':');
+    const id = parts.slice(1).join(':');
+    const src = parts[0] === 'rec' ? (fam.recurring || []).find(x => x.id === id) : (fam.debts || []).find(x => x.id === id);
+    const dateStr = src ? (parts[0] === 'rec' ? src.nextDueDate : src.dueDate) : '';
+    paidOblSet(fam, d.paid, String(dateStr || today()).slice(0, 7));
+    render(false);
+    toast('اتعلمت مدفوعة — هترجع أول شهرها الجاي', 'ok');
+  }
   else if (b.id === 'reportToggle') { state.reportOpen = !state.reportOpen; render(false); }
   else if (b.id === 'savAlertOpen') { state.savAlertOpen = true; render(false); }
   else if (b.id === 'savAlertCancel') { state.savAlertOpen = false; render(false); }
