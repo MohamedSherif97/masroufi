@@ -4896,11 +4896,13 @@ document.addEventListener('click', async e => {
 
 $('#per').onchange = e => { pi = +e.target.value; render(false); };
 $('#f-cat').onchange = () => updateSubsSelect();
-// حقول السبب والحاجة والقسط بتخص الدين اللي عليّا بس — «فلوس ليّا عند فلان» مالها لازمة فيها
-if ($('#d-dir')) $('#d-dir').onchange = () => {
-  const box = $('#d-borrow-only');
-  if (box) box.style.display = $('#d-dir').value === 'lent' ? 'none' : 'flex';
-};
+// حقول السبب والحاجة والقسط بتخص الدين اللي عليّا بس — «فلوس ليّا عند فلان» مالها لازمة فيها.
+// الفورم بيترسم من جديد كل render، فالتفويض على document مش ربط مباشر بالعنصر.
+document.addEventListener('change', e => {
+  if (!e.target || e.target.id !== 'd-dir') return;
+  const box = document.getElementById('d-borrow-only');
+  if (box) box.style.display = e.target.value === 'lent' ? 'none' : 'flex';
+});
 document.addEventListener('change', e => {
   if (!e.target) return;
   if (e.target.id === 'r-cat') {
