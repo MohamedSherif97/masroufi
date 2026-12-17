@@ -4507,14 +4507,22 @@ async function saveTx() {
         // بمعرّف موجود ويرمي duplicate key value violates unique constraint "transactions_pkey"
         const row = Object.assign({}, cloudRow);
         delete row.id; delete row.idempotency_key;
-        const r = await withNetTimeout(sb.from('transactions').update(row).eq('id', editId).eq('family_id', fam.id), 15000);
-        upErr = r && r.error;
+        // .select('id') عشان نعرف الصف اتغير فعلًا — في وضع قراءة بس بيرجع 200 من غير صفوف
+        const r = await withNetTimeout(sb.from('transactions').update(row).eq('id', editId).eq('family_id', fam.id).select('id'), 15000);
+        upErr = (r && r.error) || ((!r || !Array.isArray(r.data) || !r.data.length) ? { code: 'NO_ROWS', message: READONLY_MSG } : null);
       } else {
-        const r = await withNetTimeout(sb.from('transactions').upsert(cloudRow, { onConflict: 'family_id,idempotency_key' }), 15000);
-        upErr = r && r.error;
+        const r = await withNetTimeout(sb.from('transactions').upsert(cloudRow, { onConflict: 'family_id,idempotency_key' }).select('id'), 15000);
+        upErr = (r && r.error) || ((!r || !Array.isArray(r.data) || !r.data.length) ? { code: 'NO_ROWS', message: READONLY_MSG } : null);
       }
     } catch (e) { upErr = e; }
     if (upErr) {
+      // الحساب في وضع قراءة بس: مفيش صف اتغير — بنقولها صريح بدل «اتسجلت تمام»
+      if (upErr.code === 'NO_ROWS') {
+        try { await loadSub(); } catch (_) {}
+        render(false);
+        toast(READONLY_MSG, 'err');
+        return;
+      }
       // النت قطع في نص الحفظ: الحركة مبتضيعش — بتتحفظ على الموبايل وتترفع لوحدها بعدين
       if (isNetworkError(upErr) || upErr.name === 'TimeoutError') {
         keepPending('مفيش نت — اتسجلت على الموبايل وهتترفع لما النت يرجع');
