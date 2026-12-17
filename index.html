@@ -1362,8 +1362,9 @@ function vAuth() {
     <label for="a-email">الإيميل</label>
     <input id="a-email" type="email" placeholder="name@example.com">
     <label for="a-pass">كلمة السر</label>
-    <input id="a-pass" type="password" placeholder="••••••••">
-    <button type="button" class="go ac" id="authSubmitBtn">${authMode === 'login' ? 'دخول لحسابي' : 'اعمل حساب جديد'}</button>
+    <div class="add" style="margin-top:0"><input id="a-pass" type="password" placeholder="••••••••"><button type="button" id="a-pass-eye" aria-label="إظهار كلمة السر" style="min-width:56px">👁</button></div>
+    ${authMode === 'login' ? '<button type="button" class="btn-sec" id="a-forgot" style="width:100%;margin:2px 0 10px">نسيت كلمة السر؟</button>' : ''}
+    <button type="button" class="go ac" id="authSubmitBtn">${authMode === 'login' ? 'دخول' : 'اعمل حساب جديد'}</button>
     <button type="button" class="btn-sec" id="useLocalBtn" style="width:100%;margin-top:10px">استخدم التطبيق على الموبايل من غير حساب</button>
   </div>`;
 }
@@ -1660,7 +1661,7 @@ function vSum(fam, p, P, items) {
       <div class="kpi in"><small>اللي قبضته</small>${fmtExact(incP)}</div>
       <div class="kpi out"><small>اللي صرفته</small>${fmtExact(outP)}</div>
     </div>
-    <div class="hero-prog"><i style="width:${Math.min(100, ratio)}%"></i></div>
+    ${incP > 0 ? `<div class="hero-prog"><i style="width:${Math.min(100, ratio)}%"></i></div>` : ''}
     <div class="hero-meta"><span>${incP > 0 ? 'صرفت ' + ratio + '% من الدخل' : (outP > 0 ? 'مصروف من غير دخل مسجّل' : 'لسه مسجلتش دخل — سجّل دخلك الأول')}</span><span>${items.length} حركة</span></div>
   </div>`;
 
@@ -4294,6 +4295,20 @@ document.addEventListener('click', async e => {
       saveCache(); render(false);
     }
     toast('أهلاً بك يا ' + ownerName + '!', 'ok');
+  }
+  else if (b.id === 'a-pass-eye') {
+    const inp = $('#a-pass'); if (!inp) return;
+    const show = inp.type === 'password';
+    inp.type = show ? 'text' : 'password';
+    b.textContent = show ? '🙈' : '👁';
+    b.setAttribute('aria-label', show ? 'إخفاء كلمة السر' : 'إظهار كلمة السر');
+  }
+  else if (b.id === 'a-forgot') {
+    const email = ($('#a-email').value || '').trim();
+    if (!email) { toast('اكتب الإيميل الأول وأنا أبعتلك لينك تغيير كلمة السر', 'err'); $('#a-email').focus(); return; }
+    if (!sb) { toast('مكتبة السحابة مش محمّلة — جرّب تفتح التطبيق تاني', 'err'); return; }
+    const { error } = await sb.auth.resetPasswordForEmail(email);
+    toast(error ? 'مش قادر أبعت اللينك دلوقتي: ' + (error.message || 'جرّب تاني') : 'بعتنالك لينك تغيير كلمة السر على ' + email + ' — شوف الإيميل (وكمان الـSpam)', error ? 'err' : 'ok');
   }
   else if (b.id === 'authSubmitBtn') {
     if (!sb) { toast('مكتبة Supabase غير محملة', 'err'); return; }
