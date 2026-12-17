@@ -3196,7 +3196,12 @@ function vMore(fam, p, P, items) {
       ? `<button type="button" class="btn-sec" id="logoutTopBtn">تسجيل الخروج</button>`
       : `<button type="button" class="btn-sec" id="goCloudTopBtn">دخول بحسابك</button>`
   }</div><button type="button" class="btn-sec" id="contactUsBtn" style="width:100%;margin-top:8px">💬 تواصل معنا على واتساب</button></div>`;
-  if (state.mode === 'cloud') h += state.isAdmin ? vAdminCard() : vSubCard(fam);
+  // كارت الاشتراك لصاحب العيلة بس — الأعضاء مغطيّين بالاشتراك
+  if (state.mode === 'cloud') {
+    if (state.isAdmin) h += vAdminCard();
+    else if (isOwner()) h += vSubCard(fam);
+    else if (!subActive()) h += `<div class="card"><h2>💳 الاشتراك</h2><div class="mut">اشتراك العيلة موقوف — صاحب العيلة هو اللي بيفعّله. تقدر تقرأ بياناتك لحد ما يتفعّل.</div></div>`;
+  }
 
   if (moreSub === 'reports') {
     const repItems = reportMode === 'period' ? items : fam.tx.filter(t => !t.deletedAt);
