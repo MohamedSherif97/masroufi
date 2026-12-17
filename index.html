@@ -1535,9 +1535,11 @@ function paidOblHidden(fam, key, dateStr) {
   const e = paidOblGet(fam, key);
   const cyc = e && e.cycle;
   if (!cyc) return false;
-  const dueYM = String(dateStr || '').slice(0, 7);
+  // البند من غير تاريخ مالوش شهر ميعاد، فالدورة بتتحسب على شهر الدفع نفسه.
+  const base = (dateStr && /^\d{4}-\d{2}/.test(String(dateStr))) ? String(dateStr) : today();
+  const dueYM = base.slice(0, 7);
   const curYM = today().slice(0, 7);
-  return !!dueYM && cyc === dueYM && curYM <= dueYM;
+  return cyc === dueYM && curYM <= dueYM;
 }
 // تاريخ بأرقام لاتينية: «28 ديسمبر»
 function dlLat(d) {
@@ -4650,12 +4652,12 @@ document.addEventListener('click', async e => {
       const r = (fam.recurring || []).find(x => x.id === row.key.slice(4));
       if (r) {
         const prevDue = r.nextDueDate;
-        const next = advanceDueDate(prevDue, r.freq || 'monthly');
-        const ended = !!(r.endsOn && next > r.endsOn);
+        const next = prevDue ? advanceDueDate(prevDue, r.freq || 'monthly') : null;
+        const ended = !!(prevDue && r.endsOn && next > r.endsOn);
         mark.prevDue = prevDue; mark.wasActive = r.active !== false;
         r.nextDueDate = next;
         if (ended) r.active = false;
-        nextTxt = ended ? ' · دي كانت آخر مرة، المتكرر اوقف لوحده' : ' · الميعاد الجاي ' + dl(next);
+        nextTxt = ended ? ' · دي كانت آخر مرة، المتكرر اوقف لوحده' : (next ? ' · الميعاد الجاي ' + dl(next) : ' · هيرجع في «مطلوب منك» الشهر الجاي');
         saveCache();
         if (state.mode === 'cloud' && sb) {
           const p = { next_due_date: next };
