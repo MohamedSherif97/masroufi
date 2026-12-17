@@ -2180,12 +2180,12 @@ function vSavings(fam, items) {
   else h += s.holdings.map(x => {
     const val = savingsHoldValueP(x, 'bid');
     let title = '', sub = '';
-    if (x.kind === 'gold') { title = 'ذهب عيار ' + esc(String(x.karat)); sub = num(x.grams) + ' جرام'; }
-    else if (x.kind === 'silver') { title = 'فضة عيار ' + esc(String(x.purity || 925)); sub = num(x.grams) + ' جرام'; }
+    if (x.kind === 'gold') { title = 'ذهب عيار ' + esc(String(x.karat)); sub = num(x.grams) + ' جرام · بسعر BTC Buys'; }
+    else if (x.kind === 'silver') { title = 'فضة عيار ' + esc(String(x.purity || 925)); sub = num(x.grams) + ' جرام · بسعر شراء السوق'; }
     else if (x.kind === 'currency') {
       const per = savingsCurrencyEgp(x.code);
       title = esc(x.code) + ' — ' + esc(x.label || '');
-      sub = num(x.qty) + ' وحدة' + (per ? ' · الوحدة بـ ' + fmtExact(toPiasters(per)) : ' · سعر العملة مش متاح دلوقتي');
+      sub = num(x.qty) + ' وحدة' + (per ? ' · الوحدة بـ ' + fmtExact(toPiasters(per)) + ' (سعر السوق)' : ' · سعر العملة مش متاح دلوقتي');
     } else { title = esc(x.label || 'أصل'); sub = 'قيمة يدوية'; }
     if (x.label && (x.kind === 'gold' || x.kind === 'silver')) sub += ' · ' + esc(x.label);
     return `<div class="tx"><div class="sp"><div style="font-weight:700">${title}</div><div class="mut">${sub}${val == null ? ' · من غير سعر' : ''}</div></div><b>${val == null ? '—' : fmtExact(val)}</b><button type="button" class="x" data-del-holding="${esc(x.id)}">✕</button></div>`;
