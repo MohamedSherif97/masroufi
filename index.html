@@ -3326,7 +3326,7 @@ const NUM_HUNDREDS = {ميه:100, مايه:100, مئه:100, مائه:100, ميت
   ستميه:600, سبعميه:700, تمنميه:800, تسعميه:900};
 const NUM_THOUSANDS = {الف:1000, الاف:1000, تلاف:1000, الالف:1000, الفين:2000};
 const NUM_WORDS = {...NUM_UNITS, ...NUM_TENS, ...NUM_HUNDREDS, ...NUM_THOUSANDS};
-const DIGIT_AMOUNT = /[0-9]+(?:[.,][0-9]+)?/;
+const DIGIT_AMOUNT = /[0-9]+(?:[.,][0-9]+)*/;
 const amountStart = (word = '') => /^\d/.test(word) || Object.hasOwn(NUM_WORDS, word);
 const VOICE_CURRENCY = new Set(['جنيه','جنيهات','جنيها','ج','egp']);
 const VOICE_JOINERS = new Set(['و','كمان','وكمان','بعدين','وبعدين','ثم']);
@@ -3350,6 +3350,13 @@ const VOICE_HINTS = [
 const voiceTokens = txt => [...txt.matchAll(/[\p{Nd}]+(?:[.٫,٬][\p{Nd}]+)*|[\p{L}\p{M}]+/gu)]
   .map(m => ({key:normAr(m[0]), start:m.index, end:m.index+m[0].length}));
 const amountToken = word => word[0] === 'و' && amountStart(word.slice(1)) ? word.slice(1) : word;
+// «1,200» فاصلة آلاف مش علامة عشرية، و«1,5» فاصلة عشرية زي ما بنكتب في مصر
+function digitAmountValue(word) {
+  const t = String(word || '');
+  if (/^\d{1,3}(?:,\d{3})+(?:\.\d+)?$/.test(t)) return Number(t.replace(/,/g, ''));
+  if (/^\d+,\d{1,2}$/.test(t)) return Number(t.replace(',', '.'));
+  return Number(t.replace(',', '.'));
+}
 const cleanVoiceWords = txt => voiceTokens(txt).map(t => t.key).join(' ');
 const hasVoicePhrase = (text, phrase) => {
   const p = cleanVoiceWords(phrase);
@@ -3404,7 +3411,7 @@ function splitSpokenSegments(txt, fam) {
       if (!amountStart(w)) break;
       if (i>first && /[،؛;!?؟.]/u.test(txt.slice(words[i-1].end, words[i].start))) break;
       if (Object.hasOwn(NUM_THOUSANDS,w)) { total+=(group||1)*NUM_THOUSANDS[w];group=0; }
-      else if (DIGIT_AMOUNT.test(w)) { if (i>first) break; group+=Number(w.replace(',', '.'));digits=true; }
+      else if (DIGIT_AMOUNT.test(w)) { if (i>first) break; group+=digitAmountValue(w);digits=true; }
       else group+=NUM_WORDS[w];
     }
     const afterNumber=i;
@@ -3421,17 +3428,34 @@ function splitSpokenSegments(txt, fam) {
     return {seg:trim(txt.slice(part.start,end)), note:trim(txt.slice(part.noteStart,end)), amount:part.amount};
   });
 }
+const SPOKEN_WEEKDAYS = [[/السبت/,6],[/الاحد/,0],[/الاتنين|الاثنين/,1],[/الثلاث/,2],[/الاربع/,3],[/الخميس/,4],[/الجمعه|الجمعة/,5]];
+const SPOKEN_DATE_UNKNOWN = /(?:الاسبوع|الشهر|السنه)\s+(?:الجاي|الجديد|القادم|الجايه|اللي جاي)|(?:اخر|اول|نص|بدايه)\s+الشهر|يوم\s+[0-9]+/;
+// بيرجع تاريخ فعلي، أو null لو فيه كلام تاريخ مش مفهوم — بنسأل بدل ما نسجل النهارده غلط
 function spokenDate(rawText) {
   const t = normAr(rawText);
+  if (/بعد بكره|بعد بكرة/.test(t)) return addDaysUTC(today(), 2);
   if (/اول امبارح|اول امس/.test(t)) return addDaysUTC(today(), -2);
-  if (/امبارح|امس/.test(t)) return addDaysUTC(today(), -1);
-  return today();
+  if (/امبارح|امس|مبارح/.test(t)) return addDaysUTC(today(), -1);
+  if (/بكره|بكرة|غدا|غداً/.test(t)) return addDaysUTC(today(), 1);
+  for (const [re, dow] of SPOKEN_WEEKDAYS) {
+    if (!re.test(t)) continue;
+    const cur = new Date(today() + 'T00:00:00Z').getUTCDay();
+    return addDaysUTC(today(), (dow - cur + 7) % 7);
+  }
+  if (/النهارده|النهاردا|اليوم|دلوقتي|حالا/.test(t)) return today();
+  if (SPOKEN_DATE_UNKNOWN.test(t)) return null;   // تاريخ متقال ومش مفهوم
+  return undefined;                                // مفيش كلام عن التاريخ خالص
 }
 function parseSpokenItems(rawText, fam) {
+  const said = spokenDate(rawText);
+  const sentenceDate = said === undefined ? today() : said;
   return splitSpokenSegments(rawText, fam).map(({seg,note,amount})=>{
     const hit=matchCategoryFromSpeech(note,fam);
     const subName=hit?.sub || '';
-    return {amountP:amount>0?toPiasters(amount):0, catId:hit?.catId || '', subName, seg, note:note.slice(0,120), confident:!!(amount>0 && hit && subName)};
+    // لكل سطر تاريخه: «120 بنزين النهاردة و35 مواصلات بكرة» بيبقى سطرين بتاريخين
+    const own = spokenDate(note);
+    const date = own === undefined ? sentenceDate : own;
+    return {amountP:amount>0?toPiasters(amount):0, catId:hit?.catId || '', subName, seg, note:note.slice(0,120), date, confident:!!(amount>0 && hit && subName)};
   });
 }
 function voiceCardHtml() {
@@ -3445,9 +3469,9 @@ function voiceCardHtml() {
     const subExtra = it.subOverride ? `<option value="${VOICE_ONE_OFF}"${!it.subName?' selected':''}>${esc(it.subOverride)}</option>` : '';
     const catEdit = it.catOverride && !it.catId ? `<label for="vi-cat-name-${i}">قسم للحركة دي بس</label><input id="vi-cat-name-${i}" data-vcatname="${i}" maxlength="60" value="${esc(it.catOverride)}">` : '';
     const subEdit = it.subOverride && !it.subName ? `<label for="vi-sub-name-${i}">بند للحركة دي بس</label><input id="vi-sub-name-${i}" data-vsubname="${i}" maxlength="60" value="${esc(it.subOverride)}">` : '';
-    return `<div style="border-top:1px solid var(--line);padding:10px 0"><div class="mut" style="margin-bottom:6px">${head}</div><div class="row voice-review-row"><input aria-label="المبلغ" id="vi-amt-${i}" data-vamt="${i}" type="text" inputmode="decimal" data-money value="${it.amountP ? num(fromPiasters(it.amountP)) : ''}" placeholder="المبلغ"><select aria-label="القسم" id="vi-cat-${i}" data-vcat="${i}">${it.catId || it.catOverride ? '' : '<option value="" selected>اختار القسم</option>'}${catExtra}${cats.map(c => `<option value="${esc(c.id)}"${c.id === it.catId ? ' selected' : ''}>${esc(c.name)}</option>`).join('')}</select><select aria-label="البند" id="vi-sub-${i}" data-vsub="${i}"><option value="">مش متأكد</option>${subExtra}${subs.map(s => `<option value="${esc(s)}"${s === it.subName ? ' selected' : ''}>${esc(s)}</option>`).join('')}</select></div>${catEdit}${subEdit}<label class="mut" for="vi-note-${i}">ملاحظة</label><input id="vi-note-${i}" data-vnote="${i}" maxlength="120" value="${esc(it.note)}" placeholder="تفاصيل الحركة"></div>`;
+    return `<div style="border-top:1px solid var(--line);padding:10px 0"><div class="mut" style="margin-bottom:6px">${head}</div><div class="row voice-review-row"><input aria-label="المبلغ" id="vi-amt-${i}" data-vamt="${i}" type="text" inputmode="decimal" data-money value="${it.amountP ? num(fromPiasters(it.amountP)) : ''}" placeholder="المبلغ"><select aria-label="القسم" id="vi-cat-${i}" data-vcat="${i}">${it.catId || it.catOverride ? '' : '<option value="" selected>اختار القسم</option>'}${catExtra}${cats.map(c => `<option value="${esc(c.id)}"${c.id === it.catId ? ' selected' : ''}>${esc(c.name)}</option>`).join('')}</select><select aria-label="البند" id="vi-sub-${i}" data-vsub="${i}"><option value="">مش متأكد</option>${subExtra}${subs.map(s => `<option value="${esc(s)}"${s === it.subName ? ' selected' : ''}>${esc(s)}</option>`).join('')}</select></div>${catEdit}${subEdit}<label class="mut" for="vi-note-${i}">ملاحظة</label><input id="vi-note-${i}" data-vnote="${i}" maxlength="120" value="${esc(it.note)}" placeholder="تفاصيل الحركة"><label class="mut" for="vi-date-${i}">التاريخ</label><input id="vi-date-${i}" type="date" value="${it.date || voiceDate || ''}"></div>`;
   }).join('');
-  return `<div class="card" id="voiceReview" tabindex="-1" style="border:2px solid var(--ac)"><h2>شوف كده صح!</h2><div class="mut" style="margin-bottom:8px">«${esc(voiceText)}» · ${dl(voiceDate)}</div>${voiceReviewStatus ? '<p class="mut" role="status" style="margin:0 0 8px">' + esc(voiceReviewStatus) + '</p>' : ''}${lines}<button type="button" class="go" id="voiceSave" style="margin-top:10px"${voiceSaving ? ' disabled' : ''}>${voiceItems.length === 1 ? 'سجّل الحركة' : 'سجّل الكل'}</button><button type="button" class="btn-sec" id="voiceCancel" style="margin-top:8px;width:100%">إلغاء</button></div>`;
+  return `<div class="card" id="voiceReview" tabindex="-1" style="border:2px solid var(--ac)"><h2>شوف كده صح!</h2><div class="mut" style="margin-bottom:8px">«${esc(voiceText)}» · ${voiceDate ? dl(voiceDate) : 'التاريخ مش واضح — حدده تحت'}</div>${voiceReviewStatus ? '<p class="mut" role="status" style="margin:0 0 8px">' + esc(voiceReviewStatus) + '</p>' : ''}${lines}<button type="button" class="go" id="voiceSave" style="margin-top:10px"${voiceSaving ? ' disabled' : ''}>${voiceItems.length === 1 ? 'سجّل الحركة' : 'سجّل الكل'}</button><button type="button" class="btn-sec" id="voiceCancel" style="margin-top:8px;width:100%">إلغاء</button></div>`;
 }
 async function saveVoiceItems() {
   if (voiceSaving) return;
@@ -3476,10 +3500,11 @@ async function commitVoiceItems() {
     const mapped = mapVoiceNames(fam, category, item);
     if (existingCat) { mapped.catId = existingCat.id; mapped.catOverride = ''; }
     const note = ($('#vi-note-' + i)?.value || '').trim().slice(0,120);
-    rows.push({amt,...mapped,note,id:voiceItems[i].persistId ||= uuid(),idem:voiceItems[i].persistKey ||= uuid()});
+    const rowDate = ($('#vi-date-' + i)?.value || '').trim();
+    if (!rowDate) { toast('حدد تاريخ السطر ' + (i + 1) + ' الأول', 'err'); return; }
+    rows.push({amt,...mapped,note,date:rowDate,id:voiceItems[i].persistId ||= uuid(),idem:voiceItems[i].persistKey ||= uuid()});
   }
   if (!rows.length) return;
-  const date = voiceDate || today();
   const cloud = state.mode === 'cloud' && !!sb && !!state.cloudFamily;
   const actorId = state.cloudUser?.id;
   const memObj = currentMembership() || fam.members[0] || {};
@@ -3487,10 +3512,10 @@ async function commitVoiceItems() {
   for (const row of rows) {
     const catObj = fam.cats.find(c => c.id === row.catId);
     const subObj = catObj?.subList?.find(s => s.name === row.subName && s.id);
-    const localRow = {id:row.id,idempotencyKey:row.idem,type:'out',amountP:row.amt,catId:row.catId,subId:subObj?.id || '',cat:row.catOverride || catObj?.name || 'أخرى',sub:row.subOverride || row.subName || 'أخرى',catOverride:row.catOverride,subOverride:row.subOverride,mem:memObj.name || '—',date,note:row.note,ts:Date.now(),syncStatus:'synced'};
+    const localRow = {id:row.id,idempotencyKey:row.idem,type:'out',amountP:row.amt,catId:row.catId,subId:subObj?.id || '',cat:row.catOverride || catObj?.name || 'أخرى',sub:row.subOverride || row.subName || 'أخرى',catOverride:row.catOverride,subOverride:row.subOverride,mem:memObj.name || '—',date:row.date,note:row.note,ts:Date.now(),syncStatus:'synced'};
     if (cloud) {
       if (!actorId || state.cloudUser?.id !== actorId || activeFamily().id !== fam.id) { failed++; break; }
-      const payload = {id:row.id,family_id:fam.id,type:'out',amount_piasters:row.amt,category_id:row.catId || null,subcategory_id:subObj?.id || null,category_name_override:row.catOverride || null,subcategory_name_override:row.subOverride || null,member_id:memObj.id || null,tx_date:date,note:row.note,is_salary:false,starts_new_period:false,idempotency_key:row.idem,created_by:actorId,updated_by:actorId};
+      const payload = {id:row.id,family_id:fam.id,type:'out',amount_piasters:row.amt,category_id:row.catId || null,subcategory_id:subObj?.id || null,category_name_override:row.catOverride || null,subcategory_name_override:row.subOverride || null,member_id:memObj.id || null,tx_date:row.date,note:row.note,is_salary:false,starts_new_period:false,idempotency_key:row.idem,created_by:actorId,updated_by:actorId};
       const result = await rawWrite('transactions','upsert',payload,null,'family_id,idempotency_key');
       if (result === 'done') done++;
       else if (result === 'offline') {
@@ -3537,7 +3562,7 @@ function applyLegacySpokenEntry(transcript) {
   if (needsReview) {
     voiceItems = items;
     voiceText = transcript;
-    voiceDate = spokenDate(transcript);
+    voiceDate = spokenDate(transcript); if (voiceDate === undefined) voiceDate = today(); if (voiceDate === undefined) voiceDate = today();
     voiceFamilyId = fam.id;
     voiceReviewStatus = '';
     $('#sheet').classList.remove('show');
@@ -3600,7 +3625,7 @@ function clearVoiceDraft() {
 function showVoiceReview(transcript, items, status) {
   voiceItems = items;
   voiceText = transcript;
-  voiceDate = spokenDate(transcript);
+  voiceDate = spokenDate(transcript); if (voiceDate === undefined) voiceDate = today();
   voiceFamilyId = activeFamily().id;
   voiceReviewStatus = status || '';
   dismissEntrySheet();
