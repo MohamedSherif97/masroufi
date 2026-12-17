@@ -551,6 +551,37 @@ function scheduleReconnect() {
 // ============================================================================
 // بيرجع true لو السحب نجح، و false لو مفيش نت أو حصل خطأ.
 // المهم: أي فشل بيسيب اللي على الموبايل زي ما هو، ومش بيلمس cloudFamily.
+// ------------------------------ الاشتراك ------------------------------
+const ADMIN_WA = '201211464380';
+function subRow() { return state.sub || null; }
+function subActive() {
+  const s = subRow();
+  if (!s) return true;                       // لسه متحمّلش: منمنعش حد بالغلط
+  if (s.status === 'lifetime') return true;
+  const now = Date.now();
+  if (s.status === 'subscribed') return !s.paidUntil || new Date(s.paidUntil).getTime() > now;
+  return s.trialEndsAt ? new Date(s.trialEndsAt).getTime() > now : true;
+}
+function subEndsAt() {
+  const s = subRow(); if (!s) return null;
+  if (s.status === 'lifetime') return null;
+  return s.status === 'subscribed' ? (s.paidUntil || null) : (s.trialEndsAt || null);
+}
+function subDaysLeft() {
+  const e = subEndsAt(); if (!e) return null;
+  return Math.max(0, Math.ceil((new Date(e).getTime() - Date.now()) / 86400000));
+}
+async function loadSub() {
+  if (!sb || !state.cloudUser) { state.sub = null; state.isAdmin = false; return; }
+  try {
+    const [sRes, aRes] = await Promise.all([
+      sb.from('app_subscriptions').select('status, trial_ends_at, paid_until').eq('user_id', state.cloudUser.id).maybeSingle(),
+      sb.from('app_admins').select('user_id').eq('user_id', state.cloudUser.id).maybeSingle()
+    ]);
+    if (sRes && sRes.data) state.sub = { status: sRes.data.status, trialEndsAt: sRes.data.trial_ends_at, paidUntil: sRes.data.paid_until };
+    state.isAdmin = !!(aRes && aRes.data);
+  } catch (e) { console.warn('[sub]', e); }
+}
 async function syncFromSupabase() {
   if (!sb || state.mode !== 'cloud' || !state.cloudUser) return false;
   if (!state.online) return false;
@@ -564,6 +595,7 @@ async function syncFromSupabase() {
       state.cloudFamily = null; saveCache(); render(false); return true;
     }
 
+    try { await loadSub(); } catch (_) {}
     const fid = myMem.family_id;
     const rows = await withNetTimeout(Promise.all([
       sb.from('families').select('*').eq('id', fid).single(),
@@ -704,6 +736,8 @@ function queueWrite(item) {
 // لو النت موجود بتحاول فورًا، ولو مفيش نت أو فشلت بتحفظها في الطابور
 async function runCloudWrite(item) {
   if (!sb || state.mode !== 'cloud' || !state.cloudFamily) return 'local';
+  // التجربة خلصت: قاعدة البيانات بترفض الكتابة أصلاً — بنقول للمستخدم السبب بدل خطأ خام
+  if (!subActive()) { toast('التجربة خلصت — فعّل الاشتراك عشان تضيف أو تعدّل', 'err'); return 'blocked'; }
   if (!state.online) { queueWrite(item); return 'queued'; }
   try {
     const res = await execCloudWrite(item);
@@ -1685,6 +1719,11 @@ function vSum(fam, p, P, items) {
   if (soonRec.length) {
     const names = soonRec.slice(0, 3).map(r => '«' + esc(r.title) + '» ' + dl(r.nextDueDate)).join(' · ');
     h += `<div class="alert-banner">⏰ قرب ميعاد: ${names}${soonRec.length > 3 ? ' وغيرها' : ''}.${notifPermissionBlocked() ? ' الإشعارات مقفولة على الموبايل، فالتنبيه بيظهر هنا جوّه التطبيق — افتح «التخطيط» ← «المتكرر».' : ' هنبعتلك إشعار قبل الميعاد بيومين.'}</div>`;
+  }
+  if (state.mode === 'cloud') {
+    const dLeft = subDaysLeft();
+    if (!subActive()) h += `<div class="alert-banner danger">⛔ التجربة خلصت — تقدر تقرأ وتصدّر بياناتك بس. فعّل الاشتراك من «المزيد» ← «الاشتراك».</div>`;
+    else if (dLeft != null && dLeft <= 2) h += `<div class="alert-banner">⏳ باقي ${num(dLeft, 0)} يوم في تجربتك — فعّل الاشتراك من «المزيد» ← «الاشتراك».</div>`;
   }
   h += vDebtsCard(fam);
   h += vCommitments(fam, p, P, items);
@@ -3079,6 +3118,70 @@ function vPlan(fam, items) {
   return h;
 }
 
+
+// ------------------------------ كروت الاشتراك والإدارة ------------------------------
+function vSubCard(fam) {
+  const s = subRow(), days = subDaysLeft(), active = subActive();
+  const st = !s ? 'مش معروف' : s.status === 'lifetime' ? 'مدفوع دايم' : s.status === 'subscribed' ? 'مشترك' : (active ? 'تجربة' : 'انتهت التجربة');
+  const pay = (label, val) => `<div class="li"><span class="sp">${label}</span><b dir="ltr">${val}</b></div>`;
+  return `<div class="card"><h2>💳 الاشتراك</h2>
+    <div class="li"><span class="sp">حالتك</span><b style="color:${active ? 'var(--g)' : 'var(--r)'}">${st}${days != null ? ' · باقي ' + num(days, 0) + ' يوم' : ''}</b></div>
+    ${!active ? '<div class="alert-banner danger" style="margin-top:8px">التجربة خلصت — تقدر تقرأ بياناتك وتصدّرها، بس مش هتقدر تضيف أو تعدّل لحد ما تشترك.</div>' : ''}
+    <div class="mut" style="margin:10px 0 4px;font-weight:700">ادفع على أي رقم من دول</div>
+    ${pay('إنستا باي', '01211464380')}${pay('فودافون كاش', '01211464380')}${pay('أورنج كاش', '01211464380')}
+    <div class="mut" style="margin:10px 0 4px;font-weight:700">طريقة التفعيل</div>
+    <div class="mut" style="line-height:1.8">١) حوّل المبلغ على أي رقم من اللي فوق.<br>٢) دوس «طلب اشتراك» وابعت صورة التحويل على واتساب.<br>٣) هنفعّلك، أو هبعتلك كود تدخله هنا.</div>
+    <button type="button" class="go" id="reqSubBtn" style="margin-top:10px">📩 طلب اشتراك</button>
+    <div class="add" style="margin-top:10px"><input id="actCodeInp" placeholder="كود التفعيل" dir="ltr"><button type="button" id="actCodeBtn">فعّل</button></div>
+  </div>`;
+}
+function vAdminCard() {
+  return `<div class="card"><h2>🛠️ الإدارة</h2>
+    <div class="stats-strip" style="grid-template-columns:1fr 1fr">
+      <div class="stat-mini"><small>المستخدمين</small><b id="admUsers">—</b></div>
+      <div class="stat-mini"><small>المشتركين</small><b id="admSubs">—</b></div>
+    </div>
+    <div class="mut" style="margin:12px 0 4px;font-weight:700">طلبات الاشتراك</div>
+    <div id="admReqs"><div class="mut">…</div></div>
+    <div class="add" style="margin-top:12px"><input id="admUid" placeholder="رقم المستخدم" dir="ltr"><button type="button" id="admGenCode">كود</button></div>
+    <div id="admCodeOut" class="mut" style="margin-top:6px"></div>
+  </div>`;
+}
+async function fillAdminCard() {
+  const uEl = document.getElementById('admUsers'); if (!uEl || !sb) return;
+  try {
+    const [all, subs, reqs] = await Promise.all([
+      sb.from('app_subscriptions').select('user_id', { count: 'exact', head: true }),
+      sb.from('app_subscriptions').select('user_id', { count: 'exact', head: true }).in('status', ['subscribed', 'lifetime']),
+      sb.from('subscription_requests').select('id,user_id,user_name,created_at').eq('status', 'pending').order('created_at', { ascending: true })
+    ]);
+    uEl.textContent = num((all && all.count) || 0, 0);
+    const sEl = document.getElementById('admSubs'); if (sEl) sEl.textContent = num((subs && subs.count) || 0, 0);
+    const rEl = document.getElementById('admReqs');
+    if (rEl) {
+      const list = (reqs && reqs.data) || [];
+      rEl.innerHTML = list.length ? list.map(r => `<div class="li" style="align-items:flex-start;gap:6px;flex-wrap:wrap"><span class="sp"><b dir="ltr" style="font-size:12px">${esc(r.user_id)}</b><div class="mut">${esc(r.user_name || '')} · ${dl(String(r.created_at).slice(0, 10))}</div></span><button type="button" class="btn-ok" data-activate="${esc(r.id)}" data-uid="${esc(r.user_id)}">فعّل</button><button type="button" class="btn-sec" data-gencode="${esc(r.user_id)}">كود</button></div>`).join('') : '<div class="mut">مفيش طلبات معلّقة.</div>';
+    }
+  } catch (e) { console.warn('[adm]', e); }
+}
+async function activateUser(uid, reqId) {
+  if (!sb || !uid) return;
+  const until = new Date(Date.now() + 30 * 86400000).toISOString();
+  const up = await sb.from('app_subscriptions').upsert({ user_id: uid, status: 'subscribed', paid_until: until, updated_at: new Date().toISOString() }, { onConflict: 'user_id' });
+  if (up && up.error) { toast('مش قادر أفعّل: ' + (up.error.message || ''), 'err'); return; }
+  if (reqId) await sb.from('subscription_requests').update({ status: 'activated', handled_at: new Date().toISOString(), handled_by: state.cloudUser.id }).eq('id', reqId);
+  toast('اتفعّل شهر', 'ok');
+  fillAdminCard();
+}
+async function makeCode(uid) {
+  if (!sb) return null;
+  const code = 'MS' + Math.random().toString(36).slice(2, 8).toUpperCase();
+  const r = await sb.from('activation_codes').insert({ code, user_id: uid || null, created_by: state.cloudUser.id });
+  if (r && r.error) { toast('مش قادر أطلع كود: ' + (r.error.message || ''), 'err'); return null; }
+  const out = document.getElementById('admCodeOut'); if (out) out.innerHTML = 'الكود: <b dir="ltr">' + esc(code) + '</b>';
+  return code;
+}
+
 function vMore(fam, p, P, items) {
   let h = `<div class="subtabs">
     <button type="button" class="${moreSub === 'reports' ? 'on' : ''}" data-msub="reports">📈 التقارير والبحث</button>
@@ -3091,6 +3194,7 @@ function vMore(fam, p, P, items) {
       ? `<button type="button" class="btn-sec" id="logoutTopBtn">تسجيل الخروج</button>`
       : `<button type="button" class="btn-sec" id="goCloudTopBtn">دخول بحسابك</button>`
   }</div><button type="button" class="btn-sec" id="contactUsBtn" style="width:100%;margin-top:8px">💬 تواصل معنا على واتساب</button></div>`;
+  if (state.mode === 'cloud') h += state.isAdmin ? vAdminCard() : vSubCard(fam);
 
   if (moreSub === 'reports') {
     const repItems = reportMode === 'period' ? items : fam.tx.filter(t => !t.deletedAt);
@@ -3203,7 +3307,7 @@ function vMore(fam, p, P, items) {
 }
 
 function render(preserveInput) {
-  try { renderInner(preserveInput); }
+  try { renderInner(preserveInput); if (state.isAdmin) fillAdminCard(); }
   catch (e) {
     // أي خطأ في رسم شاشة مينفعش يخلّي التطبيق واقف على "لحظة…"
     console.error('[render]', e);
@@ -4320,6 +4424,26 @@ document.addEventListener('click', async e => {
       saveCache(); render(false);
     }
   }
+  else if (b.id === 'reqSubBtn') {
+    if (!sb || !state.cloudUser) { toast('محتاج تدخل بحسابك الأول', 'err'); return; }
+    const u = activeUser();
+    const r = await sb.from('subscription_requests').insert({ user_id: state.cloudUser.id, user_name: (u && u.name) || '' });
+    if (r && r.error) { toast('مش قادر أسجل الطلب: ' + (r.error.message || ''), 'err'); return; }
+    const msg = 'طلب اشتراك في مصروفي — رقم المستخدم: ' + state.cloudUser.id + ' — الاسم: ' + ((u && u.name) || '');
+    window.open('https://wa.me/' + ADMIN_WA + '?text=' + encodeURIComponent(msg), '_blank');
+    toast('اتسجل الطلب — كمّل على واتساب', 'ok');
+  }
+  else if (b.id === 'actCodeBtn') {
+    const code = (($('#actCodeInp') || {}).value || '').trim();
+    if (!code) { toast('اكتب الكود الأول', 'err'); return; }
+    const r = await sb.rpc('redeem_activation_code', { p_code: code });
+    const res = r && r.data;
+    if (res === 'ok') { await loadSub(); render(false); toast('اتفعّل — أهلاً بيك', 'ok'); }
+    else if (res === 'not_yours') toast('الكود ده مش لحسابك', 'err');
+    else toast('الكود غلط أو مستعمل', 'err');
+  }
+  else if (d.activate) { await activateUser(d.uid, d.activate); }
+  else if (d.gencode || b.id === 'admGenCode') { const uid = d.gencode || (($('#admUid') || {}).value || '').trim(); if (!uid) { toast('اكتب رقم المستخدم', 'err'); return; } await makeCode(uid); }
   else if (b.id === 'contactUsBtn') {
     // تواصل معنا: واتساب على رقم محمد برسالة جاهزة فيها اسم الحساب
     const f = activeFamily();
