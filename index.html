@@ -1519,11 +1519,11 @@ function vCommitments(fam, p, P, items) {
   const paidBtn = r => (state.confirmPaid === r.key)
     ? `<span style="display:flex;gap:6px;flex:0 0 auto"><button type="button" class="btn-ok" data-paid-yes="${esc(r.key)}" style="padding:4px 9px;font-size:12px">أيوه، ${fmtExact(r.amountP)}</button><button type="button" class="btn-sec" id="paidNo" style="padding:4px 9px;font-size:12px">لأ</button></span>`
     : `<button type="button" class="btn-sec" data-paid="${esc(r.key)}" style="flex:0 0 auto;padding:4px 9px;font-size:12px">✓ دفعت</button>`;
-  if (c.rec.length) {
+  if (c.rec.some(r => !r.hidden)) {
     h += `<div class="li" style="margin-top:8px"><span class="sp"><b>مصاريف متكررة</b></span><b>${fmtExact(c.recP)}</b></div>`;
     c.rec.filter(r => !r.hidden).forEach(r => { h += `<div class="li"><span class="sp">${esc(r.title)}${r.date ? ' · ' + dlLat(r.date) : ''}</span><b>${fmtExact(r.amountP)}</b>${paidBtn(r)}</div>`; });
   }
-  if (c.debt.length) {
+  if (c.debt.some(r => !r.hidden)) {
     h += `<div class="li" style="margin-top:8px"><span class="sp"><b>ديون عليك</b></span><b>${fmtExact(c.debtP)}</b></div>`;
     c.debt.filter(r => !r.hidden).forEach(r => { h += `<div class="li"><span class="sp">${esc(r.title)}${r.date ? ' · ' + dlLat(r.date) : ''}</span><b>${fmtExact(r.amountP)}</b>${paidBtn(r)}</div>`; });
   }
@@ -2893,7 +2893,7 @@ function vPlan(fam, items) {
       <button type="button" class="go i" id="addBudgetBtn" style="margin-top:10px">حفظ السقف</button></div>`;
     h += !(fam.budgets || []).length ? `<div class="card empty">لسه محطيتش سقف مصاريف لأي قسم.</div>` : `<div class="card"><h2>📊 متابعة الميزانيات</h2>` + fam.budgets.map(b => {
       const spentP = outs.filter(t => t.cat === b.catName).reduce((s, t) => s + t.amountP, 0);
-      const remP = b.limitP - spentP, pct = Math.round((spentP / b.limitP) * 100);
+      const remP = b.limitP - spentP, pct = b.limitP > 0 ? Math.round((spentP / b.limitP) * 100) : 0;
       const cls = pct >= 90 ? 'danger' : pct >= 75 ? 'warn' : 'ok';
       return `<div style="padding:10px 0;border-top:1px solid var(--line)"><div class="li" style="padding:0"><span class="sp"><b>${esc(b.catName)}</b> (${pct}%)</span><span>${fmt(spentP)} / ${fmt(b.limitP)}</span><button type="button" class="x" data-del-budget="${esc(b.id)}">✕</button></div><div class="bar ${cls}"><i style="width:${Math.min(100, pct)}%"></i></div><div class="mut" style="margin-top:4px">${remP >= 0 ? 'فاضل معاك: ' + fmt(remP) : 'عدّيت السقف بـ: ' + fmt(Math.abs(remP))}</div></div>`;
     }).join('') + `</div>`;
