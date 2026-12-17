@@ -5495,8 +5495,8 @@ function ownerNameOf(fam) {
     state.authChecked = true;
     render(false);
     if (state.cloudUser && state.cloudUser.id) {
-      await syncFromSupabase();
-      flushCloudQueue();
+      // السحب التقيل (١١ جدول) بيستنى أول رسم: الشاشة تبقى قابلة للاستخدام فورًا والبيانات تيجي بعدها
+      setTimeout(() => { try { syncFromSupabase().then(() => flushCloudQueue()).catch(() => {}); } catch (_) {} }, 0);
     }
   } catch (e) {
     console.error('[boot]', e);
@@ -5504,7 +5504,8 @@ function ownerNameOf(fam) {
     // مفيش أي مسار بيخلص من غير ما يرسم
     bootDone = true;
     clearTimeout(watchdog);
-    try { savingsTick(); } catch (_) {}
+    // نفس الفكرة: تسوية المدخرات مش مستعجلة، بتتنفذ بعد ما الصفحة تبقى جاهزة
+    setTimeout(() => { try { savingsTick(); } catch (_) {} }, 300);
     state.authChecked = true;
     try { render(false); } catch (_) {}
     setupAuthListener();
