@@ -3201,8 +3201,8 @@ function vMore(fam, p, P, items) {
       : `<button type="button" class="btn-sec" id="goCloudTopBtn">دخول بحسابك</button>`
   }</div><button type="button" class="btn-sec" id="contactUsBtn" style="width:100%;margin-top:8px">💬 تواصل معنا على واتساب</button></div>`;
   // كارت الاشتراك لكل عضو في العيلة — أي حد يطلب أو يفعّل، التفعيل بيغطي العيلة كلها
-  if (state.mode === 'cloud') h += vSubCard(fam);
   if (state.isAdmin && moreSub === 'admin') return h + vAdminCard();
+  if (state.mode === 'cloud') h += vSubCard(fam);
 
   if (moreSub === 'reports') {
     const repItems = reportMode === 'period' ? items : fam.tx.filter(t => !t.deletedAt);
