@@ -148,7 +148,19 @@ h2{font-size:15px;margin:0 0 12px;font-weight:800;display:flex;align-items:cente
 .tx{display:flex;align-items:center;gap:10px;padding:12px 0;border-top:1px solid var(--line)}
 .tx:first-child{border-top:0;padding-top:2px}
 .ic{width:40px;height:40px;border-radius:13px;display:grid;place-items:center;font-size:17px;flex:none}
-.amt{font-weight:800;white-space:nowrap;font-size:14.5px}
+.amt{font-weight:800;white-space:nowrap;font-size:14.5px;font-variant-numeric:tabular-nums}
+.loghead{display:flex;align-items:center;gap:8px;justify-content:space-between;flex-wrap:wrap;margin-bottom:10px}
+.logsum{flex:1 1 150px;min-width:0;font-size:12.5px;color:var(--mut);line-height:1.8}
+.logsum b{color:var(--tx);font-variant-numeric:tabular-nums}
+.logflt{flex:0 0 auto;width:auto;padding:6px 12px;font-size:12.5px;border-radius:999px}
+.fltpanel{display:grid;gap:8px;margin-bottom:12px;padding:10px;border:1px solid var(--line);border-radius:14px}
+.fltgrid{display:grid;grid-template-columns:1fr 1fr;gap:8px}
+.fltlab{display:flex;flex-direction:column;gap:4px;font-size:11.5px;color:var(--mut)}
+.fltlab input{width:100%}
+.txl1{display:flex;align-items:baseline;gap:8px;justify-content:space-between;min-width:0}
+.txl1 .ttl{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-weight:700;font-size:14px}
+.txl1 .amt{flex:0 0 auto}
+.txl2{margin-top:3px;font-size:12px;color:var(--mut);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .tx-actions{display:flex;align-items:center;gap:2px}
 .x{background:none;border:0;color:var(--mut);font-size:16px;padding:6px 8px;cursor:pointer;border-radius:8px;font-family:inherit}
 .x:hover{background:var(--bg);color:var(--tx)}
@@ -243,7 +255,7 @@ nav button.has-alert .ndot{display:block;background:var(--r)}
     </div>
     <label for="f-amt">المبلغ (ج.م)</label>
     <div class="add" style="margin-top:0">
-      <input id="f-amt" type="number" inputmode="decimal" min="0.01" step="0.01" placeholder="0">
+      <input id="f-amt" type="text" inputmode="decimal" data-money placeholder="0">
       <button type="button" class="btn-sec" id="micBtn" style="display:none" aria-label="اضغط باستمرار للتسجيل" aria-pressed="false" aria-describedby="micStatus">بالصوت</button>
     </div>
     <div id="micPreview" hidden><div id="micStatus" class="mut" role="status"></div><div id="micTranscript" dir="auto"></div></div>
@@ -313,6 +325,33 @@ const fromPiasters = p => p / 100;
 const fmt = p => Math.round(fromPiasters(p)).toLocaleString('en-US') + ' ج.م';
 const fmtNum = p => Math.round(fromPiasters(p)).toLocaleString('en-US');
 const fmtExact = p => fromPiasters(p).toLocaleString('en-US', { maximumFractionDigits: 2 }) + ' ج.م';
+// أرقام بفاصلة آلاف — الفاصلة للعرض بس، والقيمة اللي بتتحفظ تفضل رقم خام
+const num = (n, dec) => Number(n || 0).toLocaleString('en-US', { maximumFractionDigits: dec == null ? 2 : dec });
+function numVal(sel) {
+  const el = typeof sel === 'string' ? $(sel) : sel;
+  if (!el) return NaN;
+  const v = parseFloat(String(el.value).replace(/[,\s]/g, ''));
+  return Number.isFinite(v) ? v : NaN;
+}
+function moneyLive(raw) {
+  const s = String(raw == null ? '' : raw).replace(/[^\d.]/g, '');
+  if (!s) return '';
+  const parts = s.split('.');
+  const ip = parts[0].replace(/^0+(?=\d)/, '');
+  let out = ip ? Number(ip).toLocaleString('en-US') : '0';
+  if (parts.length > 1) out += '.' + parts.slice(1).join('').slice(0, 2);
+  return out;
+}
+document.addEventListener('input', e => {
+  const el = e.target;
+  if (!el || !el.matches || !el.matches('[data-money]')) return;
+  const fromEnd = el.value.length - (el.selectionStart == null ? el.value.length : el.selectionStart);
+  const next = moneyLive(el.value);
+  if (next !== el.value) {
+    el.value = next;
+    try { const pos = Math.max(0, next.length - fromEnd); el.setSelectionRange(pos, pos); } catch (_e) {}
+  }
+}, true);
 const uuid = () => (crypto && crypto.randomUUID) ? crypto.randomUUID() : ('00000000-0000-4000-8000-' + Date.now().toString(16).padStart(12, '0').slice(-12));
 const today = () => {
   const d = new Date();
@@ -747,7 +786,7 @@ async function recConfirmAction(mode) {
   const reachedEnd = !!(r.endsOn && next > r.endsOn);
   let amountP = r.amountP, updAmount = false;
   if (mode === 'pay') {
-    amountP = toPiasters(parseFloat(($('#rc-amt') || {}).value));
+    amountP = toPiasters(numVal('#rc-amt'));
     if (!(amountP > 0)) { toast('اكتب مبلغ صح أكبر من صفر', 'err'); return; }
     updAmount = !!($('#rc-upd') && $('#rc-upd').checked);
   }
@@ -1609,8 +1648,8 @@ async function savingsEnsureInit(fam) {
   await savingsAddMove(fam, { kind: 'init', amountP: 0, note: 'بداية تتبع المدخرات' });
 }
 async function savingsSetManualPrice() {
-  const g21 = parseFloat($('#sav-manual-gold') ? $('#sav-manual-gold').value : '');
-  const s925 = parseFloat($('#sav-manual-silver') ? $('#sav-manual-silver').value : '');
+  const g21 = numVal('#sav-manual-gold');
+  const s925 = numVal('#sav-manual-silver');
   if (!(g21 > 0) && !(s925 > 0)) { toast('اكتب سعر واحد على الأقل', 'err'); return; }
   const prev = savingsPrice() || {};
   const gold = Object.assign({}, prev.gold || {});
@@ -1663,7 +1702,7 @@ async function savingsAddHolding(kind) {
       toast('الدهب والفضة بيتضافوا من فوق بالعيار والوزن عشان السعر يتحسب صح', 'err');
       return;
     }
-    const qty = parseFloat($('#sav-qty') ? $('#sav-qty').value : '');
+    const qty = numVal('#sav-qty');
     if (matched) {
       const per = savingsCurrencyEgp(matched);
       if (!per) { toast('سعر ' + matched + ' مش متاح دلوقتي — جرّب تحديث الصفحة', 'err'); return; }
@@ -1671,7 +1710,7 @@ async function savingsAddHolding(kind) {
       row.kind = 'currency'; row.code = matched; row.qty = qty;
       row.label = (SAVINGS_CURRENCIES.find(c => c.code === matched) || {}).name || matched;
     } else {
-      const valP = toPiasters(parseFloat($('#sav-other-val') ? $('#sav-other-val').value : ''));
+      const valP = toPiasters(numVal('#sav-other-val'));
       if (!(valP > 0)) { toast('مش لاقي سعر لده — اكتب القيمة بالجنيه بنفسك', 'err'); return; }
       row.kind = 'other'; row.label = name; row.amount_piasters = valP;
     }
@@ -2042,7 +2081,7 @@ function vSavings(fam, items) {
     }
   }
   h += `<details style="margin-top:10px"><summary class="mut">اكتب السعر بنفسك (لو المصدر واقف)</summary>
-    <div class="row" style="margin-top:8px"><input id="sav-manual-gold" type="number" inputmode="decimal" placeholder="سعر جرام 21"><input id="sav-manual-silver" type="number" inputmode="decimal" placeholder="سعر جرام فضة 925"></div>
+    <div class="row" style="margin-top:8px"><input id="sav-manual-gold" type="text" inputmode="decimal" data-money placeholder="سعر جرام 21"><input id="sav-manual-silver" type="text" inputmode="decimal" data-money placeholder="سعر جرام فضة 925"></div>
     <button type="button" class="btn-sec" id="savManualPrice" style="margin-top:8px">احفظ السعر اليدوي</button></details>`;
   h += `</div>`;
 
@@ -2067,16 +2106,16 @@ function vSavings(fam, items) {
     <select id="sav-kind"><option value="gold">ذهب</option><option value="silver">فضة</option><option value="asset">أصل تاني (دولار، عربية…)</option></select>
     <div class="row" id="sav-gold-row"><input id="sav-grams" type="number" inputmode="decimal" min="0.001" step="0.001" placeholder="الوزن بالجرام"><select id="sav-karat"><option value="24">عيار 24</option><option value="22">عيار 22</option><option value="21" selected>عيار 21</option><option value="18">عيار 18</option></select></div>
     <select id="sav-purity" style="display:none"><option value="925">فضة 925</option><option value="999">فضة 999</option><option value="900">فضة 900</option><option value="800">فضة 800</option></select>
-    <div class="row" id="sav-asset-row" style="display:none"><input id="sav-name" maxlength="40" placeholder="اكتب اسم الأصل — مثلاً دولار"><input id="sav-qty" type="number" inputmode="decimal" min="0.01" step="0.01" placeholder="الكمية"></div>
+    <div class="row" id="sav-asset-row" style="display:none"><input id="sav-name" maxlength="40" placeholder="اكتب اسم الأصل — مثلاً دولار"><input id="sav-qty" type="text" inputmode="decimal" data-money placeholder="الكمية"></div>
     <div id="sav-match-hint" class="mut" style="display:none"></div>
-    <div id="sav-other-row" style="display:none"><input id="sav-other-val" type="number" inputmode="decimal" placeholder="القيمة بالجنيه (يدوي)"></div>
+    <div id="sav-other-row" style="display:none"><input id="sav-other-val" type="text" inputmode="decimal" data-money placeholder="القيمة بالجنيه (يدوي)"></div>
     <input id="sav-label" maxlength="40" placeholder="وصف (اختياري) — مثلاً سبيكة ٥ جرام">
   </div>
   <button type="button" class="go" id="savAddHolding" style="margin-top:10px">ضيف للمدخرات</button></div>`;
 
   h += `<div class="card"><h2>🏦 السيولة (فلوس البنك أو الرصيد)</h2>
     <div class="li"><span class="sp">المتاح دلوقتي</span><b>${fmtExact(t.cashP)}</b></div>
-    <div class="row" style="margin-top:8px"><input id="sav-cash" type="number" inputmode="decimal" placeholder="الرصيد اللي في البنك"><button type="button" id="savCashSet">ظبط</button></div>
+    <div class="row" style="margin-top:8px"><input id="sav-cash" type="text" inputmode="decimal" data-money placeholder="الرصيد اللي في البنك"><button type="button" id="savCashSet">ظبط</button></div>
     <div class="mut" style="margin-top:6px">اكتب الرصيد الحقيقي والتطبيق يحسب الفرق لوحده. وفايض أي فترة تخلص بيتحوّل هنا لوحده.</div>
   </div>`;
 
@@ -2111,7 +2150,7 @@ function vPlan(fam, items) {
   if (planSub === 'budgets') {
     const outs = items.filter(t => t.type === 'out');
     h += `<div class="card"><h2>🎯 حط سقف لمصاريف القسم</h2>
-      <div class="row"><select id="b-cat">${activeCats.map(c => `<option value="${esc(c.id)}">${esc(c.name)}</option>`).join('')}</select><input id="b-lim" type="number" placeholder="الحد الشهري (ج.م)"></div>
+      <div class="row"><select id="b-cat">${activeCats.map(c => `<option value="${esc(c.id)}">${esc(c.name)}</option>`).join('')}</select><input id="b-lim" type="text" inputmode="decimal" data-money placeholder="الحد الشهري (ج.م)"></div>
       <button type="button" class="go i" id="addBudgetBtn" style="margin-top:10px">حفظ السقف</button></div>`;
     h += !(fam.budgets || []).length ? `<div class="card empty">لسه محطيتش سقف مصاريف لأي قسم.</div>` : `<div class="card"><h2>📊 متابعة الميزانيات</h2>` + fam.budgets.map(b => {
       const spentP = outs.filter(t => t.cat === b.catName).reduce((s, t) => s + t.amountP, 0);
@@ -2130,7 +2169,7 @@ function vPlan(fam, items) {
     if (recEditing && recEditing.endsOn) durOpts.push(['keep', 'سيبها زي ما هي (آخر مرة ' + dl(recEditing.endsOn) + ')']);
     durOpts.push(['open', 'لحد ما أنا أقول'], ['year', 'سنة (١٢ مرة)'], ['months', 'عدد شهور'], ['times', 'عدد مرات']);
     const durSel = (recEditing && recEditing.endsOn) ? 'keep' : 'open';
-    h += `<div class="card"><h2>${recEditing ? '✏️ عدّل المتكرر' : '🔁 ضيف مصروف بيتكرر'}</h2><div class="grid" style="gap:8px"><input id="r-title" placeholder="مثلاً: الإيجار أو باقة النت" value="${esc(recEditing ? recEditing.title : '')}"><div class="row"><input id="r-amt" type="number" placeholder="المبلغ (ج.م)" value="${recEditing ? fromPiasters(recEditing.amountP) : ''}"><select id="r-freq">${['monthly', 'weekly', 'yearly'].map(f => `<option value="${f}"${(recEditing ? recEditing.freq : 'monthly') === f ? ' selected' : ''}>${recFreqLabel(f)}</option>`).join('')}</select></div><div class="row"><select id="r-cat">${activeCats.map(c => `<option value="${esc(c.id)}"${c.id === rCatId ? ' selected' : ''}>${esc(c.name)}</option>`).join('')}</select><select id="r-sub">${rSubs.map(s => `<option value="${esc(s)}"${s === rSub ? ' selected' : ''}>${esc(s)}</option>`).join('')}</select></div><div class="row"><select id="r-mem">${activeMems.map(m => `<option value="${esc(m.id)}"${m.id === rMem ? ' selected' : ''}>${esc(m.name)}</option>`).join('')}</select><input id="r-due" type="date" value="${recEditing ? recEditing.nextDueDate : today()}"></div><div class="row"><select id="r-dur">${durOpts.map(o => `<option value="${o[0]}"${o[0] === durSel ? ' selected' : ''}>${esc(o[1])}</option>`).join('')}</select><input id="r-dur-n" type="number" min="1" placeholder="العدد" style="display:none"></div></div><button type="button" class="go" id="addRecBtn" style="margin-top:10px">${recEditing ? 'حفظ التعديل' : 'إضافة'}</button>${recEditing ? '<button type="button" class="btn-sec" id="cancelRecEdit" style="margin-top:8px;width:100%">إلغاء التعديل</button>' : ''}</div>`;
+    h += `<div class="card"><h2>${recEditing ? '✏️ عدّل المتكرر' : '🔁 ضيف مصروف بيتكرر'}</h2><div class="grid" style="gap:8px"><input id="r-title" placeholder="مثلاً: الإيجار أو باقة النت" value="${esc(recEditing ? recEditing.title : '')}"><div class="row"><input id="r-amt" type="text" inputmode="decimal" data-money placeholder="المبلغ (ج.م)" value="${recEditing ? num(fromPiasters(recEditing.amountP)) : ''}"><select id="r-freq">${['monthly', 'weekly', 'yearly'].map(f => `<option value="${f}"${(recEditing ? recEditing.freq : 'monthly') === f ? ' selected' : ''}>${recFreqLabel(f)}</option>`).join('')}</select></div><div class="row"><select id="r-cat">${activeCats.map(c => `<option value="${esc(c.id)}"${c.id === rCatId ? ' selected' : ''}>${esc(c.name)}</option>`).join('')}</select><select id="r-sub">${rSubs.map(s => `<option value="${esc(s)}"${s === rSub ? ' selected' : ''}>${esc(s)}</option>`).join('')}</select></div><div class="row"><select id="r-mem">${activeMems.map(m => `<option value="${esc(m.id)}"${m.id === rMem ? ' selected' : ''}>${esc(m.name)}</option>`).join('')}</select><input id="r-due" type="date" value="${recEditing ? recEditing.nextDueDate : today()}"></div><div class="row"><select id="r-dur">${durOpts.map(o => `<option value="${o[0]}"${o[0] === durSel ? ' selected' : ''}>${esc(o[1])}</option>`).join('')}</select><input id="r-dur-n" type="number" min="1" placeholder="العدد" style="display:none"></div></div><button type="button" class="go" id="addRecBtn" style="margin-top:10px">${recEditing ? 'حفظ التعديل' : 'إضافة'}</button>${recEditing ? '<button type="button" class="btn-sec" id="cancelRecEdit" style="margin-top:8px;width:100%">إلغاء التعديل</button>' : ''}</div>`;
     const recRow = (r) => {
       const st = r.active === false ? '<b>متوقف</b>' : (r.nextDueDate <= today() ? `<span class="rec-due">مستني تأكيدك — معاده ${dl(r.nextDueDate)}</span>` : 'المعاد الجاي: ' + dl(r.nextDueDate));
       const endTxt = r.endsOn ? ` · آخر مرة: ${dl(r.endsOn)}` : '';
@@ -2144,7 +2183,7 @@ function vPlan(fam, items) {
     const stoppedRec = (fam.recurring || []).filter(r => r.active === false);
     const rcT = (fam.recurring || []).find(r => r.id === recConfirmId) || null;
     if (rcT) {
-      h += `<div class="card" style="border:2px solid var(--ac)"><h2>دفعت «${esc(rcT.title)}»؟</h2><div class="mut" style="margin-bottom:8px">المتكرر متسجل بـ${fmtExact(rcT.amountP)} · معاده ${dl(rcT.nextDueDate)}</div><div class="grid" style="gap:8px"><input id="rc-amt" type="number" inputmode="decimal" value="${fromPiasters(rcT.amountP)}"><label class="mut" style="display:flex;align-items:center;gap:8px"><input type="checkbox" id="rc-upd" style="width:auto"> حدّث المبلغ للمرات الجاية</label></div><button type="button" class="go" id="rc-yes" style="margin-top:10px">تمام، سجّل</button><button type="button" class="btn-sec" id="rc-skip" style="margin-top:8px;width:100%">تخطي الشهر ده</button><button type="button" class="btn-sec" id="rc-cancel" style="margin-top:8px;width:100%">إلغاء</button></div>`;
+      h += `<div class="card" style="border:2px solid var(--ac)"><h2>دفعت «${esc(rcT.title)}»؟</h2><div class="mut" style="margin-bottom:8px">المتكرر متسجل بـ${fmtExact(rcT.amountP)} · معاده ${dl(rcT.nextDueDate)}</div><div class="grid" style="gap:8px"><input id="rc-amt" type="text" inputmode="decimal" data-money value="${num(fromPiasters(rcT.amountP))}"><label class="mut" style="display:flex;align-items:center;gap:8px"><input type="checkbox" id="rc-upd" style="width:auto"> حدّث المبلغ للمرات الجاية</label></div><button type="button" class="go" id="rc-yes" style="margin-top:10px">تمام، سجّل</button><button type="button" class="btn-sec" id="rc-skip" style="margin-top:8px;width:100%">تخطي الشهر ده</button><button type="button" class="btn-sec" id="rc-cancel" style="margin-top:8px;width:100%">إلغاء</button></div>`;
     }
     h += `<div class="card"><h2>📅 مصاريف بتتكرر (لازم تأكيدك)</h2>${!liveRec.length ? `<div class="empty">مفيش مصاريف متكررة شغالة.</div>` : liveRec.map(recRow).join('')}${stoppedRec.length ? `<div class="mut" style="margin:14px 0 2px;font-weight:700">متوقفة (مش بتولّد حركات)</div>${stoppedRec.map(recRow).join('')}` : ''}</div>`;
   } else if (planSub === 'debts') {
@@ -2152,10 +2191,10 @@ function vPlan(fam, items) {
     const totL = (fam.debts || []).filter(d => d.direction === 'lent').reduce((s, d) => s + (d.totalP - d.paidP), 0);
     h += `<div class="stats-strip" style="grid-template-columns:1fr 1fr"><div class="stat-mini"><small>فلوس عليك للناس</small><b style="color:var(--r)">${fmtExact(totB)}</b></div><div class="stat-mini"><small>فلوس ليك عند الناس</small><b style="color:var(--g)">${fmtExact(totL)}</b></div></div>
     <div class="note" style="margin-bottom:12px">الديون لوحدها بره حساب صافي المرتب عشان الفلوس متتحسبش مرتين.</div>
-    <div class="card"><h2>🤝 سجّل دين جديد</h2><div class="grid" style="gap:8px"><div class="row"><select id="d-dir"><option value="borrowed">استلفت من حد</option><option value="lent">سلّفت حد</option></select><input id="d-person" placeholder="اسم الشخص"></div><div class="row"><input id="d-amt" type="number" placeholder="المبلغ (ج.م)"><input id="d-due" type="date" value="${today()}"></div></div><button type="button" class="go" id="addDebtBtn" style="margin-top:10px">حفظ الدين</button></div>
+    <div class="card"><h2>🤝 سجّل دين جديد</h2><div class="grid" style="gap:8px"><div class="row"><select id="d-dir"><option value="borrowed">استلفت من حد</option><option value="lent">سلّفت حد</option></select><input id="d-person" placeholder="اسم الشخص"></div><div class="row"><input id="d-amt" type="text" inputmode="decimal" data-money placeholder="المبلغ (ج.م)"><input id="d-due" type="date" value="${today()}"></div></div><button type="button" class="go" id="addDebtBtn" style="margin-top:10px">حفظ الدين</button></div>
     <div class="card"><h2>📋 دفتر الديون</h2>${!(fam.debts || []).length ? `<div class="empty">الحمد لله مفيش ديون متسجلة.</div>` : fam.debts.map(d => { const rem = d.totalP - d.paidP; return `<div class="tx"><div class="sp"><div style="font-weight:700">${d.direction === 'borrowed' ? 'عليك لـ' : 'ليك عند'} ${esc(d.person)}</div><div class="mut">المبلغ: ${fmtExact(d.totalP)} · ادفع: ${fmtExact(d.paidP)} · الفاضل: <b>${fmtExact(rem)}</b></div></div>${rem > 0 ? `<button type="button" class="btn-sec" data-pay-debt="${esc(d.id)}">سجّل دفعة</button>` : `<span class="badge owner">خالص ✓</span>`}<button type="button" class="x" data-del-debt="${esc(d.id)}">✕</button></div>`; }).join('')}</div>`;
   } else {
-    h += `<div class="card"><h2>🏦 اعمل هدف تحوش عشانه</h2><div class="grid" style="gap:8px"><input id="g-title" placeholder="مثلاً: تحويشة طوارئ"><div class="row"><input id="g-target" type="number" placeholder="المبلغ المطلوب (ج.م)"><input id="g-date" type="date" value="${today()}"></div></div><button type="button" class="go i" id="addGoalBtn" style="margin-top:10px">ضيف الهدف</button></div>
+    h += `<div class="card"><h2>🏦 اعمل هدف تحوش عشانه</h2><div class="grid" style="gap:8px"><input id="g-title" placeholder="مثلاً: تحويشة طوارئ"><div class="row"><input id="g-target" type="text" inputmode="decimal" data-money placeholder="المبلغ المطلوب (ج.م)"><input id="g-date" type="date" value="${today()}"></div></div><button type="button" class="go i" id="addGoalBtn" style="margin-top:10px">ضيف الهدف</button></div>
     <div class="card"><h2>✨ أهداف التحويش</h2>${!(fam.goals || []).length ? `<div class="empty">لسه معملتش أهداف تحويش.</div>` : fam.goals.map(g => { const pct = Math.min(100, Math.round((g.savedP / g.targetP) * 100)); return `<div style="padding:10px 0;border-top:1px solid var(--line)"><div class="li" style="padding:0"><span class="sp"><b>${esc(g.title)}</b> (${pct}%)</span><span>${fmt(g.savedP)} / ${fmt(g.targetP)}</span><button type="button" class="x" data-del-goal="${esc(g.id)}">✕</button></div><div class="bar ok"><i style="width:${pct}%"></i></div><div class="li" style="padding:6px 0 0"><span class="mut sp">فاضل: ${fmt(Math.max(0, g.targetP - g.savedP))}</span><button type="button" class="btn-sec" data-add-save="${esc(g.id)}">+ حوش مبلغ</button></div></div>`; }).join('')}</div>`;
   }
   return h;
@@ -2209,7 +2248,7 @@ function vMore(fam, p, P, items) {
   h += `<div class="card"><h2>لون الفلوس في الشاشة الرئيسية</h2>
     <p class="mut">الأخضر معناها لسه فيه فلوس من المرتب، والأحمر معناها المرتب خلص وبقيت بتستلف. ولو عايز تنبيه أصفر قبل ما يخلص، حدد المبلغ اللي تحتّه يبقى أصفر.</p>
     <label for="yellowThr">نبّهني بالأصفر لما يفضل من المرتب أقل من</label>
-    <div class="add" style="margin-top:0"><input id="yellowThr" type="number" inputmode="decimal" min="0" placeholder="مثلاً: 500" value="${state.yellowThresholdP ? esc(fromPiasters(state.yellowThresholdP)) : ''}"><button type="button" id="saveYellowThr">حفظ</button></div>
+    <div class="add" style="margin-top:0"><input id="yellowThr" type="text" inputmode="decimal" data-money placeholder="مثلاً: 500" value="${state.yellowThresholdP ? esc(num(fromPiasters(state.yellowThresholdP))) : ''}"><button type="button" id="saveYellowThr">حفظ</button></div>
     <div class="mut" style="margin-top:8px">${state.yellowThresholdP ? 'التنبيه الأصفر شغال لحد ' + fmt(state.yellowThresholdP) + ' — تحت كده اللون يبقى أصفر.' : 'مفيش حد أصفر متظبط، يعني أخضر وأحمر بس.'}</div>
     ${state.yellowThresholdP ? '<button type="button" class="btn-sec" id="clearYellowThr" style="width:100%;margin-top:8px">إلغاء التنبيه الأصفر</button>' : ''}
   </div>`;
@@ -2559,7 +2598,7 @@ function voiceCardHtml() {
     const subExtra = it.subOverride ? `<option value="${VOICE_ONE_OFF}"${!it.subName?' selected':''}>${esc(it.subOverride)}</option>` : '';
     const catEdit = it.catOverride && !it.catId ? `<label for="vi-cat-name-${i}">قسم للحركة دي بس</label><input id="vi-cat-name-${i}" data-vcatname="${i}" maxlength="60" value="${esc(it.catOverride)}">` : '';
     const subEdit = it.subOverride && !it.subName ? `<label for="vi-sub-name-${i}">بند للحركة دي بس</label><input id="vi-sub-name-${i}" data-vsubname="${i}" maxlength="60" value="${esc(it.subOverride)}">` : '';
-    return `<div style="border-top:1px solid var(--line);padding:10px 0"><div class="mut" style="margin-bottom:6px">${head}</div><div class="row voice-review-row"><input aria-label="المبلغ" id="vi-amt-${i}" data-vamt="${i}" type="number" inputmode="decimal" value="${it.amountP ? fromPiasters(it.amountP) : ''}" placeholder="المبلغ"><select aria-label="القسم" id="vi-cat-${i}" data-vcat="${i}">${it.catId || it.catOverride ? '' : '<option value="" selected>اختار القسم</option>'}${catExtra}${cats.map(c => `<option value="${esc(c.id)}"${c.id === it.catId ? ' selected' : ''}>${esc(c.name)}</option>`).join('')}</select><select aria-label="البند" id="vi-sub-${i}" data-vsub="${i}"><option value="">مش متأكد</option>${subExtra}${subs.map(s => `<option value="${esc(s)}"${s === it.subName ? ' selected' : ''}>${esc(s)}</option>`).join('')}</select></div>${catEdit}${subEdit}<label class="mut" for="vi-note-${i}">ملاحظة</label><input id="vi-note-${i}" data-vnote="${i}" maxlength="120" value="${esc(it.note)}" placeholder="تفاصيل الحركة"></div>`;
+    return `<div style="border-top:1px solid var(--line);padding:10px 0"><div class="mut" style="margin-bottom:6px">${head}</div><div class="row voice-review-row"><input aria-label="المبلغ" id="vi-amt-${i}" data-vamt="${i}" type="text" inputmode="decimal" data-money value="${it.amountP ? num(fromPiasters(it.amountP)) : ''}" placeholder="المبلغ"><select aria-label="القسم" id="vi-cat-${i}" data-vcat="${i}">${it.catId || it.catOverride ? '' : '<option value="" selected>اختار القسم</option>'}${catExtra}${cats.map(c => `<option value="${esc(c.id)}"${c.id === it.catId ? ' selected' : ''}>${esc(c.name)}</option>`).join('')}</select><select aria-label="البند" id="vi-sub-${i}" data-vsub="${i}"><option value="">مش متأكد</option>${subExtra}${subs.map(s => `<option value="${esc(s)}"${s === it.subName ? ' selected' : ''}>${esc(s)}</option>`).join('')}</select></div>${catEdit}${subEdit}<label class="mut" for="vi-note-${i}">ملاحظة</label><input id="vi-note-${i}" data-vnote="${i}" maxlength="120" value="${esc(it.note)}" placeholder="تفاصيل الحركة"></div>`;
   }).join('');
   return `<div class="card" id="voiceReview" tabindex="-1" style="border:2px solid var(--ac)"><h2>شوف كده صح!</h2><div class="mut" style="margin-bottom:8px">«${esc(voiceText)}» · ${dl(voiceDate)}</div>${voiceReviewStatus ? '<p class="mut" role="status" style="margin:0 0 8px">' + esc(voiceReviewStatus) + '</p>' : ''}${lines}<button type="button" class="go" id="voiceSave" style="margin-top:10px"${voiceSaving ? ' disabled' : ''}>${voiceItems.length === 1 ? 'سجّل الحركة' : 'سجّل الكل'}</button><button type="button" class="btn-sec" id="voiceCancel" style="margin-top:8px;width:100%">إلغاء</button></div>`;
 }
@@ -2578,7 +2617,7 @@ async function commitVoiceItems() {
   if (fam.id !== voiceFamilyId) return;
   const rows = [];
   for (let i = 0; i < (voiceItems || []).length; i++) {
-    const amt = toPiasters(parseFloat(($('#vi-amt-' + i) || {}).value));
+    const amt = toPiasters(numVal('#vi-amt-' + i));
     if (!(amt > 0)) { toast('فيه سطر مبلغه مش صح', 'err'); return; }
     const catChoice = $('#vi-cat-' + i)?.value || '';
     const itemChoice = $('#vi-sub-' + i)?.value || '';
@@ -3054,7 +3093,7 @@ function openSheet(txToEdit) {
 
 async function saveTx() {
   const fam = activeFamily();
-  const amountP = toPiasters(parseFloat($('#f-amt').value));
+  const amountP = toPiasters(numVal('#f-amt'));
   if (!(amountP > 0)) { toast('اكتب مبلغ صح أكبر من صفر', 'err'); return; }
   const date = $('#f-date').value || today(), note = $('#f-note').value.trim();
   const memObj = fam.members.find(m => m.id === $('#f-mem').value) || fam.members[0];
@@ -3311,7 +3350,7 @@ document.addEventListener('click', async e => {
     toast('طلبك اتبعت، استنى موافقة صاحب العيلة', 'ok');
   }
   else if (b.id === 'saveYellowThr') {
-    const v = parseFloat($('#yellowThr').value);
+    const v = numVal('#yellowThr');
     if (!(v > 0)) { toast('اكتب مبلغ أكبر من صفر، أو الغي التنبيه الأصفر', 'err'); return; }
     state.yellowThresholdP = toPiasters(v);
     saveCache(); render(false);
@@ -3404,7 +3443,7 @@ document.addEventListener('click', async e => {
   }
   else if (b.id === 'addRecBtn') {
     const title = ($('#r-title').value || '').trim();
-    const amountP = toPiasters(parseFloat($('#r-amt').value));
+    const amountP = toPiasters(numVal('#r-amt'));
     const freq = $('#r-freq').value;
     const catId = $('#r-cat').value, catObj = fam.cats.find(c => c.id === catId);
     const subName = ($('#r-sub') && $('#r-sub').value) || 'أخرى';
@@ -3468,7 +3507,7 @@ document.addEventListener('click', async e => {
   else if (b.id === 'voiceCancel') { voiceItems = null; voiceText = ''; voiceDate = null; voiceFamilyId = null; voiceReviewStatus = ''; render(false); }
   else if (b.id === 'voiceSave') { await saveVoiceItems(); }
   else if (b.id === 'addBudgetBtn') {
-    const catId = $('#b-cat').value, catObj = fam.cats.find(c => c.id === catId), limitP = toPiasters(parseFloat($('#b-lim').value));
+    const catId = $('#b-cat').value, catObj = fam.cats.find(c => c.id === catId), limitP = toPiasters(numVal('#b-lim'));
     if (!(limitP > 0)) return;
     if (state.mode === 'cloud' && sb) { const newBudgetId = uuid(); fam.budgets.push({ id: newBudgetId, catId, catName: catObj.name, limitP }); saveCache(); render(false); await cloudWriteThenSync({ table: 'budgets', op: 'insert', payload: { id: newBudgetId, family_id: fam.id, category_id: catId, limit_piasters: limitP, created_by: state.cloudUser.id } }, 'اتحفظ على الموبايل وهيتـرفع لما النت يرجع'); announceBudgetAlerts(); }
     else { fam.budgets.push({ id: uuid(), catId, catName: catObj.name, limitP }); saveCache(); render(false); announceBudgetAlerts(); }
@@ -3481,13 +3520,13 @@ document.addEventListener('click', async e => {
   else if (b.id === 'savAddHolding') { const k = $('#sav-kind') ? $('#sav-kind').value : 'gold'; await savingsAddHolding(k === 'silver' ? 'silver' : k === 'asset' ? 'asset' : 'gold'); }
   else if (d.delHolding) { await savingsDelHolding(d.delHolding); }
   else if (b.id === 'savCashSet') {
-    const v = parseFloat($('#sav-cash').value);
+    const v = numVal('#sav-cash');
     if (!(v >= 0)) { toast('اكتب الرصيد اللي في البنك', 'err'); }
     else { await savingsSetCash(toPiasters(v)); toast('السيولة اتظبطت', 'ok'); }
   }
   else if (b.id === 'savManualPrice') { await savingsSetManualPrice(); }
   else if (b.id === 'addDebtBtn') {
-    const person = $('#d-person').value.trim(), totalP = toPiasters(parseFloat($('#d-amt').value));
+    const person = $('#d-person').value.trim(), totalP = toPiasters(numVal('#d-amt'));
     if (!person || !(totalP > 0)) return;
     if (state.mode === 'cloud' && sb) { const newDebtId = uuid(); fam.debts.push({ id: newDebtId, direction: $('#d-dir').value, person, totalP, paidP: 0, date: today(), dueDate: $('#d-due').value || today() }); saveCache(); render(false); await cloudWriteThenSync({ table: 'debts', op: 'insert', payload: { id: newDebtId, family_id: fam.id, direction: $('#d-dir').value, person_name: person, total_piasters: totalP, debt_date: today(), due_date: $('#d-due').value || today(), created_by: state.cloudUser.id, updated_by: state.cloudUser.id } }, 'اتحفظ على الموبايل وهيتـرفع لما النت يرجع'); }
     else { fam.debts.push({ id: uuid(), direction: $('#d-dir').value, person, totalP, paidP: 0, date: today(), dueDate: $('#d-due').value || today() }); saveCache(); render(false); }
@@ -3503,7 +3542,7 @@ document.addEventListener('click', async e => {
     else { fam.debts = fam.debts.filter(x => x.id !== d.delDebt); saveCache(); render(false); }
   }
   else if (b.id === 'addGoalBtn') {
-    const title = $('#g-title').value.trim(), targetP = toPiasters(parseFloat($('#g-target').value));
+    const title = $('#g-title').value.trim(), targetP = toPiasters(numVal('#g-target'));
     if (!title || !(targetP > 0)) return;
     if (state.mode === 'cloud' && sb) { const newGoalId = uuid(); fam.goals.push({ id: newGoalId, title, targetP, savedP: 0, targetDate: $('#g-date').value || today() }); saveCache(); render(false); await cloudWriteThenSync({ table: 'savings_goals', op: 'insert', payload: { id: newGoalId, family_id: fam.id, title, target_piasters: targetP, target_date: $('#g-date').value || today(), created_by: state.cloudUser.id } }, 'اتحفظ على الموبايل وهيتـرفع لما النت يرجع'); }
     else { fam.goals.push({ id: uuid(), title, targetP, savedP: 0, targetDate: $('#g-date').value || today() }); saveCache(); render(false); }
