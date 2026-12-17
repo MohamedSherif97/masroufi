@@ -3430,7 +3430,7 @@ document.addEventListener('click', async e => {
     else { fam.budgets = fam.budgets.filter(x => x.id !== d.delBudget); saveCache(); render(false); }
   }
   else if (b.id === 'savPriceRefresh') { await fetchSavingsPrice(true); toast(savingsPrice() ? 'السعر اتحدّث' : 'مقدرتش أجيب السعر — جرّب تاني أو اكتبه بإيدك', savingsPrice() ? 'ok' : 'err'); }
-  else if (b.id === 'savAddHolding') { await savingsAddHolding($('#sav-kind') && $('#sav-kind').value === 'silver' ? 'silver' : 'gold'); }
+  else if (b.id === 'savAddHolding') { const k = $('#sav-kind') ? $('#sav-kind').value : 'gold'; await savingsAddHolding(k === 'silver' ? 'silver' : k === 'asset' ? 'asset' : 'gold'); }
   else if (d.delHolding) { await savingsDelHolding(d.delHolding); }
   else if (b.id === 'savCashSet') {
     const v = parseFloat($('#sav-cash').value);
