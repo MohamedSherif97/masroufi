@@ -3013,7 +3013,8 @@ function vSavings(fam, items) {
 }
 
 function vPlan(fam, items) {
-  let h = `<div class="subtabs">
+  // تبويبات التخطيط (ميزانيات/متكرر/ديون/أهداف) تخص التخطيط بس — مش بتظهر جوه المدخرات
+  let h = planSub === 'savings' ? '' : `<div class="subtabs">
     <button type="button" class="${planSub === 'budgets' ? 'on' : ''}" data-psub="budgets">🎯 الميزانيات</button>
     <button type="button" class="${planSub === 'rec' ? 'on' : ''}" data-psub="rec">🔁 المتكرر</button>
     <button type="button" class="${planSub === 'debts' ? 'on' : ''}" data-psub="debts">🤝 الديون</button>
@@ -4247,7 +4248,7 @@ document.addEventListener('click', async e => {
   const b = e.target.closest('button'); if (!b) return;
   const d = b.dataset, fam = activeFamily();
   if (d.t === 'sav') { tab = 'plan'; planSub = 'savings'; render(false); scrollTo(0, 0); savingsOpen(); }
-  else if (d.t) { tab = d.t; render(false); scrollTo(0, 0); }
+  else if (d.t) { tab = d.t; if (d.t === 'plan' && planSub === 'savings') planSub = 'budgets'; render(false); scrollTo(0, 0); }
   else if (d.psub) { planSub = d.psub; render(false); if (planSub === 'savings') savingsOpen(); }
   else if (d.gosavings) { tab = 'plan'; planSub = 'savings'; render(false); scrollTo(0, 0); savingsOpen(); }
   else if (d.msub) { moreSub = d.msub; render(false); }
