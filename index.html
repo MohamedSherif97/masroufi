@@ -1915,15 +1915,7 @@ async function loadSavings(fid) {
 }
 
 // ------------------------------ الواجهة ------------------------------
-function savingsSummaryCard(fam) {
-  // المدخرات بقى ليها تبويب في الشريط السفلي — مفيش كارت ليها في الملخص
-  return '';
-  const t = savingsTotals(fam);
-  if (!t.started) {
-    return `<div class="card"><div class="li" style="padding:0"><div class="sp"><h2 style="margin:0">💰 مدخراتك</h2><div class="mut">سجّل اللي بتملكه: ذهب وفضة وسيولة، والتطبيق يجيب سعر النهارده في مصر.</div></div><button type="button" class="btn-sec" data-gosavings="1">افتح</button></div></div>`;
-  }
-  return `<div class="card"><div class="li" style="padding:0"><div class="sp"><h2 style="margin:0">💰 مدخراتك</h2><div class="mut">إجمالي ${fmtExact(t.totalP)} · سيولة ${fmtExact(t.cashP)}${t.loanP ? ' · متسلف ' + fmtExact(t.loanP) : ''}</div></div><button type="button" class="btn-sec" data-gosavings="1">التفاصيل</button></div></div>`;
-}
+// كارت المدخرات اتشال من الملخص — المدخرات ليها تبويب في الشريط السفلي
 
 // ===== نصيحة الشراء =====
 // القاعدة المعلنة (ثابتة ومكتوبة في الكود ومفيش رقم مخترع):
