@@ -756,11 +756,14 @@ function toggleTheme() {
 function periods(fam) {
   const starts = [...new Set(fam.tx.filter(t => !t.deletedAt && t.type === 'in' && t.sal && t.startsPeriod !== false).map(t => t.date))].sort();
   if (!starts.length) return [{ f: '0000-01-01', t: '9999-12-31', l: 'كل المدة', open: true }];
-  return starts.map((d, i) => ({
+  const rows = starts.map((d, i) => ({
     f: d, t: starts[i + 1] || '9999-12-31',
     l: 'من ' + dl(d) + (starts[i + 1] ? ' لحد ' + dl(starts[i + 1]) : ' ← دلوقتي'),
     open: !starts[i + 1]
-  })).reverse();
+  }));
+  // أي حركة قبل أول مرتب ليها فترة خاصة بيها — بدل ما تختفي من كل الشاشات
+  rows.unshift({ f: '0000-01-01', t: starts[0], l: 'قبل أول مرتب', open: false });
+  return rows.reverse();
 }
 function itemsInPeriod(fam, p) {
   return fam.tx.filter(t => !t.deletedAt && t.date >= p.f && t.date < p.t)
@@ -780,10 +783,19 @@ function addMonthsUTC(dateStr, months) {
   first.setUTCDate(Math.min(d, lastDay));
   return first.toISOString().slice(0, 10);
 }
+function lastDayOfMonthUTC(y, m) { return new Date(Date.UTC(y, m, 0)).getUTCDate(); }
 function advanceDueDate(dateStr, freq) {
   if (freq === 'weekly') return addDaysUTC(dateStr, 7);
-  if (freq === 'yearly') return addMonthsUTC(dateStr, 12);
-  return addMonthsUTC(dateStr, 1);
+  const months = freq === 'yearly' ? 12 : 1;
+  const [y, m, d] = dateStr.split('-').map(Number);
+  // ميعاد في آخر يوم الشهر (٣١ يناير مثلاً) لازم يفضل آخر يوم: ٢٨ فبراير بعده ٣١ مارس،
+  // مش ٢٨ مارس. من غير كده الميعاد بينزلق ويقعد على ٢٨ للأبد.
+  if (d === lastDayOfMonthUTC(y, m)) {
+    const first = new Date(Date.UTC(y, m - 1 + months, 1));
+    const yy = first.getUTCFullYear(), mm = first.getUTCMonth() + 1;
+    return new Date(Date.UTC(yy, mm - 1, lastDayOfMonthUTC(yy, mm))).toISOString().slice(0, 10);
+  }
+  return addMonthsUTC(dateStr, months);
 }
 // التأكيد الشهري: «دفعت كذا؟» — يا إما يسجل بالمبلغ اللي يكتبه، يا إما يتخطى الشهر
 async function recConfirmAction(mode) {
@@ -1434,6 +1446,14 @@ async function removePaidExpense(fam, txId) {
   if (state.mode === 'cloud' && sb) { await sb.from('transactions').delete().eq('id', txId); await syncFromSupabase(); }
   else { fam.tx = fam.tx.filter(t => t.id !== txId); saveCache(); render(false); }
 }
+// كل البنود اللي اتعلّمت مدفوعة الشهر ده (بمبلغها وعنوانها) — عشان تفضل ظاهرة في «مدفوع»
+function paidOblList(fam) {
+  const m = paidOblStore(fam);
+  return Object.entries(m).map(([key, v]) => {
+    const o = (typeof v === 'string') ? { cycle: v, txId: null } : (v || {});
+    return Object.assign({ key }, o);
+  }).filter(o => o.txId);
+}
 function paidOblHidden(fam, key, dateStr) {
   const e = paidOblGet(fam, key);
   const cyc = e && e.cycle;
@@ -1470,8 +1490,10 @@ function commitmentsCalc(fam, p) {
   const rows = rec.concat(debt).sort((a, b) => String(a.date || '9999').localeCompare(String(b.date || '9999')));
   const recP = rec.reduce((a, r) => a + r.amountP, 0);
   const debtP = debt.reduce((a, r) => a + r.amountP, 0);
-  const paidP = rows.filter(r => r.hidden).reduce((a, r) => a + r.amountP, 0);
-  return { rows, rec, debt, recP, debtP, totalP: recP + debtP, paidP };
+  // المدفوع الشهر ده من العلامات نفسها — مش من الصفوف، لأن الصف بيسيب الكارت بعد ما يتدفع
+  const paid = paidOblList(fam).filter(o => o.cycle === today().slice(0, 7));
+  const paidP = paid.reduce((a, o) => a + (Number(o.amountP) || 0), 0);
+  return { rows, rec, debt, recP, debtP, totalP: recP + debtP, paidP, paid };
 }
 function vCommitments(fam, p, P, items) {
   const c = commitmentsCalc(fam, p);
@@ -1483,7 +1505,7 @@ function vCommitments(fam, p, P, items) {
   if (!state.commitOpen) {
     // مقفول: الإجمالي بس — مفيش بنود ولا سطر «+ ن التزام كمان»
     h += `<div class="li"><span class="sp mut">الإجمالي</span><b style="font-size:16px">${fmtExact(totalP)}</b></div>`;
-    if (c.paidP > 0) h += `<div class="mut" style="margin-top:4px">منهم ${fmtExact(c.paidP)} مدفوعة خلاص</div>`;
+    if (c.paidP > 0) h += `<div class="mut" style="margin-top:4px">ومدفوع خلاص الشهر ده ${fmtExact(c.paidP)}</div>`;
     h += `</div>`;
     return h;
   }
@@ -1500,13 +1522,13 @@ function vCommitments(fam, p, P, items) {
     c.debt.filter(r => !r.hidden).forEach(r => { h += `<div class="li"><span class="sp">${esc(r.title)}${r.date ? ' · ' + dlLat(r.date) : ''}</span><b>${fmtExact(r.amountP)}</b>${paidBtn(r)}</div>`; });
   }
   h += `<div class="li" style="margin-top:8px;border-top:1px solid var(--line)"><span class="sp">الإجمالي</span><b>${fmtExact(c.recP + c.debtP)}</b></div>`;
-  const paidRows = c.rows.filter(r => r.hidden);
+  const paidRows = c.paid || [];
   if (paidRows.length) {
     h += `<div class="li" style="margin-top:8px;border-top:1px solid var(--line)"><button type="button" class="btn-sec" id="paidOpen" style="flex:1;text-align:start">مدفوع (${paidRows.length}) · ${fmtExact(c.paidP)} ${state.paidOpen ? '▲' : '▼'}</button></div>`;
     if (state.paidOpen) {
-      h += `<div class="mut" style="margin-top:2px">اتسجلوا مصروف في السجل، وبيرجعوا أول شهرهم الجاي. الإجمالي لسه شاملهم.</div>`;
+      h += `<div class="mut" style="margin-top:2px">اتسجلوا مصروف في السجل. «تراجع» بيمسح المصروف ويرجّع الميعاد/الدين زي ما كانوا.</div>`;
       paidRows.forEach(r => {
-        h += `<div class="li" style="opacity:.85"><span class="sp">${esc(r.title)} · ${fmtExact(r.amountP)}${r.catName ? ' · ' + esc(r.catName) : ''}</span><button type="button" class="btn-sec" data-unpaid="${esc(r.key)}" style="flex:0 0 auto;padding:4px 9px;font-size:12px">تراجع</button></div>`;
+        h += `<div class="li" style="opacity:.85"><span class="sp">${esc(r.title || 'بند')} · ${fmtExact(Number(r.amountP) || 0)}${r.catName ? ' · ' + esc(r.catName) : ''}</span><button type="button" class="btn-sec" data-unpaid="${esc(r.key)}" style="flex:0 0 auto;padding:4px 9px;font-size:12px">تراجع</button></div>`;
       });
     }
   }
@@ -2368,7 +2390,8 @@ async function savingsDelHolding(id) {
 }
 async function savingsSetCash(targetP) {
   const fam = activeFamily(); const s = savingsOf(fam);
-  const curP = s.moves.reduce((a, m) => a + (Number(m.amountP) || 0), 0);
+  // الأساس = حركات السيولة بس، زي ما الإجمالي بيحسبها — الديون الخارجية مش جزء من السيولة
+  const curP = s.moves.filter(m => SAVINGS_CASH_KINDS.includes(m.kind)).reduce((a, m) => a + (Number(m.amountP) || 0), 0);
   const deltaP = Math.round(targetP) - curP;
   if (!deltaP) { toast('الرصيد زي ما هو', 'ok'); return; }
   await savingsAddMove(fam, { kind: 'manual', amountP: deltaP, note: 'ظبط رصيد السيولة' });
@@ -4342,16 +4365,74 @@ document.addEventListener('click', async e => {
     if (!row) return;
     const txId = await recordPaidExpense(fam, row.key, row.title, row.amountP, row.date, row.catId, row.subId, row.memId, row.catName);
     if (!txId) return;
-    paidOblSet(fam, row.key, { cycle: String(row.date || today()).slice(0, 7), txId });
+    const mark = { cycle: String(row.date || today()).slice(0, 7), txId, title: row.title, amountP: row.amountP, catName: row.catName || null };
+    let nextTxt = '';
+    if (row.key.indexOf('rec:') === 0) {
+      // المتكرر لازم يتحرك للميعاد الجاي، وإلا يفضل «مستحق» ويتسجل مرتين
+      const r = (fam.recurring || []).find(x => x.id === row.key.slice(4));
+      if (r) {
+        const prevDue = r.nextDueDate;
+        const next = advanceDueDate(prevDue, r.freq || 'monthly');
+        const ended = !!(r.endsOn && next > r.endsOn);
+        mark.prevDue = prevDue; mark.wasActive = r.active !== false;
+        r.nextDueDate = next;
+        if (ended) r.active = false;
+        nextTxt = ended ? ' · دي كانت آخر مرة، المتكرر اوقف لوحده' : ' · الميعاد الجاي ' + dl(next);
+        saveCache();
+        if (state.mode === 'cloud' && sb) {
+          const p = { next_due_date: next };
+          if (ended) p.is_active = false;
+          await rawWrite('recurring_transactions', 'update', p, [['id', r.id], ['family_id', fam.id]]);
+        }
+      }
+    } else if (row.key.indexOf('debt:') === 0) {
+      // الدين لازم ينقص بمقدار اللي اتدفع، وإلا يفضل في دفتر الديون ويتدفع تاني
+      const db = (fam.debts || []).find(x => x.id === row.key.slice(5));
+      if (db) {
+        const before = db.paidP || 0;
+        const after = Math.min(db.totalP || 0, before + row.amountP);
+        mark.debtId = db.id; mark.debtBefore = before;
+        db.paidP = after;
+        nextTxt = after >= (db.totalP || 0) ? ' · الدين خالص' : ' · فاضل ' + fmtExact((db.totalP || 0) - after);
+        saveCache();
+        if (state.mode === 'cloud' && sb) {
+          await rawWrite('debts', 'update', { paid_piasters: after, status: after >= (db.totalP || 0) ? 'settled' : 'open' }, [['id', db.id], ['family_id', fam.id]]);
+        }
+      }
+    }
+    paidOblSet(fam, row.key, mark);
     state.confirmPaid = null;
     render(false);
-    toast(`اتسجل مصروف ${fmtExact(row.amountP)} — ${row.title}`, 'ok');
+    if (state.mode === 'cloud' && sb) { await syncFromSupabase(); render(false); }
+    toast(`اتسجل مصروف ${fmtExact(row.amountP)} — ${row.title}${nextTxt}`, 'ok');
   }
   else if (d.unpaid) {
     const e = paidOblGet(fam, d.unpaid);
     await removePaidExpense(fam, e && e.txId);
+    if (e && e.prevDue) {
+      const r = (fam.recurring || []).find(x => x.id === d.unpaid.slice(4));
+      if (r) {
+        r.nextDueDate = e.prevDue;
+        if (e.wasActive !== false) r.active = true;
+        saveCache();
+        if (state.mode === 'cloud' && sb) {
+          await rawWrite('recurring_transactions', 'update', { next_due_date: e.prevDue, is_active: r.active !== false }, [['id', r.id], ['family_id', fam.id]]);
+        }
+      }
+    }
+    if (e && e.debtId) {
+      const db = (fam.debts || []).find(x => x.id === e.debtId);
+      if (db) {
+        db.paidP = Math.max(0, Number(e.debtBefore) || 0);
+        saveCache();
+        if (state.mode === 'cloud' && sb) {
+          await rawWrite('debts', 'update', { paid_piasters: db.paidP, status: db.paidP >= (db.totalP || 0) ? 'settled' : 'open' }, [['id', db.id], ['family_id', fam.id]]);
+        }
+      }
+    }
     paidOblSet(fam, d.unpaid, null);
     render(false);
+    if (state.mode === 'cloud' && sb) { await syncFromSupabase(); render(false); }
     toast('اتلغى الدفع والمصروف اللي اتسجل معاه', 'ok');
   }
   else if (b.id === 'reportToggle') { state.reportOpen = !state.reportOpen; render(false); }
