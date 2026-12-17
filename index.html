@@ -3139,9 +3139,10 @@ function vSubCard(fam) {
 }
 function vAdminCard() {
   return `<div class="card"><h2>🛠️ الإدارة</h2>
+    <div class="stat-mini" style="margin-bottom:8px"><small>العيل</small><b id="admFams" style="font-size:24px">—</b></div>
     <div class="stats-strip" style="grid-template-columns:1fr 1fr">
       <div class="stat-mini"><small>المستخدمين</small><b id="admUsers">—</b></div>
-      <div class="stat-mini"><small>المشتركين</small><b id="admSubs">—</b></div>
+      <div class="stat-mini"><small>عيل مشتركة</small><b id="admSubs">—</b></div>
     </div>
     <div class="mut" style="margin:12px 0 4px;font-weight:700">طلبات الاشتراك</div>
     <div id="admReqs"><div class="mut">…</div></div>
@@ -3160,6 +3161,7 @@ async function fillAdminCard() {
     const st = (stats && stats.data) || {};
     uEl.textContent = num(Number(st.users) || 0, 0);
     const sEl = document.getElementById('admSubs'); if (sEl) sEl.textContent = num(Number(st.subs) || 0, 0);
+    const fEl = document.getElementById('admFams'); if (fEl) fEl.textContent = num(Number(st.families) || 0, 0);
     const rEl = document.getElementById('admReqs');
     if (rEl) {
       const list = (reqs && reqs.data) || [];
