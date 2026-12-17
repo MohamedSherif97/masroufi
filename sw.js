@@ -1,11 +1,15 @@
-const CACHE_NAME = 'masroufi-cache-v106';
+const CACHE_NAME = 'masroufi-cache-v107';
 const ASSETS = ['./index.html', './manifest.json', './supabase.min.js', './icon-192.png', './icon-512.png', './icon-512-maskable.png', './apple-touch-icon-180.png', './favicon-32.png'];
 // لو الشبكة علّقت (نت ضعيف أو سيرفر نايم) منستناش أكتر من كده وبنفتح من الكاش
 const SHELL_TIMEOUT = 4000;
 
+// بناخد السيطرة على طول، والتحميل المسبق للأصول بيكمل في الخلفية — أول فتح مش بيستنى الـ8 ملفات
 self.addEventListener('install', event => {
+  self.skipWaiting();
   event.waitUntil(
-    caches.open(CACHE_NAME).then(cache => cache.addAll(ASSETS)).then(() => self.skipWaiting())
+    caches.open(CACHE_NAME)
+      .then(cache => Promise.all(ASSETS.map(a => cache.add(a).catch(() => {}))))
+      .catch(() => {})
   );
 });
 
