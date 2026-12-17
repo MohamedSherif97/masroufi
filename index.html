@@ -3315,7 +3315,7 @@ function vMore(fam, p, P, items) {
 }
 
 function render(preserveInput) {
-  try { renderInner(preserveInput); if (state.isAdmin) fillAdminCard(); }
+  try { renderInner(preserveInput); if (state.isAdmin) fillAdminCard(); markVoiceGaps(); }
   catch (e) {
     // أي خطأ في رسم شاشة مينفعش يخلّي التطبيق واقف على "لحظة…"
     console.error('[render]', e);
@@ -3691,9 +3691,30 @@ function voiceCardHtml() {
     const subExtra = it.subOverride ? `<option value="${VOICE_ONE_OFF}"${!it.subName?' selected':''}>${esc(it.subOverride)} (مقترح)</option>` : '';
     const catEdit = it.catOverride && !it.catId ? `<label for="vi-cat-name-${i}">قسم مقترح من التحليل — للحركة دي بس (مش هيتضاف لقايمة الأقسام)</label><input id="vi-cat-name-${i}" data-vcatname="${i}" maxlength="60" value="${esc(it.catOverride)}">` : '';
     const subEdit = it.subOverride && !it.subName ? `<label for="vi-sub-name-${i}">بند مقترح من التحليل — للحركة دي بس (مش هيتضاف للقايمة)</label><input id="vi-sub-name-${i}" data-vsubname="${i}" maxlength="60" value="${esc(it.subOverride)}">` : '';
-    return `<div style="border-top:1px solid var(--line);padding:10px 0"><div class="mut" style="margin-bottom:6px">${head}</div><div class="row voice-review-row"><input aria-label="المبلغ" id="vi-amt-${i}" data-vamt="${i}" type="text" inputmode="decimal" data-money value="${it.amountP ? num(fromPiasters(it.amountP)) : ''}" placeholder="المبلغ"><select aria-label="القسم" id="vi-cat-${i}" data-vcat="${i}">${it.catId || it.catOverride ? '' : '<option value="" selected>اختار القسم</option>'}${catExtra}${cats.map(c => `<option value="${esc(c.id)}"${c.id === it.catId ? ' selected' : ''}>${esc(c.name)}</option>`).join('')}</select><select aria-label="البند" id="vi-sub-${i}" data-vsub="${i}"><option value="">مش متأكد</option>${subExtra}${subs.map(s => `<option value="${esc(s)}"${s === it.subName ? ' selected' : ''}>${esc(s)}</option>`).join('')}</select></div>${catEdit}${subEdit}<label class="mut" for="vi-note-${i}">ملاحظة</label><input id="vi-note-${i}" data-vnote="${i}" maxlength="120" value="${esc(it.note)}" placeholder="تفاصيل الحركة"><label class="mut" for="vi-date-${i}">التاريخ</label><input id="vi-date-${i}" type="date" value="${it.date || voiceDate || ''}"></div>`;
+    return `<div style="border-top:1px solid var(--line);padding:10px 0"><div class="mut" style="margin-bottom:6px">${head}</div><div class="row voice-review-row"><input aria-label="المبلغ" id="vi-amt-${i}" data-vamt="${i}" type="text" inputmode="decimal" data-money value="${it.amountP ? num(fromPiasters(it.amountP)) : ''}" placeholder="المبلغ"><select aria-label="القسم" id="vi-cat-${i}" data-vcat="${i}">${it.catId || it.catOverride ? '' : '<option value="" selected>اختار القسم</option>'}${catExtra}${cats.map(c => `<option value="${esc(c.id)}"${c.id === it.catId ? ' selected' : ''}>${esc(c.name)}</option>`).join('')}</select><select aria-label="البند" id="vi-sub-${i}" data-vsub="${i}"><option value=""${it.subName ? '' : ' selected'}>اختار البند</option>${subExtra}${subs.map(s => `<option value="${esc(s)}"${s === it.subName ? ' selected' : ''}>${esc(s)}</option>`).join('')}</select></div>${catEdit}${subEdit}<label class="mut" for="vi-note-${i}">ملاحظة</label><input id="vi-note-${i}" data-vnote="${i}" maxlength="120" value="${esc(it.note)}" placeholder="تفاصيل الحركة"><label class="mut" for="vi-date-${i}">التاريخ</label><input id="vi-date-${i}" type="date" value="${it.date || voiceDate || ''}"></div>`;
   }).join('');
   return `<div class="card" id="voiceReview" tabindex="-1" style="border:2px solid var(--ac)"><h2>شوف كده صح!</h2><div class="mut" style="margin-bottom:8px">«${esc(voiceText)}» · ${voiceDate ? dl(voiceDate) : 'التاريخ مش واضح — حدده تحت'}</div>${voiceReviewStatus ? '<p class="mut" role="status" style="margin:0 0 8px">' + esc(voiceReviewStatus) + '</p>' : ''}${lines}<button type="button" class="go" id="voiceSave" style="margin-top:10px"${voiceSaving ? ' disabled' : ''}>${voiceItems.length === 1 ? 'سجّل الحركة' : 'سجّل الكل'}</button><button type="button" class="btn-sec" id="voiceCancel" style="margin-top:8px;width:100%">إلغاء</button></div>`;
+}
+function voiceRowsReady() {
+  const n = (voiceItems || []).length;
+  if (!n) return false;
+  for (let i = 0; i < n; i++) {
+    const c = document.getElementById('vi-cat-' + i);
+    const s2 = document.getElementById('vi-sub-' + i);
+    if (!c || !s2 || !c.value || !s2.value) return false;
+    if (c.value === VOICE_ONE_OFF && !(($('#vi-cat-name-' + i) || {}).value || '').trim()) return false;
+    if (s2.value === VOICE_ONE_OFF && !(($('#vi-sub-name-' + i) || {}).value || '').trim()) return false;
+  }
+  return true;
+}
+function markVoiceGaps() {
+  const wrap = document.getElementById('voiceReview');
+  if (!wrap) return;
+  wrap.querySelectorAll('[data-vcat],[data-vsub]').forEach(el => {
+    el.style.borderColor = el.value ? '' : 'var(--r)';
+  });
+  const b = document.getElementById('voiceSave');
+  if (b) { const ready = voiceRowsReady(); b.disabled = !ready; b.textContent = ready ? ((voiceItems || []).length === 1 ? 'سجّل الحركة' : 'سجّل الكل') : 'اختار القسم والبند الأول'; }
 }
 async function saveVoiceItems() {
   if (voiceSaving) return;
@@ -3718,6 +3739,8 @@ async function commitVoiceItems() {
     const category = catChoice===VOICE_ONE_OFF ? ($('#vi-cat-name-' + i)?.value || '').trim() : existingCat?.name || '';
     const item = itemChoice===VOICE_ONE_OFF ? ($('#vi-sub-name-' + i)?.value || '').trim() : itemChoice;
     if (!validVoiceLabel(category) && !existingCat) { toast('اختار قسم أو اكتب اسم قسم صحيح لكل سطر', 'err'); return; }
+    // ممنوع أي حركة تتحفظ من غير بند واضح
+    if (!itemChoice) { toast('اختار البند لكل سطر — مش هينفع يتحفظ «مش متأكد»', 'err'); return; }
     if (itemChoice===VOICE_ONE_OFF && !validVoiceLabel(item)) { toast('اكتب اسم بند صحيح', 'err'); return; }
     const mapped = mapVoiceNames(fam, category, item);
     if (existingCat) { mapped.catId = existingCat.id; mapped.catOverride = ''; }
@@ -5059,6 +5082,7 @@ document.addEventListener('change', e => {
   }
   if (e.target.dataset?.vsub !== undefined) {
     const item = voiceItems?.[e.target.dataset.vsub];
+    setTimeout(markVoiceGaps, 0);
     if (item) { item.subName = e.target.value === VOICE_ONE_OFF ? '' : e.target.value; if (e.target.value !== VOICE_ONE_OFF) item.subOverride = ''; render(false); }
   }
   if (e.target.dataset?.vcat !== undefined) {
