@@ -1358,6 +1358,33 @@ const SAVINGS_MOVE_LABEL = {
 };
 // الحركات اللي بتغيّر السيولة بس. الديون الخارجية بتتسجل جانبها ومش بتلمس المدخرات.
 const SAVINGS_CASH_KINDS = ['init', 'manual', 'loan_out', 'loan_repay', 'sweep'];
+// آراء منشورة عن سوق الذهب والفضة (مصادر حقيقية بتاريخها ولينكها).
+// مفيش توصية من عندنا: بنعرض اللي المصادر قالته، والخلاصة بتتحسب من عددهم.
+const SAVINGS_VIEWS = [
+  { name: 'World Gold Council — Gold Outlook 2027', date: '2026-11-30', dir: 'neutral',
+    url: 'https://www.gold.org/goldhub/research/gold-outlook-2027',
+    view: 'الأساس: تحرك في نطاق ضيق · سيناريو هبوط ١٠–١٥٪ لو الفايدة والدولار فضلوا قويين · سيناريو صعود ١٠–٢٠٪ لو الأوضاع الاقتصادية ساءت (بيقولوا صريح إن دي سيناريوهات مش توقعات)' },
+  { name: 'Commerzbank — Kitco News', date: '2026-12-16', dir: 'up',
+    url: 'https://www.kitco.com/news/article/2026-12-16/gold-recover-4100-2027-silver-outperform-and-hit-50-commerzbank',
+    view: 'ذهب ٤١٠٠ دولار/أونصة بنهاية ٢٠٢٧ · فضة ٥٠ دولار · شايفين الفضة أقوى من الدهب' },
+  { name: 'UBS + استطلاع رويترز (٣٠ محلل) — Canadian Mining Report', date: '2026-11-02', dir: 'up',
+    url: 'https://www.canadianminingreport.com/blog/gold-price-prediction-ubs-sticks-to-5-400-target-for-2027-as-reuters-survey-sees-4-650',
+    view: 'UBS: ٥٤٠٠ دولار بحلول سبتمبر ٢٠٢٧ · متوسط استطلاع رويترز لـ٢٠٢٧: ٤٦٥٠ دولار' },
+  { name: 'MKS PAMP — Metals Daily', date: '2026-12-16', dir: 'up',
+    url: 'https://www.metalsdaily.com/archive/mks-pamp-forecasts-silver-at-53-on-average-in-2027-within-a-range-of-35-to-80/395730',
+    view: 'فضة: متوسط ٥٣ دولار في ٢٠٢٧ داخل نطاق ٣٥–٨٠ · نزول ناحية ٣٥ في النص الأول لو الفيدرالي شدد، وصعود ناحية ٨٠ في التاني لو وقف' },
+  { name: 'القاهرة مباشر (مصري)', date: '2026-12-02', dir: 'up',
+    url: 'https://www.cairomubasher.com/259761',
+    view: 'جولدمان ٤٦٥٠ · UBS ٥٠٠٠ في ديسمبر ٢٠٢٧ · مورجان ستانلي ٥٢٥٠ في الربع الرابع · عيار ٢١ في مصر كان ٥٧٥٥ ج.م للبيع في نفس اليوم' }
+];
+const SAVINGS_VIEWS_AS_OF = '2026-12-17';
+// أسعار سبائك BTC المنشورة (الوطن نقلًا عن جولد بيليون، ١٣ ديسمبر ٢٠٢٦) — المصنعية والدمغة جوّه السعر
+const BTC_BARS = {
+  date: '2026-12-13',
+  url: 'https://www.elwatannews.com/news/details/8416232',
+  prices: { 1: 6941, 2.5: 17165, 5: 34205, 10: 68380, 20: 136720, 50: 341650 }
+};
+const BAR_SIZES = [1, 2.5, 5, 10, 20, 50];
 
 function savingsOf(fam) {
   const f = fam || activeFamily();
@@ -1553,77 +1580,65 @@ async function savingsSetCash(targetP) {
   if (!deltaP) { toast('الرصيد زي ما هو', 'ok'); return; }
   await savingsAddMove(fam, { kind: 'manual', amountP: deltaP, note: 'ظبط رصيد السيولة' });
 }
-async function savingsBorrow(amountP) {
-  const fam = activeFamily();
-  const t = savingsTotals(fam);
-  const wantP = Math.round(amountP || 0);
-  if (!(wantP > 0)) { toast('اكتب المبلغ اللي عايزه', 'err'); return; }
-  // لحد السيولة: استلاف من المدخرات. اللي فوقها: دين خارجي على حد تاني.
-  const fromSavingsP = Math.max(0, Math.min(wantP, t.cashP));
-  const externalP = wantP - fromSavingsP;
-  if (fromSavingsP > 0) {
-    await savingsAddMove(fam, { kind: 'loan_out', amountP: -fromSavingsP, note: 'استلاف قبل المرتب' });
-  }
-  if (externalP > 0) {
-    await savingsAddMove(fam, { kind: 'debt_out', amountP: externalP, note: 'دين خارجي — أكتر من السيولة' });
-  }
-  toast(externalP > 0
-    ? 'اتسلف ' + fmt(fromSavingsP) + ' من المدخرات + ' + fmt(externalP) + ' دين خارجي — الاتنين هيرجعوا مع المرتب'
-    : 'اتسلف ' + fmt(fromSavingsP) + ' من السيولة — هيرجع لوحده مع المرتب', 'ok');
+// ===================== الاستلاف الأوتوماتيك =====================
+// مفيش أي إدخال يدوي: التطبيق بيقارن اللي معاه (دخل الفترة الحالية − مصروفها).
+// لو بقى سالب يبقى اتصرف أكتر من اللي معاه، والجزء السالب بيتسجل استلاف:
+// من السيولة الأول (استلاف من نفسه)، ولو مفيش سيولة يبقى دين خارجي على حد تاني.
+// وأول ما المرتب ينزل، اللي اتسلف بيرجع لوحده.
+function savingsWalletP(fam) {
+  const P = periods(fam);
+  const open = P.find(x => x.open) || P[0];
+  if (!open) return 0;
+  const items = itemsInPeriod(fam, open);
+  const incP = items.filter(t => t.type === 'in').reduce((a, t) => a + (t.amountP || 0), 0);
+  const outP = items.filter(t => t.type === 'out').reduce((a, t) => a + (t.amountP || 0), 0);
+  // السداد في الفترة دي بيطلع من الفلوس اللي معاه برضه
+  const s = savingsOf(fam);
+  const repayP = s.moves
+    .filter(m => (m.kind === 'loan_repay' || m.kind === 'debt_repay') && m.date >= open.f && m.date < open.t)
+    .reduce((a, m) => a + Math.max(0, Number(m.amountP) || 0), 0);
+  return incP - outP - repayP;
 }
-async function savingsRepay(amountP) {
-  const fam = activeFamily();
-  const t = savingsTotals(fam);
-  if (!(amountP > 0)) { toast('اكتب المبلغ', 'err'); return; }
-  if (t.loanP <= 0 && t.extP <= 0) { toast('مفيش استلاف مستحق', 'err'); return; }
-  let budgetP = Math.round(amountP);
-  const payLoanP = Math.min(budgetP, t.loanP);
-  if (payLoanP > 0) {
-    await savingsAddMove(fam, { kind: 'loan_repay', amountP: payLoanP, note: 'رد يدوي' });
-    budgetP -= payLoanP;
-  }
-  const payExtP = Math.min(budgetP, t.extP);
-  if (payExtP > 0) {
-    await savingsAddMove(fam, { kind: 'debt_repay', amountP: payExtP, note: 'رد دين خارجي' });
-  }
-  toast('ردّيت ' + fmt(payLoanP + payExtP), 'ok');
-}
-
-// --------------------- الرد التلقائي من المرتب ---------------------
-async function savingsAutoRepay(fam) {
+async function savingsReconcile(fam) {
   const s = savingsOf(fam);
   const lentP = s.moves.filter(m => m.kind === 'loan_out').reduce((a, m) => a - Math.min(0, Number(m.amountP) || 0), 0);
   const repaidP = s.moves.filter(m => m.kind === 'loan_repay').reduce((a, m) => a + Math.max(0, Number(m.amountP) || 0), 0);
   const extOutP = s.moves.filter(m => m.kind === 'debt_out').reduce((a, m) => a + Math.max(0, Number(m.amountP) || 0), 0);
   const extRepP = s.moves.filter(m => m.kind === 'debt_repay').reduce((a, m) => a + Math.max(0, Number(m.amountP) || 0), 0);
-  let owedSavingsP = lentP - repaidP;
-  let owedExtP = extOutP - extRepP;
-  if (owedSavingsP <= 0 && owedExtP <= 0) return;
-  const dates = s.moves.filter(m => m.kind === 'loan_out' || m.kind === 'debt_out').map(m => m.date).sort();
-  const firstBorrow = dates[0] || today();
-  const used = new Set(s.moves.filter(m => (m.kind === 'loan_repay' || m.kind === 'debt_repay') && m.salaryKey).map(m => m.salaryKey));
-  const salaries = fam.tx
-    .filter(t => !t.deletedAt && t.type === 'in' && t.sal && t.date >= firstBorrow)
-    .sort((a, b) => (a.date < b.date ? -1 : a.date > b.date ? 1 : (a.ts || 0) - (b.ts || 0)));
-  for (const t of salaries) {
-    if (owedSavingsP <= 0 && owedExtP <= 0) break;
-    const key = t.idempotencyKey || t.id;
-    if (!key || used.has(key)) continue;
-    let budgetP = Number(t.amountP) || 0;
-    if (!(budgetP > 0)) continue;
-    let paidP = 0;
-    // الأول فلوس المدخرات اللي اتسلفت، وبعدين الدين الخارجي
-    const payLoanP = Math.min(owedSavingsP, budgetP);
-    if (payLoanP > 0) {
-      await savingsAddMove(fam, { kind: 'loan_repay', amountP: payLoanP, date: t.date, note: 'ردّ تلقائي من المرتب', salaryKey: key });
-      owedSavingsP -= payLoanP; budgetP -= payLoanP; paidP += payLoanP;
+  let owedSavingsP = Math.max(0, lentP - repaidP);
+  let owedExtP = Math.max(0, extOutP - extRepP);
+  const walletP = savingsWalletP(fam);
+  const deficitP = Math.max(0, -walletP);
+  const owedP = owedSavingsP + owedExtP;
+
+  if (deficitP > owedP) {
+    // محتاج يستلف أكتر
+    let needP = deficitP - owedP;
+    const t = savingsTotals(fam);
+    const fromSavingsP = Math.min(needP, Math.max(0, t.cashP));
+    if (fromSavingsP > 0) {
+      await savingsAddMove(fam, { kind: 'loan_out', amountP: -fromSavingsP, note: 'استلاف تلقائي — الفلوس خلصت' });
+      needP -= fromSavingsP;
     }
-    const payExtP = Math.min(owedExtP, budgetP);
-    if (payExtP > 0) {
-      await savingsAddMove(fam, { kind: 'debt_repay', amountP: payExtP, date: t.date, note: 'ردّ تلقائي من المرتب', salaryKey: key });
-      owedExtP -= payExtP; budgetP -= payExtP; paidP += payExtP;
+    if (needP > 0) {
+      await savingsAddMove(fam, { kind: 'debt_out', amountP: needP, note: 'دين خارجي — مفيش سيولة' });
     }
-    if (paidP > 0) { used.add(key); toast('رجّعت ' + fmt(paidP) + ' من المرتب (مدخرات + ديون)', 'ok'); }
+    toast('الفلوس خلصت: التطبيق سجّل استلاف ' + fmt(deficitP - owedP), 'ok');
+  } else if (owedP > deficitP) {
+    // معاه فلوس تاني (المرتب نزل): بيرجّع اللي عليه، وبس اللي معاه يقدر عليه
+    let payP = Math.min(owedP - deficitP, Math.max(0, walletP));
+    if (payP > 0) {
+      const payLoanP = Math.min(payP, owedSavingsP);
+      if (payLoanP > 0) {
+        await savingsAddMove(fam, { kind: 'loan_repay', amountP: payLoanP, note: 'رد تلقائي — رجع للمدخرات' });
+        owedSavingsP -= payLoanP; payP -= payLoanP;
+      }
+      const payExtP = Math.min(payP, owedExtP);
+      if (payExtP > 0) {
+        await savingsAddMove(fam, { kind: 'debt_repay', amountP: payExtP, note: 'رد تلقائي للدين الخارجي' });
+      }
+      toast('رجّعت ' + fmt(Math.min(owedP - deficitP, Math.max(0, walletP))) + ' تلقائي', 'ok');
+    }
   }
 }
 
@@ -1665,7 +1680,7 @@ async function savingsTick() {
   if (!fam || !fam.savings) return;
   savingsTickBusy = true;
   try {
-    await savingsAutoRepay(fam);
+    await savingsReconcile(fam);
     await savingsSweep(fam);
   } catch (e) { console.warn('[savings]', e); }
   finally { savingsTickBusy = false; }
@@ -1706,6 +1721,36 @@ function savingsSummaryCard(fam) {
   return `<div class="card"><div class="li" style="padding:0"><div class="sp"><h2 style="margin:0">💰 مدخراتك</h2><div class="mut">إجمالي ${fmtExact(t.totalP)} · سيولة ${fmtExact(t.cashP)}${t.loanP ? ' · متسلف ' + fmtExact(t.loanP) : ''}</div></div><button type="button" class="btn-sec" data-gosavings="1">التفاصيل</button></div></div>`;
 }
 
+function savingsAdviceCard(fam, t) {
+  const ups = SAVINGS_VIEWS.filter(v => v.dir === 'up').length;
+  const neutrals = SAVINGS_VIEWS.filter(v => v.dir === 'neutral').length;
+  const g24 = savingsGram('24');
+  const cashP = t.cashP;
+  let bars = '';
+  if (g24 && cashP > 0) {
+    const perGramP = toPiasters(g24);
+    const grams = cashP / perGramP;
+    bars = `<div class="li" style="padding:0 0 8px"><span class="sp">بسيولتك (${fmtExact(cashP)}) تقدر تشتري حوالي</span><b>${grams.toLocaleString('ar-EG', { maximumFractionDigits: 2 })} جرام</b></div>` +
+      BAR_SIZES.map(size => {
+        const oneP = Math.round(size * perGramP);
+        const n = Math.floor(cashP / oneP);
+        const leftP = cashP - n * oneP;
+        return `<div class="li"><span class="sp">سبيكة ${size.toLocaleString('ar-EG')} جرام</span><b>${n} سبيكة${n > 0 ? ' · فاضل ' + fmt(leftP) : ' · مش كفاية'}</b></div>`;
+      }).join('') +
+      `<div class="mut" style="margin-top:6px">الحساب ده <b>تقديري بسعر الجرام قبل المصنعية</b> (${fmtExact(toPiasters(g24))} للجرام عيار ٢٤).<br>أسعار سبائك BTC المنشورة يوم ${esc(dl(BTC_BARS.date))} (المصنعية والدمغة جوّه السعر): ١ جم ${fmt(toPiasters(BTC_BARS.prices[1]))} · ٢.٥ جم ${fmt(toPiasters(BTC_BARS.prices[2.5]))} · ٥ جم ${fmt(toPiasters(BTC_BARS.prices[5]))} · ١٠ جم ${fmt(toPiasters(BTC_BARS.prices[10]))} · ٢٠ جم ${fmt(toPiasters(BTC_BARS.prices[20]))} · ٥٠ جم ${fmt(toPiasters(BTC_BARS.prices[50]))}<br><a href="${esc(BTC_BARS.url)}" target="_blank" rel="noopener">المصدر: الوطن نقلًا عن جولد بيليون</a></div>`;
+  } else {
+    bars = `<div class="empty">محتاج سعر الجرام والسيولة الأول عشان أحسبلك السبايك.</div>`;
+  }
+  return `<div class="card"><h2>💡 نصيحتي ليك</h2>
+    <div class="note" style="margin-bottom:10px">الخلاصة من ${SAVINGS_VIEWS.length} مصادر منشورة تحت: ${ups} منهم شايفين صعود في ٢٠٢٧${neutrals ? '، و' + neutrals + ' شايف الأساس استقرار في نطاق' : ''}. اللي شايفين مخاطر بيقولوا الهبوط ممكن ١٠–١٥٪ لو الفايدة والدولار فضلوا قويين. دي خلاصة آراء منشورة — مش توصية شخصية ومش ضمان.</div>
+    <h3 style="margin:6px 0">🪙 سبايك بسيولتك</h3>
+    ${bars}
+    <h3 style="margin:14px 0 6px">📰 الآراء المنشورة</h3>
+    ${SAVINGS_VIEWS.map(v => `<div style="padding:8px 0;border-top:1px solid var(--line)"><div style="font-weight:700">${esc(v.name)} · ${esc(dl(v.date))}</div><div class="mut" style="margin-top:2px">${esc(v.view)}</div><a class="mut" href="${esc(v.url)}" target="_blank" rel="noopener" style="word-break:break-all">${esc(v.url)}</a></div>`).join('')}
+    <div class="mut" style="margin-top:8px">آخر تحديث للآراء: ${esc(dl(SAVINGS_VIEWS_AS_OF))} · المصادر دي مش بتتحدّث لوحدها في التطبيق، ولو مصدر مش متاح مش بنخترع رقم بداله.</div>
+  </div>`;
+}
+
 function vSavings(fam, items) {
   const t = savingsTotals(fam);
   const s = savingsOf(fam);
@@ -1715,16 +1760,13 @@ function vSavings(fam, items) {
 
   const frozenP = t.goldP + t.silverP;
   let h = `<div class="card hero">
-    <small>إجمالي المدخرات — اللي موجود فعلاً</small>
+    <small>إجمالي المدخرات</small>
     <div class="big">${fmtExact(t.totalP)}</div>
-    <div style="margin-top:12px;line-height:1.9">
-      <div><b>الأصول المجمّدة:</b> ${fmtExact(frozenP)} <span style="opacity:.8">(ذهب ${fmt(t.goldP)} + فضة ${fmt(t.silverP)})</span></div>
-      <div><b>السيولة:</b> ${fmtExact(t.cashP)} <span style="opacity:.8">— أي فلوس سايلة في البنك أو البيت</span></div>
+    <div class="row" style="margin-top:12px;gap:10px">
+      <div class="kpi"><small>مجمّد</small>${fmtExact(frozenP)}</div>
+      <div class="kpi in"><small>سيولة</small>${fmtExact(t.cashP)}</div>
     </div>
-    ${t.loanP ? `<div class="hero-meta" style="margin-top:10px"><span>متسلف من المدخرات: ${fmtExact(t.loanP)} — هيرجع من المرتب</span></div>` : ''}
-    ${t.extP ? `<div class="mut" style="margin-top:6px;color:#fff;opacity:.9">+ دين خارجي ${fmtExact(t.extP)} على حد تاني — بيتسدد من المرتب</div>` : ''}
-    ${t.unpriced ? `<div class="mut" style="margin-top:6px;color:#fff;opacity:.9">⚠️ ${t.unpriced} حيازة من غير سعر — قيمتها مش محسوبة فوق.</div>` : ''}
-    ${t.buyP !== t.totalP ? `<div class="mut" style="margin-top:6px;color:#fff;opacity:.9">لو بعت الذهب والفضة النهارده بسعر الشراء: ${fmtExact(t.buyP)}</div>` : ''}
+    ${t.unpriced ? `<div class="mut" style="margin-top:8px;color:#fff;opacity:.9">⚠️ ${t.unpriced} حيازة من غير سعر — مش محسوبة فوق.</div>` : ''}
   </div>`;
 
   h += `<div class="card"><div class="li" style="padding:0"><h2 class="sp" style="margin:0">💵 سعر النهارده في مصر</h2><button type="button" class="btn-sec" id="savPriceRefresh">حدّث</button></div>`;
@@ -1745,6 +1787,7 @@ function vSavings(fam, items) {
     <button type="button" class="btn-sec" id="savManualPrice" style="margin-top:8px">احفظ السعر اليدوي</button></details>`;
   h += `</div>`;
 
+  h += savingsAdviceCard(fam, t);
   h += `<div class="card"><h2>🪙 اللي بتملكه</h2>`;
   if (!s.holdings.length) h += `<div class="empty">لسه مضفتش ذهب ولا فضة.</div>`;
   else h += s.holdings.map(x => {
@@ -1764,12 +1807,12 @@ function vSavings(fam, items) {
     <div class="mut" style="margin-top:6px">اكتب الرصيد الحقيقي والتطبيق يحسب الفرق لوحده. وفايض أي فترة تخلص بيتحوّل هنا لوحده.</div>
   </div>`;
 
-  h += `<div class="card"><h2>🤝 استلاف</h2>
+  const walletP = savingsWalletP(fam);
+  h += `<div class="card"><h2>🤝 الاستلاف — أوتوماتيك</h2>
+    <div class="li"><span class="sp">الفلوس اللي معاك دلوقتي</span><b style="color:${walletP < 0 ? 'var(--r)' : 'var(--g)'}">${walletP < 0 ? '−' + fmtExact(Math.abs(walletP)) : fmtExact(walletP)}</b></div>
     <div class="li"><span class="sp">متسلف من المدخرات</span><b>${fmtExact(t.loanP)}</b></div>
     <div class="li"><span class="sp">دين خارجي على حد تاني</span><b>${fmtExact(t.extP)}</b></div>
-    <div class="mut" style="margin-top:6px">لحد السيولة بيتسحب من المدخرات (والذهب والفضة متجمّدين ومش بنسحب منهم). اللي فوق السيولة بيتسجل دين خارجي لوحده. الاتنين بيرجعوا لوحدهم أول ما المرتب ينزل.</div>
-    <div class="row" style="margin-top:10px"><input id="sav-loan-amt" type="number" inputmode="decimal" placeholder="مبلغ الاستلاف"><button type="button" class="btn-ok" id="savBorrow">استلف</button></div>
-    <div class="row" style="margin-top:8px"><input id="sav-repay-amt" type="number" inputmode="decimal" placeholder="مبلغ الرد"><button type="button" class="btn-sec" id="savRepay">ردّ</button></div>
+    <div class="mut" style="margin-top:6px">مش محتاج تكتب حاجة. لو الفلوس خلصت والرصيد بقى سالب، التطبيق بيسحب من السيولة الأول، ولو مفيش سيولة بيسجّل الباقي دين خارجي. أول ما المرتب ينزل، اللي اتسلف بيرجع لوحده.</div>
   </div>`;
 
   const moves = s.moves.slice().sort((a, b) => ((b.date || '') > (a.date || '') ? 1 : (b.date || '') < (a.date || '') ? -1 : (b.createdAt || 0) - (a.createdAt || 0))).slice(0, 12);
@@ -3145,8 +3188,6 @@ document.addEventListener('click', async e => {
     if (!(v >= 0)) { toast('اكتب الرصيد اللي في البنك', 'err'); }
     else { await savingsSetCash(toPiasters(v)); toast('السيولة اتظبطت', 'ok'); }
   }
-  else if (b.id === 'savBorrow') { await savingsBorrow(toPiasters(parseFloat($('#sav-loan-amt').value))); }
-  else if (b.id === 'savRepay') { await savingsRepay(toPiasters(parseFloat($('#sav-repay-amt').value))); }
   else if (b.id === 'savManualPrice') { await savingsSetManualPrice(); }
   else if (b.id === 'addDebtBtn') {
     const person = $('#d-person').value.trim(), totalP = toPiasters(parseFloat($('#d-amt').value));
