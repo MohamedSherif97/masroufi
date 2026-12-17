@@ -1612,7 +1612,10 @@ function savingsZakatCard(fam, t) {
     z.cfg = z2.cfg; z.hawlEnd = z2.hawlEnd; z.daysLeft = z2.daysLeft;
   }
   const due = z.reached && z.daysLeft != null && z.daysLeft <= 0;
-  const b = (key, label) => `<button type="button" class="${z.cfg.basis === key ? 'go' : 'btn-sec'}" data-zakat-basis="${key}" style="flex:1;padding:7px 6px;font-size:12.5px">${label}</button>`;
+  const b = (key, label) => {
+    const on = z.cfg.basis === key;
+    return `<button type="button" class="btn-sec" data-zakat-basis="${key}" style="flex:1;padding:7px 6px;font-size:12.5px${on ? ';border-color:var(--g);color:var(--g);font-weight:800' : ''}">${label}${on ? ' ✓' : ''}</button>`;
+  };
   let h = `<div class="card"><h2>🕌 الزكاة</h2>`;
   if (due) h += `<div class="alert-banner">حان وقت الزكاة — ${fmtExact(z.zakatP)}</div>`;
   h += `<div class="li"><span class="sp">الأموال اللي عليها زكاة</span><b>${fmtExact(z.baseP)}</b></div>`;
