@@ -1547,6 +1547,14 @@ function savingsGram(karat, basis) {
   const v = (basis && row[basis]) || row.ask || row.mid;
   return v > 0 ? v : null;
 }
+// سعر جرام السوق (LivePriceofGold) — الجرامات بتتسعّر من السوق، والسبائك بس من BTC
+function savingsMarketGram(karat) {
+  const p = savingsPrice();
+  const row = p && p.gold ? p.gold[String(karat)] : null;
+  if (!row) return null;
+  const v = row.ask || row.mid;
+  return v > 0 ? v : null;
+}
 function savingsBtcBar(size, side) {
   const p = savingsPrice();
   const bars = p && p.btc && p.btc.bars;
@@ -2038,8 +2046,8 @@ function savingsAdviceCard(fam, t) {
           return `<div class="li"><span class="sp">سبيكة ${sizeLbl(size)} جرام · ${fmtExact(oneP)}</span><b>${inPlan ? num(inPlan.n, 0) + ' في الخطة' : 'متاحة'}</b></div>`;
         }).join('')
         : '';
-      const g21 = savingsGram('21', 'ask');
-      const g18 = savingsGram('18', 'ask');
+      const g21 = savingsMarketGram('21');
+      const g18 = savingsMarketGram('18');
       const gramRow = (label, v, note) => v
         ? `<div class="li"><span class="sp">جرامات عيار ${label} بسعر الشراء</span><b>${num(cashP / toPiasters(v))} جرام${note ? ' <span class="mut">' + note + '</span>' : ''}</b></div>`
         : '';
@@ -2060,8 +2068,9 @@ function savingsAdviceCard(fam, t) {
         </div>`;
       }
       bars = `<div class="mut" style="margin-bottom:6px">${head}</div>` + rows +
+        `<div class="mut" style="margin-top:8px">الجرامات بسعر السوق</div>` +
         gramRow('٢١', g21) +
-        gramRow('١٨', g18, '(محسوب من سعر عيار ٢٤ في نفس جدول BTC)') +
+        gramRow('١٨', g18) +
         calc +
         `<div class="mut" style="margin-top:6px">أسعار السبائك من BTC${(savingsPrice() || {}).btc && savingsPrice().btc.readAt ? ' · قرأتها ' + esc(savingsAgo(new Date(savingsPrice().btc.readAt).getTime())) : ''}</div>`;
     } else {
