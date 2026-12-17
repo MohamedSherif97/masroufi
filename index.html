@@ -213,7 +213,7 @@ label{display:block;font-size:12px;color:var(--mut);margin:10px 0 4px;font-weigh
 .note{background:var(--bg);border:1px solid var(--line);border-radius:14px;padding:12px 14px;font-size:12.5px;color:var(--mut);line-height:1.7}
 .chk{display:flex;align-items:center;gap:8px;margin-top:10px;font-size:13.5px;cursor:pointer}
 .chk input{width:auto}
-.toast{position:fixed;top:14px;inset-inline:14px;max-width:520px;margin:0 auto;z-index:50;border-radius:14px;padding:11px 14px;font-size:13px;font-weight:700;box-shadow:var(--sh)}
+.toast{position:fixed;top:calc(76px + env(safe-area-inset-top,0px));inset-inline:14px;max-width:520px;margin:0 auto;z-index:50;border-radius:14px;padding:11px 14px;font-size:13px;font-weight:700;box-shadow:var(--sh)}
 .toast.err{background:var(--rs);color:var(--r);border:1px solid rgba(225,29,72,.25)}
 .toast.ok{background:var(--gs);color:var(--g);border:1px solid rgba(22,163,74,.25)}
 .alert-pop{position:fixed;top:14px;inset-inline:14px;max-width:520px;margin:0 auto;z-index:60;border-radius:16px;padding:12px 14px;font-size:13px;font-weight:700;background:var(--ws);color:var(--w);border:1px solid rgba(217,119,6,.35);box-shadow:var(--sh)}
@@ -778,7 +778,7 @@ function periods(fam) {
   if (!starts.length) return [{ f: '0000-01-01', t: '9999-12-31', l: 'كل المدة', open: true }];
   const rows = starts.map((d, i) => ({
     f: d, t: starts[i + 1] || '9999-12-31',
-    l: 'من ' + dl(d) + (starts[i + 1] ? ' لحد ' + dl(starts[i + 1]) : ' ← دلوقتي'),
+    l: 'من ' + dl(d) + (starts[i + 1] ? ' لحد ' + dl(starts[i + 1]) : ' لحد النهارده'),
     open: !starts[i + 1]
   }));
   // أي حركة قبل أول مرتب ليها فترة خاصة بيها — بدل ما تختفي من كل الشاشات
@@ -1572,7 +1572,7 @@ function vCommitments(fam, p, P, items) {
   const rows = c.rows, totalP = c.totalP;
   state.commitRows = rows;
   let h = `<div class="card"><div class="li" style="padding:0"><h2 class="sp" style="margin:0">💸 مطلوب منك</h2><button type="button" class="btn-sec" id="commitToggle">${state.commitOpen ? 'إخفاء' : 'تفاصيل'}</button></div>`;
-  if (!rows.length) { h += `<div class="mut">مفيش مطلوب منك في الفترة دي.</div></div>`; return h; }
+  if (!rows.length) return '';   // كارت فاضي مالوش لازمة
   const visRows = rows.filter(r => !r.hidden);
   if (!state.commitOpen) {
     // مقفول: الإجمالي بس — مفيش بنود ولا سطر «+ ن التزام كمان»
@@ -1657,7 +1657,7 @@ function vSum(fam, p, P, items) {
       <div class="kpi out"><small>اللي صرفته</small>${fmtExact(outP)}</div>
     </div>
     <div class="hero-prog"><i style="width:${Math.min(100, ratio)}%"></i></div>
-    <div class="hero-meta"><span>صرفت ${ratio}% من الدخل</span><span>${items.length} حركة</span></div>
+    <div class="hero-meta"><span>${incP > 0 ? 'صرفت ' + ratio + '% من الدخل' : (outP > 0 ? 'مصروف من غير دخل مسجّل' : 'لسه مسجلتش دخل — سجّل دخلك الأول')}</span><span>${items.length} حركة</span></div>
   </div>`;
 
   // كارت المدخرات اتشال من الملخص
@@ -1685,7 +1685,7 @@ function vSum(fam, p, P, items) {
   const dailyAvgP = Math.round(outToDateP / elapsedDays);
   const projectedP = dailyAvgP * 30;
   const prevP = P[pi + 1] ? itemsInPeriod(fam, P[pi + 1]).filter(t => t.type === 'out').reduce((a, t) => a + t.amountP, 0) : null;
-  let cmpTxt = 'مفيش فترة قبلها';
+  let cmpTxt = '';
   if (prevP !== null && prevP > 0) {
     const diffPct = Math.round(((outP - prevP) / prevP) * 100);
     cmpTxt = (diffPct > 0 ? 'أكتر بـ ' + diffPct : 'أقل بـ ' + Math.abs(diffPct)) + '%';
@@ -1694,7 +1694,7 @@ function vSum(fam, p, P, items) {
   h += `<div class="stats-strip">
     <div class="stat-mini"><small>بتصرف في اليوم تقريباً</small><b>${fmt(dailyAvgP)}</b></div>
     ${elapsedDays >= 3 ? `<div class="stat-mini"><small>لو كملت بنفس المعدل (تقدير)</small><b>~${fmt(projectedP)}</b></div>` : ''}
-    <div class="stat-mini"><small>مقارنة بالمرة اللي فاتت</small><b>${esc(cmpTxt)}</b></div>
+    ${cmpTxt ? `<div class="stat-mini"><small>مقارنة بالفترة اللي فاتت</small><b>${esc(cmpTxt)}</b></div>` : ''}
   </div>`;
 
   const cats = sumByPiasters(outs, t => t.cat);
@@ -1926,10 +1926,10 @@ function savingsAgo(ts) {
   if (!ts) return 'مش معروف';
   const m = Math.floor((Date.now() - ts) / 60000);
   if (m < 1) return 'دلوقتي';
-  if (m < 60) return 'من ' + m + ' دقيقة';
+  if (m < 60) return 'قبل ' + m + ' دقيقة';
   const h = Math.floor(m / 60);
-  if (h < 24) return 'من ' + h + ' ساعة';
-  return 'من ' + Math.floor(h / 24) + ' يوم';
+  if (h < 24) return 'قبل ' + h + ' ساعة';
+  return 'قبل ' + Math.floor(h / 24) + ' يوم';
 }
 function savingsQuotedText(p) {
   if (!p || !p.quotedAt) return 'مش معروف';
@@ -2939,7 +2939,7 @@ function vSavings(fam, items) {
   h += savingsZakatCard(fam, t);
 
   const walletP = savingsWalletP(fam);
-  h += `<div class="card"><h2>🤝 الاستلاف — أوتوماتيك</h2>
+  h += `<div class="card"><h2>🤝 لو استلفت من حد</h2>
     <div class="li"><span class="sp">الفلوس اللي معاك دلوقتي</span><b style="color:${walletP < 0 ? 'var(--r)' : 'var(--g)'}">${walletP < 0 ? '−' + fmtExact(Math.abs(walletP)) : fmtExact(walletP)}</b></div>
     <div class="li"><span class="sp">متسلف من المدخرات</span><b>${fmtExact(t.loanP)}</b></div>
     <div class="li"><span class="sp">دين خارجي على حد تاني</span><b>${fmtExact(t.extP)}</b></div>
@@ -3098,7 +3098,7 @@ function vMore(fam, p, P, items) {
   h += `<div class="card"><h2>لون الفلوس في الشاشة الرئيسية</h2>
     <p class="mut">الأخضر معناها لسه فيه فلوس من المرتب، والأحمر معناها المرتب خلص وبقيت بتستلف. ولو عايز تنبيه أصفر قبل ما يخلص، حدد المبلغ اللي تحتّه يبقى أصفر.</p>
     <label for="yellowThr">نبّهني بالأصفر لما يفضل من المرتب أقل من</label>
-    <div class="add" style="margin-top:0"><input id="yellowThr" type="text" inputmode="decimal" data-money placeholder="مثلاً: 500" value="${state.yellowThresholdP ? esc(num(fromPiasters(state.yellowThresholdP))) : ''}"><button type="button" id="saveYellowThr">حفظ</button></div>
+    <div class="add" style="margin-top:0"><input id="yellowThr" type="text" inputmode="decimal" data-money placeholder="مثلاً: 500" value="${state.yellowThresholdP ? esc(num(fromPiasters(state.yellowThresholdP))) : ''}"><button type="button" id="saveYellowThr">احفظ الحد</button></div>
     <div class="mut" style="margin-top:8px">${state.yellowThresholdP ? 'التنبيه الأصفر شغال لحد ' + fmt(state.yellowThresholdP) + ' — تحت كده اللون يبقى أصفر.' : 'مفيش حد أصفر متظبط، يعني أخضر وأحمر بس.'}</div>
     ${state.yellowThresholdP ? '<button type="button" class="btn-sec" id="clearYellowThr" style="width:100%;margin-top:8px">إلغاء التنبيه الأصفر</button>' : ''}
   </div>`;
@@ -3108,7 +3108,7 @@ function vMore(fam, p, P, items) {
   </div>`;
   h += `<div class="card"><h2>🏠 اسم العيلة</h2>
     <div class="li"><span class="sp mut">الاسم الحالي</span><b>${esc(fam.name)}</b></div>
-    <div class="add" style="margin-top:8px"><input id="famNameEdit" value="${esc(fam.name)}" placeholder="اكتب الاسم الجديد"><button type="button" id="saveFamNameBtn">حفظ</button></div>
+    <div class="add" style="margin-top:8px"><input id="famNameEdit" value="${esc(fam.name)}" placeholder="اكتب الاسم الجديد"><button type="button" id="saveFamNameBtn">احفظ الاسم</button></div>
     <div class="mut" style="margin-top:6px">الاسم ده اللي بيظهر في أول الشاشة الرئيسية.</div>
   </div>`;
 
@@ -3323,6 +3323,7 @@ function setTy(t) {
   $('#f-in').style.display = t === 'in' ? '' : 'none';
   if (t === 'in') syncSalUi();
   const g = $('#save'); g.textContent = editId ? 'حفظ التعديل' : (t === 'out' ? 'حفظ المصروف' : 'حفظ الدخل');
+  const noteInp = $('#f-note'); if (noteInp) noteInp.placeholder = t === 'in' ? 'مثلاً: مرتب ديسمبر' : 'مثلاً: فاتورة الكهربا';
   const ml = $('#f-mem-label'); if (ml) ml.textContent = t === 'out' ? 'مين اللي صرف' : 'مين اللي قبض';
   g.className = 'go' + (t === 'in' ? ' i' : '');
 }
@@ -4181,7 +4182,7 @@ function applyPendingTx(fam, tx, editId) {
 
 function toast(msg, kind) {
   const d = document.createElement('div'); d.className = 'toast ' + (kind === 'ok' ? 'ok' : 'err');
-  d.textContent = msg; document.body.appendChild(d); setTimeout(() => d.remove(), 3200);
+  d.textContent = msg; document.body.appendChild(d); setTimeout(() => d.remove(), 3500);
 }
 
 document.addEventListener('click', async e => {
