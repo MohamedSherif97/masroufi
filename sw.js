@@ -1,4 +1,4 @@
-const CACHE_NAME = 'masroufi-cache-v40';
+const CACHE_NAME = 'masroufi-cache-v41';
 const ASSETS = ['./index.html', './manifest.json', './supabase.min.js', './icon-192.png', './icon-512.png', './icon-512-maskable.png', './apple-touch-icon-180.png', './favicon-32.png'];
 // لو الشبكة علّقت (نت ضعيف أو سيرفر نايم) منستناش أكتر من كده وبنفتح من الكاش
 const SHELL_TIMEOUT = 4000;
@@ -14,6 +14,9 @@ self.addEventListener('activate', event => {
     caches.keys()
       .then(keys => Promise.all(keys.filter(k => k !== CACHE_NAME).map(k => caches.delete(k))))
       .then(() => self.clients.claim())
+      // نسخة جديدة خدت السيطرة: بنعمل reload للصفحات المفتوحة مرة واحدة عشان تشتغل بالكود الجديد
+      .then(() => self.clients.matchAll({ type: 'window' }))
+      .then(cs => Promise.all(cs.map(c => { try { return c.navigate(c.url).catch(() => {}); } catch (_) { return null; } })))
   );
 });
 
