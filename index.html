@@ -1484,7 +1484,9 @@ function vCommitments(fam, p, P, items) {
     return h;
   }
   // مفتوح: كل بند بالتاريخ والنوع، ومجموع كل نوع، والمجموعين لازم يساووا الرقم اللي فوق
-  const paidBtn = r => `<button type="button" class="btn-sec" data-paid="${esc(r.key)}" style="flex:0 0 auto;padding:4px 9px;font-size:12px">✓ دفعت</button>`;
+  const paidBtn = r => (state.confirmPaid === r.key)
+    ? `<span style="display:flex;gap:6px;flex:0 0 auto"><button type="button" class="btn-ok" data-paid-yes="${esc(r.key)}" style="padding:4px 9px;font-size:12px">أيوه، ${fmtExact(r.amountP)}</button><button type="button" class="btn-sec" id="paidNo" style="padding:4px 9px;font-size:12px">لأ</button></span>`
+    : `<button type="button" class="btn-sec" data-paid="${esc(r.key)}" style="flex:0 0 auto;padding:4px 9px;font-size:12px">✓ دفعت</button>`;
   if (c.rec.length) {
     h += `<div class="li" style="margin-top:8px"><span class="sp"><b>مصاريف متكررة</b></span><b>${fmtExact(c.recP)}</b></div>`;
     c.rec.filter(r => !r.hidden).forEach(r => { h += `<div class="li"><span class="sp">${esc(r.title)}${r.date ? ' · ' + dlLat(r.date) : ''}</span><b>${fmtExact(r.amountP)}</b>${paidBtn(r)}</div>`; });
@@ -4317,13 +4319,16 @@ document.addEventListener('click', async e => {
   }
   else if (b.id === 'savManualPrice') { await savingsSetManualPrice(); }
   else if (b.id === 'commitToggle') { state.commitOpen = !state.commitOpen; render(false); }
-  else if (d.paid) {
+  else if (d.paid) { state.confirmPaid = d.paid; render(false); }
+  else if (b.id === 'paidNo') { state.confirmPaid = null; render(false); }
+  else if (d.paidYes) {
     const c = commitmentsCalc(fam, p);
-    const row = c.rows.find(r => r.key === d.paid);
+    const row = c.rows.find(r => r.key === d.paidYes);
     if (!row) return;
     const txId = await recordPaidExpense(fam, row.key, row.title, row.amountP, row.date, row.catId, row.subId, row.memId);
     if (!txId) return;
     paidOblSet(fam, row.key, { cycle: String(row.date || today()).slice(0, 7), txId });
+    state.confirmPaid = null;
     render(false);
     toast(`اتسجل مصروف ${fmtExact(row.amountP)} — ${row.title}`, 'ok');
   }
