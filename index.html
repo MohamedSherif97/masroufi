@@ -1165,6 +1165,87 @@ function backupJSON(fam) {
   const n = payload.data.tx.length;
   toast(`نزلت نسخة فيها ${n} حركة`, 'ok');
 }
+// ------------------------------ استيراد نسخة (بيضيف الناقص بس، ومبيمسحش حاجة) ------------------------------
+function importPlan(fam, data) {
+  const has = (arr, id) => (arr || []).some(x => x && x.id === id);
+  const s = savingsOf(fam);
+  const plan = { tx: [], debts: [], recurring: [], goals: [], holdings: [], skipped: { tx: 0, debts: 0, recurring: 0, goals: 0, holdings: 0 } };
+  const add = (src, target, bucket, key) => (src || []).forEach(x => {
+    if (!x || !x.id) return;
+    if (has(target, x.id)) plan.skipped[key]++; else plan[bucket].push(x);
+  });
+  add(data.tx, fam.tx, 'tx', 'tx');
+  add(data.debts, fam.debts, 'debts', 'debts');
+  add(data.recurring, fam.recurring, 'recurring', 'recurring');
+  add(data.goals, fam.goals, 'goals', 'goals');
+  add(data.savings && data.savings.holdings, s.holdings, 'holdings', 'holdings');
+  return plan;
+}
+async function onImportFile(inp) {
+  const f = inp && inp.files && inp.files[0];
+  if (!f) return;
+  try {
+    const obj = JSON.parse(await f.text());
+    if (!obj || obj.app !== 'masroufi' || !obj.data) { toast('الملف ده مش نسخة مصروفي', 'err'); inp.value = ''; return; }
+    state.importPlan = importPlan(activeFamily(), obj.data);
+    inp.value = '';
+    render(false);
+  } catch (e) { toast('مش قادر أقرا الملف', 'err'); inp.value = ''; }
+}
+async function importApply() {
+  const fam = activeFamily();
+  const plan = state.importPlan;
+  if (!plan) return;
+  const uid = state.cloudUser && state.cloudUser.id ? state.cloudUser.id : null;
+  const catIds = new Set((fam.cats || []).map(c => c.id));
+  const memIds = new Set((fam.members || []).map(m => m.id));
+  const jobs = [];
+  plan.tx.forEach(t => jobs.push({ table: 'transactions', payload: {
+    id: t.id, family_id: fam.id, type: t.type, amount_piasters: t.amountP,
+    category_id: catIds.has(t.catId) ? t.catId : null, subcategory_id: t.subId || null,
+    category_name_override: t.catOverride || null, subcategory_name_override: t.subOverride || null,
+    member_id: memIds.has(t.memId) ? t.memId : null, tx_date: t.date, note: t.note || null,
+    is_salary: !!t.sal, starts_new_period: !!t.startsPeriod, income_source: t.src || null,
+    idempotency_key: t.idempotencyKey || null, created_by: uid, updated_by: uid
+  } }));
+  plan.debts.forEach(d => jobs.push({ table: 'debts', payload: {
+    id: d.id, family_id: fam.id, direction: d.direction, person_name: d.person,
+    total_piasters: d.totalP, paid_piasters: d.paidP || 0, debt_date: d.date || today(),
+    due_date: d.dueDate || null, created_by: uid, updated_by: uid
+  } }));
+  plan.recurring.forEach(r => jobs.push({ table: 'recurring_transactions', payload: {
+    id: r.id, family_id: fam.id, title: r.title, type: 'out', amount_piasters: r.amountP,
+    category_id: catIds.has(r.catId) ? r.catId : null, subcategory_id: r.subId || null,
+    member_id: memIds.has(r.memId) ? r.memId : null, frequency: r.freq || 'monthly',
+    next_due_date: r.nextDueDate, is_active: r.active !== false, requires_confirmation: true,
+    created_by: uid
+  } }));
+  plan.goals.forEach(g => jobs.push({ table: 'savings_goals', payload: {
+    id: g.id, family_id: fam.id, title: g.title, target_piasters: g.targetP,
+    saved_piasters: g.savedP || 0, target_date: g.targetDate || null, created_by: uid
+  } }));
+  plan.holdings.forEach(x => jobs.push({ table: 'savings_holdings', payload: {
+    id: x.id, family_id: fam.id, kind: x.kind, karat: x.karat || null, purity: x.purity || null,
+    grams: x.grams || 0, label: x.label || null, code: x.code || null, qty: x.qty || 0,
+    amount_piasters: x.amountP || 0, created_by: uid
+  } }));
+  const added = jobs.length;
+  state.importPlan = null;
+  if (!added) { render(false); toast('مفيش حاجة جديدة — كل اللي في الملف موجود عندك', 'ok'); return; }
+  if (state.mode === 'cloud' && sb) {
+    for (const j of jobs) { await cloudWriteThenSync({ table: j.table, op: 'insert', payload: j.payload }, 'اتحفظ على الموبايل وهيتـرفع لما النت يرجع'); }
+    try { await syncFromSupabase(); } catch (_) {}
+  } else {
+    plan.tx.forEach(t => fam.tx.push(t));
+    plan.debts.forEach(d => fam.debts.push(d));
+    plan.recurring.forEach(r => fam.recurring.push(r));
+    plan.goals.forEach(g => fam.goals.push(g));
+    plan.holdings.forEach(x => savingsOf(fam).holdings.push(x));
+    saveCache();
+  }
+  render(false);
+  toast(`اتضاف ${num(added, 0)} سجل — ومفيش حاجة قديمة اتلمست`, 'ok');
+}
 function donut(cats, totP) {
   if (cats.length === 1) {
     return `<svg viewBox="0 0 42 42" style="width:190px;display:block;margin:0 auto 12px"><circle r="15.9155" cx="21" cy="21" fill="none" stroke="${COL[0]}" stroke-width="6"/><text x="21" y="20.2" text-anchor="middle" font-size="3.3" font-weight="800" fill="var(--tx)">${Math.round(fromPiasters(totP)).toLocaleString('en-US')}</text><text x="21" y="24.8" text-anchor="middle" font-size="2.3" fill="var(--mut)">اللي اتصرف</text></svg>`;
@@ -2795,8 +2876,23 @@ function vMore(fam, p, P, items) {
   </div>`;
   h += `<div class="card"><h2>💾 نسخة احتياطية</h2>
     <div class="mut">كل حاجة في ملف واحد على جهازك: ${num(bkTx.length, 0)} حركة · ${num((fam.debts || []).length, 0)} دين · ${num((savingsOf(fam).holdings || []).length, 0)} حيازة.</div>
-    <div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:8px"><button type="button" class="btn-sec" id="backupBtn">نزّل النسخة</button><button type="button" class="btn-sec" id="backupCsvBtn">الحركات CSV</button></div>
+    <div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:8px"><button type="button" class="btn-sec" id="backupBtn">نزّل النسخة</button><button type="button" class="btn-sec" id="backupCsvBtn">الحركات CSV</button><button type="button" class="btn-sec" id="importBtn">استيراد</button></div>
+    <input type="file" id="importFile" accept=".json,application/json" style="display:none" onchange="onImportFile(this)">
   </div>`;
+  if (state.importPlan) {
+    const p = state.importPlan;
+    const rowsDef = [['tx', 'حركة'], ['recurring', 'متكرر'], ['debts', 'دين'], ['goals', 'هدف'], ['holdings', 'حيازة']];
+    const addN = rowsDef.reduce((a, r) => a + p[r[0]].length, 0);
+    const skipN = rowsDef.reduce((a, r) => a + p.skipped[r[0]], 0);
+    h += `<div class="card"><h2>📥 استيراد</h2>
+      <div class="mut">${addN ? 'هيتضاف ' + num(addN, 0) + ' سجل جديد' : 'مفيش حاجة جديدة في الملف'}${skipN ? ' · ' + num(skipN, 0) + ' موجود عندك بالفعل وهيتساب زي ما هو' : ''}.</div>
+      ${rowsDef.filter(r => p[r[0]].length).map(r => `<div class="li"><span class="sp">${r[1]}</span><b>+${num(p[r[0]].length, 0)}</b></div>`).join('')}
+      <div class="mut" style="margin-top:6px">الاستيراد بيضيف الناقص بس — مش بيمسح ولا بيعدّل أي حاجة موجودة.</div>
+      <div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:8px">
+        ${addN ? '<button type="button" class="btn-ok" id="importApplyBtn">أضف ' + num(addN, 0) + ' سجل</button>' : ''}
+        <button type="button" class="btn-sec" id="importCancelBtn">إلغاء</button>
+      </div></div>`;
+  }
   h += `<div class="card"><h2>لون الفلوس في الشاشة الرئيسية</h2>
     <p class="mut">الأخضر معناها لسه فيه فلوس من المرتب، والأحمر معناها المرتب خلص وبقيت بتستلف. ولو عايز تنبيه أصفر قبل ما يخلص، حدد المبلغ اللي تحتّه يبقى أصفر.</p>
     <label for="yellowThr">نبّهني بالأصفر لما يفضل من المرتب أقل من</label>
@@ -4008,6 +4104,9 @@ document.addEventListener('click', async e => {
   else if (b.id === 'exportCsvBtn') { const P = periods(fam); exportCSV(reportMode === 'period' ? itemsInPeriod(fam, P[pi]) : fam.tx.filter(t => !t.deletedAt)); }
   else if (b.id === 'exportPdfBtn') window.print();
   else if (b.id === 'backupBtn') backupJSON(fam);
+  else if (b.id === 'importBtn') { const fi = $('#importFile'); if (fi) fi.click(); }
+  else if (b.id === 'importApplyBtn') { await importApply(); }
+  else if (b.id === 'importCancelBtn') { state.importPlan = null; render(false); }
   else if (b.id === 'backupCsvBtn') exportCSV(fam.tx.filter(t => !t.deletedAt));
   else if (b.id === 'pinSaveBtn') {
     const v = ($('#pinNewInp') && $('#pinNewInp').value || '').trim();
