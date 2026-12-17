@@ -1,4 +1,4 @@
-const CACHE_NAME = 'masroufi-cache-v107';
+const CACHE_NAME = 'masroufi-cache-v108';
 const ASSETS = ['./index.html', './manifest.json', './supabase.min.js', './icon-192.png', './icon-512.png', './icon-512-maskable.png', './apple-touch-icon-180.png', './favicon-32.png'];
 // لو الشبكة علّقت (نت ضعيف أو سيرفر نايم) منستناش أكتر من كده وبنفتح من الكاش
 const SHELL_TIMEOUT = 4000;
@@ -17,10 +17,10 @@ self.addEventListener('activate', event => {
   event.waitUntil(
     caches.keys()
       .then(keys => Promise.all(keys.filter(k => k !== CACHE_NAME).map(k => caches.delete(k))))
+      // مفيش reload قسري هنا: الـnavigate على التفعيل كان بيعمل دورة تحميل بتقفل التاب
+      // (اتأكد بالقياس: الإقلاع بيخلص في ٨٧٦ms وبعدها التاب بيبقى مش مستجيب ٦٠ ثانية).
+      // الصفحة اللي مفتوحة بتاخد الكود الجديد مع أول تحديث طبيعي، والـshell بيتجاب network-first.
       .then(() => self.clients.claim())
-      // نسخة جديدة خدت السيطرة: بنعمل reload للصفحات المفتوحة مرة واحدة عشان تشتغل بالكود الجديد
-      .then(() => self.clients.matchAll({ type: 'window' }))
-      .then(cs => Promise.all(cs.map(c => { try { return c.navigate(c.url).catch(() => {}); } catch (_) { return null; } })))
   );
 });
 
