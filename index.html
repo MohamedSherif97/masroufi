@@ -826,54 +826,6 @@ async function recConfirmAction(mode) {
     } else { await syncFromSupabase(); }
   }
 }
-// المصاريف المتكررة بتتسجل لوحدها في يومها (مش بتستنى تأكيد)، وبتتقدم للميعاد اللي بعده فورًا
-// عشان ما تتسجلش مرتين لو التطبيق اتفتح كذا مرة.
-async function autoPostRecurring(fam) {
-  if (!fam || !Array.isArray(fam.tx)) return 0;
-  const t = today();
-  const due = (fam.recurring || []).filter(r => r && r.active !== false && r.nextDueDate && r.nextDueDate <= t && !(r.endsOn && r.nextDueDate > r.endsOn));
-  if (!due.length) return 0;
-  const posted = [];
-  due.forEach(r => {
-    const date = r.nextDueDate;
-    const next = advanceDueDate(date, r.freq);
-    const reachedEnd = !!(r.endsOn && next > r.endsOn);
-    const txId = uuid(), idem = uuid();
-    fam.tx.push({
-      id: txId, idempotencyKey: idem, type: 'out', amountP: r.amountP, cat: r.catName,
-      sub: r.subName || 'أخرى', mem: r.memName, date, note: r.title, ts: Date.now(), syncStatus: 'synced', autoPosted: true
-    });
-    r.nextDueDate = next;
-    if (reachedEnd) r.active = false;
-    posted.push({ r, date, txId, idem, next, reachedEnd });
-  });
-  saveCache();
-  if (state.mode === 'cloud' && sb) {
-    for (const p of posted) {
-      const txPayload = {
-        id: p.txId, family_id: fam.id, type: 'out', amount_piasters: p.r.amountP,
-        category_id: p.r.catId || null, subcategory_id: p.r.subId || null, member_id: p.r.memId || null,
-        tx_date: p.date, note: p.r.title, is_salary: false, starts_new_period: false,
-        idempotency_key: p.idem, created_by: state.cloudUser ? state.cloudUser.id : null, updated_by: state.cloudUser ? state.cloudUser.id : null
-      };
-      const recPatch = { next_due_date: p.next };
-      if (p.reachedEnd) recPatch.is_active = false;
-      const s1 = await rawWrite('transactions', 'upsert', txPayload, null, 'family_id,idempotency_key');
-      const s2 = await rawWrite('recurring_transactions', 'update', recPatch, [['id', p.r.id], ['family_id', fam.id]]);
-      if (s1 === 'offline' || s2 === 'offline') {
-        state.syncQueue.push({ table: 'transactions', op: 'upsert', onConflict: 'family_id,idempotency_key', payload: txPayload });
-        state.syncQueue.push({ table: 'recurring_transactions', op: 'update', payload: recPatch, match: [['id', p.r.id], ['family_id', fam.id]] });
-      }
-    }
-    saveCache();
-  }
-  const totalP = posted.reduce((a, p) => a + (p.r.amountP || 0), 0);
-  toast(posted.length === 1
-    ? 'اتسجل «' + posted[0].r.title + '» لوحده · ' + fmtExact(totalP)
-    : 'اتسجلوا ' + posted.length + ' مصاريف متكررة لوحدهم · ' + fmtExact(totalP), 'ok');
-  try { announceBudgetAlerts(); } catch (_) {}
-  return posted.length;
-}
 function dueRecurring(fam) {
   const t = today();
   return (fam.recurring || []).filter(r => r && r.active !== false && r.nextDueDate && r.nextDueDate <= t);
@@ -4091,15 +4043,8 @@ function setupAuthListener() {
 
 function afterBoot() {
   try { announceBudgetAlerts(); } catch (e) { console.error('[alerts]', e); }
-  // المتكرر بيتسجل لوحده في يومه قبل ما ننبّه بأي حاجة مستنية
-  autoPostRecurring(activeFamily()).then(n => { if (n) render(false); }).catch(e => console.error('[recurring auto]', e));
   try { checkRecurringReminders(); } catch (e) { console.error('[recurring]', e); }
-  document.addEventListener('visibilitychange', () => {
-    if (document.visibilityState !== 'visible') return;
-    render(false);
-    autoPostRecurring(activeFamily()).then(n => { if (n) render(false); }).catch(e => console.error('[recurring auto]', e));
-    checkRecurringReminders();
-  });
+  document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') { render(false); checkRecurringReminders(); } });
   bindVoiceHold();
 }
 
