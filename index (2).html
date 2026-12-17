@@ -1474,7 +1474,7 @@ function savingsMatchAsset(text) {
 
 async function fetchFxRates(force) {
   const f = state.savingsFx;
-  if (!force && f && f.fetchedAt && (Date.now() - f.fetchedAt) < 6 * 3600 * 1000) return f;
+  if (!force && f && f.fetchedAt && (Date.now() - f.fetchedAt) < SAVINGS_PRICE_TTL_MS) return f;
   try {
     const res = await withNetTimeout(fetch('https://open.er-api.com/v6/latest/USD'), 20000);
     if (!res || !res.ok) throw new Error('HTTP ' + (res ? res.status : 'timeout'));
@@ -1635,14 +1635,23 @@ function savingsOpen() {
   const fam = activeFamily();
   if (!fam) return;
   savingsEnsureInit(fam);
-  if (savingsPriceAgeMs() > SAVINGS_PRICE_TTL_MS) fetchSavingsPrice(false);
-  if (!state.savingsFx || (Date.now() - (state.savingsFx.fetchedAt || 0)) > 6 * 3600 * 1000) {
+  const cached = savingsPrice();
+  // نسخة قديمة من غير أسعار السبائك: نحدّثها على طول
+  if (!cached || !cached.btc || savingsPriceAgeMs() > SAVINGS_PRICE_TTL_MS) fetchSavingsPrice(!cached || !cached.btc);
+  if (!state.savingsFx || (Date.now() - (state.savingsFx.fetchedAt || 0)) > SAVINGS_PRICE_TTL_MS) {
     fetchFxRates(false).then(() => render(false)).catch(() => {});
   }
-  if (!state.savingsHistory || (Date.now() - (state.savingsHistory.fetchedAt || 0)) > 6 * 3600 * 1000) {
+  if (!state.savingsHistory || (Date.now() - (state.savingsHistory.fetchedAt || 0)) > SAVINGS_PRICE_TTL_MS) {
     fetchGoldHistory(false).then(() => render(false)).catch(() => {});
   }
 }
+// تحديث تلقائي: بنبص كل ١٠ دقايق، وبنطلب أسعار جديدة بس لو عدّت ساعة من آخر قراءة.
+// الطلب بيروح للفانكشن اللي على السيرفر، وهي كمان عندها كاش، فمفيش ضغط على المصادر.
+setInterval(() => {
+  if (document.hidden) return;
+  if (savingsPriceAgeMs() > SAVINGS_PRICE_TTL_MS) fetchSavingsPrice(false);
+}, 10 * 60 * 1000);
+
 async function savingsEnsureInit(fam) {
   const s = savingsOf(fam);
   if (s.holdings.length || s.moves.length) return;
@@ -1736,6 +1745,7 @@ async function savingsAddHolding(kind) {
     label: row.label || '', code: row.code || '', qty: row.qty || 0, amountP: row.amount_piasters || 0,
     createdAt: Date.now()
   });
+  state.savAddOpen = false;
   saveCache(); render(false);
   if (state.mode === 'cloud' && sb && state.cloudFamily) {
     row.created_by = state.cloudUser && state.cloudUser.id ? state.cloudUser.id : null;
@@ -1920,7 +1930,7 @@ const SAVINGS_ANALYST_FRESH_DAYS = 45;
 
 async function fetchGoldHistory(force) {
   const h = state.savingsHistory;
-  if (!force && h && h.fetchedAt && (Date.now() - h.fetchedAt) < 6 * 3600 * 1000) return h;
+  if (!force && h && h.fetchedAt && (Date.now() - h.fetchedAt) < SAVINGS_PRICE_TTL_MS) return h;
   try {
     const res = await withNetTimeout(fetch('https://api.coingecko.com/api/v3/coins/pax-gold/market_chart?vs_currency=usd&days=30'), 20000);
     if (!res || !res.ok) throw new Error('HTTP ' + (res ? res.status : 'timeout'));
@@ -2024,7 +2034,7 @@ function savingsAdviceCard(fam, t) {
         gramRow('١٨', g18, '(محسوب من سعر عيار ٢٤ في نفس جدول BTC)') +
         `<div class="mut" style="margin-top:6px">أسعار السبائك والجرامات من <b>BTC Sells</b> — اللي بتدفعه فعلًا. المقاسات المكتوبة هي اللي BTC بينشرها بس، مفيش أوزان مخترعة.</div>`;
     } else {
-      bars = `<div class="alert-banner">مصدر أسعار السبائك مش متاح دلوقتي، فمش هحسبلك سبايك بأرقام مخترعة. دوس «حدّث» في كارت السعر.</div>`;
+      bars = `<div class="alert-banner">لسه مجبتش أسعار السبائك من BTC. دوس «حدّث» في كارت السعر — مش هحسبلك سبايك بأرقام مخترعة.</div>`;
     }
   } else {
     bars = `<div class="empty">محتاج سعر الجرام والسيولة الأول عشان أحسبلك السبايك.</div>`;
@@ -2043,7 +2053,7 @@ function savingsAdviceCard(fam, t) {
 
   return `<div class="card"><h2>💡 نصيحتي ليك</h2>
     ${adviceHtml}
-    <h3 style="margin:14px 0 6px">🪙 سبايك بسيولتك</h3>
+    <h3 style="margin:14px 0 6px">🪙 سبايك تقدر تشتريها</h3>
     ${bars}
     <details style="margin-top:10px"><summary class="mut">ليه؟ (الأرقام والمصادر اللي اتبنت عليها النصيحة)</summary>
       <div class="mut" style="margin-top:8px;line-height:1.8">
@@ -2129,7 +2139,8 @@ function vSavings(fam, items) {
     if (x.label && (x.kind === 'gold' || x.kind === 'silver')) sub += ' · ' + esc(x.label);
     return `<div class="tx"><div class="sp"><div style="font-weight:700">${title}</div><div class="mut">${sub}${val == null ? ' · من غير سعر' : ''}</div></div><b>${val == null ? '—' : fmtExact(val)}</b><button type="button" class="x" data-del-holding="${esc(x.id)}">✕</button></div>`;
   }).join('');
-  h += `<div class="grid" style="gap:8px;margin-top:12px">
+  if (state.savAddOpen) {
+  h += `<div class="grid" style="gap:8px;margin-top:12px" id="sav-add-form">
     <select id="sav-kind"><option value="gold">ذهب</option><option value="silver">فضة</option><option value="asset">أصل تاني (دولار، عربية…)</option></select>
     <div class="row" id="sav-gold-row"><input id="sav-grams" type="number" inputmode="decimal" min="0.001" step="0.001" placeholder="الوزن بالجرام"><select id="sav-karat"><option value="24">عيار 24</option><option value="21" selected>عيار 21</option><option value="18">عيار 18</option></select></div>
     <select id="sav-purity" style="display:none"><option value="925">فضة 925</option><option value="999">فضة 999</option><option value="900">فضة 900</option><option value="800">فضة 800</option></select>
@@ -2138,7 +2149,10 @@ function vSavings(fam, items) {
     <div id="sav-other-row" style="display:none"><input id="sav-other-val" type="text" inputmode="decimal" data-money placeholder="القيمة بالجنيه (يدوي)"></div>
     <input id="sav-label" maxlength="40" placeholder="وصف (اختياري) — مثلاً سبيكة ٥ جرام">
   </div>
-  <button type="button" class="go" id="savAddHolding" style="margin-top:10px">ضيف للمدخرات</button></div>`;
+  <div class="row" style="margin-top:10px"><button type="button" class="go" id="savAddHolding">ضيف للمدخرات</button><button type="button" class="btn-sec" id="savAddCancel" style="flex:0 0 auto">إلغاء</button></div></div>`;
+  } else {
+    h += `<button type="button" class="btn-sec" id="savAddOpen" style="width:100%;margin-top:10px">＋ أضف للمدخرات</button></div>`;
+  }
 
   h += `<div class="card"><h2>🏦 السيولة (فلوس البنك أو الرصيد)</h2>
     <div class="li"><span class="sp">المتاح دلوقتي</span><b>${fmtExact(t.cashP)}</b></div>
@@ -3547,6 +3561,8 @@ document.addEventListener('click', async e => {
     else { fam.budgets = fam.budgets.filter(x => x.id !== d.delBudget); saveCache(); render(false); }
   }
   else if (b.id === 'savPriceRefresh') { await fetchSavingsPrice(true); toast(savingsPrice() ? 'السعر اتحدّث' : 'مقدرتش أجيب السعر — جرّب تاني أو اكتبه بإيدك', savingsPrice() ? 'ok' : 'err'); }
+  else if (b.id === 'savAddOpen') { state.savAddOpen = true; render(false); }
+  else if (b.id === 'savAddCancel') { state.savAddOpen = false; render(false); }
   else if (b.id === 'savAddHolding') { const k = $('#sav-kind') ? $('#sav-kind').value : 'gold'; await savingsAddHolding(k === 'silver' ? 'silver' : k === 'asset' ? 'asset' : 'gold'); }
   else if (d.delHolding) { await savingsDelHolding(d.delHolding); }
   else if (b.id === 'savCashSet') {
