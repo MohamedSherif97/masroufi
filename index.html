@@ -1275,7 +1275,7 @@ function vSum(fam, p, P, items) {
   const dueRec = (fam.recurring || []).filter(r => r.active !== false && r.nextDueDate <= today());
   if (dueRec.length) h += `<div class="alert-banner">🔔 عندك ${dueRec.length} حاجات متكررة معادها جه ومستنية تأكيدك في «التخطيط».</div>`;
   const bySrc = sumByPiasters(items.filter(t => t.type === 'in'), t => t.src || (t.sal ? 'مرتب' : 'دخل تاني'));
-  if (bySrc.length) h += `<div class="card"><h2>الدخل جانا من فين</h2>${bySrc.map(([src, v]) => `<div class="li"><span class="sp">${esc(src)}</span><b>${fmt(v)}</b></div>`).join('')}</div>`;
+  if (bySrc.length) h += `<div class="card"><h2>الدخل</h2>${bySrc.map(([src, v]) => `<div class="li"><span class="sp">${esc(src)}</span><b>${fmt(v)}</b></div>`).join('')}</div>`;
 
   if (!outs.length) return h + `<div class="card empty">لسه مفيش مصروفات في الفترة دي.<br>دوس على <b>+</b> تحت وسجّل أول مصروف أو مرتب 👇</div>`;
 
@@ -1908,6 +1908,8 @@ async function loadSavings(fid) {
 
 // ------------------------------ الواجهة ------------------------------
 function savingsSummaryCard(fam) {
+  // المدخرات بقى ليها تبويب في الشريط السفلي — مفيش كارت ليها في الملخص
+  return '';
   const t = savingsTotals(fam);
   if (!t.started) {
     return `<div class="card"><div class="li" style="padding:0"><div class="sp"><h2 style="margin:0">💰 مدخراتك</h2><div class="mut">سجّل اللي بتملكه: ذهب وفضة وسيولة، والتطبيق يجيب سعر النهارده في مصر.</div></div><button type="button" class="btn-sec" data-gosavings="1">افتح</button></div></div>`;
@@ -2138,13 +2140,26 @@ function vSavings(fam, items) {
       row('ذهب عيار 18 (بيع)', savingsGram('18')) +
       row('فضة نقية (بيع)', savingsSilverFine('ask')) +
       `<div class="mut" style="margin-top:8px">المصدر: ${esc(p.source)}${p.sourceUrl ? '<br>' + esc(p.sourceUrl) : ''}<br>وقت السعر عند المصدر: ${esc(savingsQuotedText(p))} · قريته ${esc(savingsAgo(p.fetchedAt))}</div>`;
-    const btc = p.btc;
-    if (btc && btc.bars) {
-      const b = btc.bars;
-      const line = sz => (b[String(sz)] && b[String(sz)].buy ? `<div class="li"><span class="sp">سبيكة ${num(sz, 1)} جرام</span><b>${fmtExact(toPiasters(b[String(sz)].buy))}</b></div>` : '');
-      h += `<div style="margin-top:10px;padding-top:8px;border-top:1px solid var(--line)"><div class="mut" style="margin-bottom:6px">السبائك بسعر الشراء منك (<b>BTC Buys</b>) — ده اللي هتقبضه لو بعت النهارده</div>` +
-        [5, 10, 20, 50, 100].map(line).join('') +
-        `<div class="mut" style="margin-top:6px">${btc.stale ? '⚠️ أسعار السبائك قديمة — آخر قراءة ناجحة ' + esc(savingsAgo(new Date(btc.readAt).getTime())) : 'قرأتها ' + esc(savingsAgo(new Date(btc.readAt).getTime()))} · المصدر: ${esc(p.btcSource || 'BTC')}<br>${esc(p.btcSourceUrl || 'https://bulliontradingcenter.com/')}</div></div>`;
+  }
+  // حاسبة البيع: يختار السبيكة والعدد ويشوف اللي هيقبضه (BTC Buys)
+  const btcSell = p && p.btc;
+  if (btcSell && btcSell.bars) {
+    const b = btcSell.bars;
+    const sellSizes = Object.keys(b).map(Number).filter(sz => b[String(sz)] && b[String(sz)].buy > 0).sort((a, b2) => a - b2);
+    if (sellSizes.length) {
+      const sp = state.savSellPick || {};
+      const size = sellSizes.includes(Number(sp.size)) ? Number(sp.size) : sellSizes[0];
+      const qty = Math.max(0, Math.floor(Number(sp.qty) || 0));
+      const oneP = Math.round(toPiasters(b[String(size)].buy));
+      const totalP = oneP * qty;
+      h += `<div class="card"><h2>💵 حاسبة البيع — اللي هتقبضه لو بعت</h2>
+        <div class="mut" style="margin-bottom:8px">أسعار BTC Buys: السعر اللي BTC بتشتري بيه منك، بنفس قراءة السعر اللي فوق.</div>
+        <div class="row"><select id="sav-sell-size">${sellSizes.map(sz => `<option value="${sz}"${sz === size ? ' selected' : ''}>سبيكة ${sizeLbl(sz)} جرام — ${fmtExact(toPiasters(b[String(sz)].buy))}</option>`).join('')}</select>
+        <input id="sav-sell-qty" type="number" min="0" step="1" inputmode="numeric" value="${qty}" style="max-width:90px"></div>
+        <div class="li" style="padding:8px 0 0"><span class="sp">الإجمالي اللي هتقبضه</span><b style="color:var(--g)">${fmtExact(totalP)}</b></div>
+        <div class="mut" style="margin-top:6px">${btcSell.stale ? '⚠️ الأسعار قديمة — آخر قراءة ناجحة ' + esc(savingsAgo(new Date(btcSell.readAt).getTime())) : 'قرأتها ' + esc(savingsAgo(new Date(btcSell.readAt).getTime()))} · المصدر: ${esc(p.btcSource || 'BTC')}<br>${esc(p.btcSourceUrl || 'https://bulliontradingcenter.com/')}</div>
+        <div class="mut" style="margin-top:4px">تقديري بسعر المتجر النهارده — مش توصية استثمارية ولا سعر نهائي.</div>
+      </div>`;
     }
   }
   h += `<details style="margin-top:10px"><summary class="mut">اكتب السعر بنفسك (لو المصدر واقف)</summary>
@@ -2442,6 +2457,8 @@ function bindDynamicInputs() {
     refreshAssetHint();
   };
   if ($('#sav-name')) $('#sav-name').oninput = refreshAssetHint;
+  if ($('#sav-sell-size')) $('#sav-sell-size').onchange = e => { state.savSellPick = { size: Number(e.target.value), qty: (state.savSellPick || {}).qty || 0 }; render(false); };
+  if ($('#sav-sell-qty')) $('#sav-sell-qty').onchange = e => { state.savSellPick = { size: (state.savSellPick || {}).size || 0, qty: Number(e.target.value) || 0 }; render(false); };
   if ($('#sav-pick-size')) $('#sav-pick-size').onchange = e => { state.savPick = { size: Number(e.target.value), qty: (state.savPick || {}).qty || 0 }; render(false); };
   if ($('#sav-pick-qty')) $('#sav-pick-qty').onchange = e => { state.savPick = { size: (state.savPick || {}).size || 0, qty: Number(e.target.value) || 0 }; render(false); };
   const fq = $('#flt-q');
