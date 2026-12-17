@@ -1393,6 +1393,36 @@ const SAVINGS_CURRENCIES = [
   { code: 'GBP', name: 'جنيه إسترليني' }, { code: 'KWD', name: 'دينار كويتي' },
   { code: 'QAR', name: 'ريال قطري' }, { code: 'JOD', name: 'دينار أردني' }
 ];
+// مطابقة اسم الأصل المكتوب بحرية (عربي/إنجليزي/أخطاء شائعة)
+function savingsNormName(t) {
+  return String(t || '').toLowerCase()
+    .replace(/[\u064B-\u065F\u0670]/g, '')
+    .replace(/[أإآ]/g, 'ا').replace(/ة/g, 'ه').replace(/ى/g, 'ي')
+    .replace(/[^a-z0-9\u0600-\u06FF]/g, '');
+}
+const SAVINGS_ASSET_ALIASES = [
+  { code: 'USD', words: ['دولار', 'دولارات', 'دولارامريكي', 'امريكاني', 'usd', 'dollar', 'dollars', 'usdollar'] },
+  { code: 'EUR', words: ['يورو', 'يورو', 'eur', 'euro', 'euros'] },
+  { code: 'SAR', words: ['ريال', 'ريالسعودي', 'سعودي', 'sar', 'saudi', 'riyal', 'riyals'] },
+  { code: 'AED', words: ['درهم', 'درهماماراتي', 'اماراتي', 'aed', 'dirham', 'dirhams'] },
+  { code: 'GBP', words: ['جنيهسترليني', 'استرليني', 'سترليني', 'gbp', 'pound', 'pounds', 'sterling'] },
+  { code: 'KWD', words: ['ديناركويتي', 'كويتي', 'kwd'] },
+  { code: 'QAR', words: ['ريالقطري', 'قطري', 'qar'] },
+  { code: 'JOD', words: ['ديناراردني', 'اردني', 'jod'] },
+  { code: 'GOLD', words: ['ذهب', 'دهب', 'gold', 'سبيكه', 'سبايك'] },
+  { code: 'SILVER', words: ['فضه', 'فضة', 'silver'] }
+];
+function savingsMatchAsset(text) {
+  const n = savingsNormName(text);
+  if (!n) return null;
+  for (const a of SAVINGS_ASSET_ALIASES) {
+    for (const w of a.words) {
+      if (n === w || n.startsWith(w) || n.includes(w)) return a.code;
+    }
+  }
+  return null;
+}
+
 async function fetchFxRates(force) {
   const f = state.savingsFx;
   if (!force && f && f.fetchedAt && (Date.now() - f.fetchedAt) < 6 * 3600 * 1000) return f;
@@ -1592,19 +1622,26 @@ async function savingsAddMove(fam, opts) {
 async function savingsAddHolding(kind) {
   const fam = activeFamily(); const s = savingsOf(fam);
   const row = { id: uuid(), family_id: fam.id, kind, note: null };
-  if (kind === 'currency') {
-    const code = $('#sav-ccy') ? $('#sav-ccy').value : 'USD';
-    const qty = parseFloat($('#sav-qty') ? $('#sav-qty').value : '');
-    if (!(qty > 0)) { toast('اكتب الكمية', 'err'); return; }
-    if (!savingsCurrencyEgp(code)) { toast('سعر العملة مش متاح دلوقتي — حدّث وحاول تاني', 'err'); return; }
-    row.code = code; row.qty = qty;
-    row.label = (SAVINGS_CURRENCIES.find(c => c.code === code) || {}).name || code;
-  } else if (kind === 'other') {
-    const name = (($('#sav-other-name') && $('#sav-other-name').value) || '').trim();
-    const valP = toPiasters(parseFloat($('#sav-other-val') ? $('#sav-other-val').value : ''));
+  if (kind === 'asset') {
+    const name = (($('#sav-name') && $('#sav-name').value) || '').trim();
     if (!name) { toast('اكتب اسم الأصل', 'err'); return; }
-    if (!(valP > 0)) { toast('اكتب قيمته بالجنيه', 'err'); return; }
-    row.label = name; row.amount_piasters = valP;
+    const matched = savingsMatchAsset(name);
+    if (matched === 'GOLD' || matched === 'SILVER') {
+      toast('الدهب والفضة بيتضافوا من فوق بالعيار والوزن عشان السعر يتحسب صح', 'err');
+      return;
+    }
+    const qty = parseFloat($('#sav-qty') ? $('#sav-qty').value : '');
+    if (matched) {
+      const per = savingsCurrencyEgp(matched);
+      if (!per) { toast('سعر ' + matched + ' مش متاح دلوقتي — جرّب تحديث الصفحة', 'err'); return; }
+      if (!(qty > 0)) { toast('اكتب الكمية', 'err'); return; }
+      row.kind = 'currency'; row.code = matched; row.qty = qty;
+      row.label = (SAVINGS_CURRENCIES.find(c => c.code === matched) || {}).name || matched;
+    } else {
+      const valP = toPiasters(parseFloat($('#sav-other-val') ? $('#sav-other-val').value : ''));
+      if (!(valP > 0)) { toast('مش لاقي سعر لده — اكتب القيمة بالجنيه بنفسك', 'err'); return; }
+      row.kind = 'other'; row.label = name; row.amount_piasters = valP;
+    }
   } else {
     const grams = parseFloat($('#sav-grams') ? $('#sav-grams').value : '');
     if (!(grams > 0)) { toast('اكتب الوزن بالجرام', 'err'); return; }
@@ -1980,11 +2017,12 @@ function vSavings(fam, items) {
     return `<div class="tx"><div class="sp"><div style="font-weight:700">${title}</div><div class="mut">${sub}${val == null ? ' · من غير سعر' : ''}</div></div><b>${val == null ? '—' : fmtExact(val)}</b><button type="button" class="x" data-del-holding="${esc(x.id)}">✕</button></div>`;
   }).join('');
   h += `<div class="grid" style="gap:8px;margin-top:12px">
-    <select id="sav-kind"><option value="gold">ذهب</option><option value="silver">فضة</option><option value="currency">عملة</option><option value="other">أصل تاني</option></select>
+    <select id="sav-kind"><option value="gold">ذهب</option><option value="silver">فضة</option><option value="asset">أصل تاني (دولار، عربية…)</option></select>
     <div class="row" id="sav-gold-row"><input id="sav-grams" type="number" inputmode="decimal" min="0.001" step="0.001" placeholder="الوزن بالجرام"><select id="sav-karat"><option value="24">عيار 24</option><option value="22">عيار 22</option><option value="21" selected>عيار 21</option><option value="18">عيار 18</option></select></div>
     <select id="sav-purity" style="display:none"><option value="925">فضة 925</option><option value="999">فضة 999</option><option value="900">فضة 900</option><option value="800">فضة 800</option></select>
-    <div class="row" id="sav-ccy-row" style="display:none"><select id="sav-ccy">${SAVINGS_CURRENCIES.map(c => `<option value="${esc(c.code)}">${esc(c.name)}</option>`).join('')}</select><input id="sav-qty" type="number" inputmode="decimal" min="0.01" step="0.01" placeholder="الكمية"></div>
-    <div class="row" id="sav-other-row" style="display:none"><input id="sav-other-name" maxlength="40" placeholder="اسم الأصل (مثلاً: عربية)"><input id="sav-other-val" type="number" inputmode="decimal" placeholder="قيمته بالجنيه"></div>
+    <div class="row" id="sav-asset-row" style="display:none"><input id="sav-name" maxlength="40" placeholder="اكتب اسم الأصل — مثلاً دولار"><input id="sav-qty" type="number" inputmode="decimal" min="0.01" step="0.01" placeholder="الكمية"></div>
+    <div id="sav-match-hint" class="mut" style="display:none"></div>
+    <div id="sav-other-row" style="display:none"><input id="sav-other-val" type="number" inputmode="decimal" placeholder="القيمة بالجنيه (يدوي)"></div>
     <input id="sav-label" maxlength="40" placeholder="وصف (اختياري) — مثلاً سبيكة ٥ جرام">
   </div>
   <button type="button" class="go" id="savAddHolding" style="margin-top:10px">ضيف للمدخرات</button></div>`;
@@ -2220,15 +2258,35 @@ function renderInner(preserveInput) {
 
 function bindDynamicInputs() {
   const sk = $('#sav-kind');
+  const refreshAssetHint = () => {
+    const nameInp = $('#sav-name'), hint = $('#sav-match-hint'), manual = $('#sav-other-row');
+    if (!nameInp || !hint) return;
+    const name = nameInp.value.trim();
+    if (!name) { hint.style.display = 'none'; if (manual) manual.style.display = 'none'; return; }
+    const m = savingsMatchAsset(name);
+    hint.style.display = '';
+    if (m === 'GOLD' || m === 'SILVER') {
+      hint.textContent = 'ده دهب/فضة — ضيفه من فوق بالعيار والوزن عشان السعر يتحسب صح.';
+      if (manual) manual.style.display = 'none';
+    } else if (m) {
+      const per = savingsCurrencyEgp(m);
+      hint.textContent = per ? 'فهمت: ' + m + ' — سعر الوحدة النهارده ' + fmtExact(toPiasters(per)) : 'فهمت: ' + m + ' بس السعر مش متاح دلوقتي، جرّب تحديث الصفحة.';
+      if (manual) manual.style.display = 'none';
+    } else {
+      hint.textContent = 'مش لاقي سعر لده — اكتب القيمة بالجنيه بنفسك.';
+      if (manual) manual.style.display = '';
+    }
+  };
   if (sk) sk.onchange = e => {
     const v = e.target.value;
-    const goldRow = $('#sav-gold-row'), purity = $('#sav-purity'), ccyRow = $('#sav-ccy-row'), otherRow = $('#sav-other-row'), labelInp = $('#sav-label');
+    const goldRow = $('#sav-gold-row'), purity = $('#sav-purity'), assetRow = $('#sav-asset-row'), labelInp = $('#sav-label');
     if (goldRow) goldRow.style.display = (v === 'gold' || v === 'silver') ? '' : 'none';
     if (purity) purity.style.display = v === 'silver' ? '' : 'none';
-    if (ccyRow) ccyRow.style.display = v === 'currency' ? '' : 'none';
-    if (otherRow) otherRow.style.display = v === 'other' ? '' : 'none';
-    if (labelInp) labelInp.style.display = v === 'other' ? 'none' : '';
+    if (assetRow) assetRow.style.display = v === 'asset' ? '' : 'none';
+    if (labelInp) labelInp.style.display = v === 'asset' ? 'none' : '';
+    refreshAssetHint();
   };
+  if ($('#sav-name')) $('#sav-name').oninput = refreshAssetHint;
   const fq = $('#flt-q');
   if (fq) { fq.oninput = e => { filters.q = e.target.value; const pos = fq.selectionStart; render(false); const nf = $('#flt-q'); if (nf) { nf.focus(); nf.setSelectionRange(pos, pos); } }; }
   if ($('#flt-type')) $('#flt-type').onchange = e => { filters.type = e.target.value; render(false); };
