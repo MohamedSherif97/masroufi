@@ -3152,13 +3152,14 @@ function vAdminCard() {
 async function fillAdminCard() {
   const uEl = document.getElementById('admUsers'); if (!uEl || !sb) return;
   try {
-    const [all, subs, reqs] = await Promise.all([
-      sb.from('family_members').select('user_id', { count: 'exact', head: true }).not('user_id', 'is', null).eq('status', 'active'),
-      sb.from('family_subscriptions').select('family_id', { count: 'exact', head: true }).in('status', ['subscribed', 'lifetime']),
+    // العدّاد بيعد الحسابات الحقيقية بس — عيلات الاختبار مستثناة من الدالة نفسها
+    const [stats, reqs] = await Promise.all([
+      sb.rpc('app_admin_stats'),
       sb.from('subscription_requests').select('id,user_id,user_name,family_id,created_at').eq('status', 'pending').order('created_at', { ascending: true })
     ]);
-    uEl.textContent = num((all && all.count) || 0, 0);
-    const sEl = document.getElementById('admSubs'); if (sEl) sEl.textContent = num((subs && subs.count) || 0, 0);
+    const st = (stats && stats.data) || {};
+    uEl.textContent = num(Number(st.users) || 0, 0);
+    const sEl = document.getElementById('admSubs'); if (sEl) sEl.textContent = num(Number(st.subs) || 0, 0);
     const rEl = document.getElementById('admReqs');
     if (rEl) {
       const list = (reqs && reqs.data) || [];
