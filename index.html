@@ -1353,8 +1353,11 @@ const SAVINGS_PRICE_TTL_MS = 60 * 60 * 1000;          // السعر بيفضل �
 const SAVINGS_PRICE_MAX_AGE_MS = 24 * 60 * 60 * 1000; // بعده بنقول قديم صريح
 const SAVINGS_MOVE_LABEL = {
   init: 'بداية المدخرات', manual: 'تعديل السيولة', loan_out: 'استلاف من المدخرات',
-  loan_repay: 'رد استلاف من المرتب', sweep: 'الشهر ده وفرت من القبض'
+  loan_repay: 'رد استلاف من المرتب', sweep: 'الشهر ده وفرت من القبض',
+  debt_out: 'دين خارجي على حد تاني', debt_repay: 'رد دين خارجي من المرتب'
 };
+// الحركات اللي بتغيّر السيولة بس. الديون الخارجية بتتسجل جانبها ومش بتلمس المدخرات.
+const SAVINGS_CASH_KINDS = ['init', 'manual', 'loan_out', 'loan_repay', 'sweep'];
 
 function savingsOf(fam) {
   const f = fam || activeFamily();
@@ -1420,14 +1423,19 @@ function savingsTotals(fam) {
     buyP += (b == null ? v : b);
   });
   const moves = s.moves;
-  const cashP = moves.reduce((a, m) => a + (Number(m.amountP) || 0), 0);
+  const cashP = moves.filter(m => SAVINGS_CASH_KINDS.includes(m.kind)).reduce((a, m) => a + (Number(m.amountP) || 0), 0);
   const lentP = moves.filter(m => m.kind === 'loan_out').reduce((a, m) => a - Math.min(0, Number(m.amountP) || 0), 0);
   const repaidP = moves.filter(m => m.kind === 'loan_repay').reduce((a, m) => a + Math.max(0, Number(m.amountP) || 0), 0);
   const loanP = Math.max(0, lentP - repaidP);
+  const extOutP = moves.filter(m => m.kind === 'debt_out').reduce((a, m) => a + Math.max(0, Number(m.amountP) || 0), 0);
+  const extRepP = moves.filter(m => m.kind === 'debt_repay').reduce((a, m) => a + Math.max(0, Number(m.amountP) || 0), 0);
+  const extP = Math.max(0, extOutP - extRepP);
   return {
-    goldP, silverP, cashP, loanP, gramsGold, gramsSilver, unpriced,
-    buyP: buyP + cashP + loanP,
-    totalP: goldP + silverP + cashP + loanP,
+    goldP, silverP, cashP, loanP, extP, gramsGold, gramsSilver, unpriced,
+    // الإجمالي = اللي موجود فعلاً (ذهب + فضة + سيولة).
+    // اللي اتسلف دين مسجّل جانبها مش جزء منها، عشان مايظهرش فلوس مش موجودة.
+    buyP: buyP + cashP,
+    totalP: goldP + silverP + cashP,
     started: s.holdings.length + moves.length > 0
   };
 }
@@ -1548,22 +1556,37 @@ async function savingsSetCash(targetP) {
 async function savingsBorrow(amountP) {
   const fam = activeFamily();
   const t = savingsTotals(fam);
-  if (!(amountP > 0)) { toast('اكتب المبلغ اللي عايزه', 'err'); return; }
-  if (amountP > t.cashP) {
-    toast('السيولة المتاحة ' + fmt(t.cashP) + ' بس. الذهب والفضة متجمّدين ومش بنسحب منهم.', 'err');
-    return;
+  const wantP = Math.round(amountP || 0);
+  if (!(wantP > 0)) { toast('اكتب المبلغ اللي عايزه', 'err'); return; }
+  // لحد السيولة: استلاف من المدخرات. اللي فوقها: دين خارجي على حد تاني.
+  const fromSavingsP = Math.max(0, Math.min(wantP, t.cashP));
+  const externalP = wantP - fromSavingsP;
+  if (fromSavingsP > 0) {
+    await savingsAddMove(fam, { kind: 'loan_out', amountP: -fromSavingsP, note: 'استلاف قبل المرتب' });
   }
-  await savingsAddMove(fam, { kind: 'loan_out', amountP: -Math.round(amountP), note: 'استلاف قبل المرتب' });
-  toast('اتسلف ' + fmt(amountP) + ' من السيولة — هيرجع لوحده مع المرتب', 'ok');
+  if (externalP > 0) {
+    await savingsAddMove(fam, { kind: 'debt_out', amountP: externalP, note: 'دين خارجي — أكتر من السيولة' });
+  }
+  toast(externalP > 0
+    ? 'اتسلف ' + fmt(fromSavingsP) + ' من المدخرات + ' + fmt(externalP) + ' دين خارجي — الاتنين هيرجعوا مع المرتب'
+    : 'اتسلف ' + fmt(fromSavingsP) + ' من السيولة — هيرجع لوحده مع المرتب', 'ok');
 }
 async function savingsRepay(amountP) {
   const fam = activeFamily();
   const t = savingsTotals(fam);
   if (!(amountP > 0)) { toast('اكتب المبلغ', 'err'); return; }
-  if (t.loanP <= 0) { toast('مفيش استلاف مستحق', 'err'); return; }
-  const payP = Math.min(Math.round(amountP), t.loanP);
-  await savingsAddMove(fam, { kind: 'loan_repay', amountP: payP, note: 'رد يدوي' });
-  toast('رجع ' + fmt(payP) + ' للمدخرات', 'ok');
+  if (t.loanP <= 0 && t.extP <= 0) { toast('مفيش استلاف مستحق', 'err'); return; }
+  let budgetP = Math.round(amountP);
+  const payLoanP = Math.min(budgetP, t.loanP);
+  if (payLoanP > 0) {
+    await savingsAddMove(fam, { kind: 'loan_repay', amountP: payLoanP, note: 'رد يدوي' });
+    budgetP -= payLoanP;
+  }
+  const payExtP = Math.min(budgetP, t.extP);
+  if (payExtP > 0) {
+    await savingsAddMove(fam, { kind: 'debt_repay', amountP: payExtP, note: 'رد دين خارجي' });
+  }
+  toast('ردّيت ' + fmt(payLoanP + payExtP), 'ok');
 }
 
 // --------------------- الرد التلقائي من المرتب ---------------------
@@ -1571,27 +1594,36 @@ async function savingsAutoRepay(fam) {
   const s = savingsOf(fam);
   const lentP = s.moves.filter(m => m.kind === 'loan_out').reduce((a, m) => a - Math.min(0, Number(m.amountP) || 0), 0);
   const repaidP = s.moves.filter(m => m.kind === 'loan_repay').reduce((a, m) => a + Math.max(0, Number(m.amountP) || 0), 0);
-  let outstandingP = lentP - repaidP;
-  if (outstandingP <= 0) return;
-  const loanDates = s.moves.filter(m => m.kind === 'loan_out').map(m => m.date).sort();
-  const firstLoan = loanDates[0] || today();
-  const used = new Set(s.moves.filter(m => m.kind === 'loan_repay' && m.salaryKey).map(m => m.salaryKey));
+  const extOutP = s.moves.filter(m => m.kind === 'debt_out').reduce((a, m) => a + Math.max(0, Number(m.amountP) || 0), 0);
+  const extRepP = s.moves.filter(m => m.kind === 'debt_repay').reduce((a, m) => a + Math.max(0, Number(m.amountP) || 0), 0);
+  let owedSavingsP = lentP - repaidP;
+  let owedExtP = extOutP - extRepP;
+  if (owedSavingsP <= 0 && owedExtP <= 0) return;
+  const dates = s.moves.filter(m => m.kind === 'loan_out' || m.kind === 'debt_out').map(m => m.date).sort();
+  const firstBorrow = dates[0] || today();
+  const used = new Set(s.moves.filter(m => (m.kind === 'loan_repay' || m.kind === 'debt_repay') && m.salaryKey).map(m => m.salaryKey));
   const salaries = fam.tx
-    .filter(t => !t.deletedAt && t.type === 'in' && t.sal && t.date >= firstLoan)
+    .filter(t => !t.deletedAt && t.type === 'in' && t.sal && t.date >= firstBorrow)
     .sort((a, b) => (a.date < b.date ? -1 : a.date > b.date ? 1 : (a.ts || 0) - (b.ts || 0)));
   for (const t of salaries) {
-    if (outstandingP <= 0) break;
+    if (owedSavingsP <= 0 && owedExtP <= 0) break;
     const key = t.idempotencyKey || t.id;
     if (!key || used.has(key)) continue;
-    const payP = Math.min(outstandingP, Number(t.amountP) || 0);
-    if (!(payP > 0)) continue;
-    await savingsAddMove(fam, {
-      kind: 'loan_repay', amountP: payP, date: t.date,
-      note: 'ردّ تلقائي من المرتب', salaryKey: key
-    });
-    outstandingP -= payP;
-    used.add(key);
-    toast('رجّعت ' + fmt(payP) + ' للمدخرات من المرتب', 'ok');
+    let budgetP = Number(t.amountP) || 0;
+    if (!(budgetP > 0)) continue;
+    let paidP = 0;
+    // الأول فلوس المدخرات اللي اتسلفت، وبعدين الدين الخارجي
+    const payLoanP = Math.min(owedSavingsP, budgetP);
+    if (payLoanP > 0) {
+      await savingsAddMove(fam, { kind: 'loan_repay', amountP: payLoanP, date: t.date, note: 'ردّ تلقائي من المرتب', salaryKey: key });
+      owedSavingsP -= payLoanP; budgetP -= payLoanP; paidP += payLoanP;
+    }
+    const payExtP = Math.min(owedExtP, budgetP);
+    if (payExtP > 0) {
+      await savingsAddMove(fam, { kind: 'debt_repay', amountP: payExtP, date: t.date, note: 'ردّ تلقائي من المرتب', salaryKey: key });
+      owedExtP -= payExtP; budgetP -= payExtP; paidP += payExtP;
+    }
+    if (paidP > 0) { used.add(key); toast('رجّعت ' + fmt(paidP) + ' من المرتب (مدخرات + ديون)', 'ok'); }
   }
 }
 
@@ -1613,7 +1645,7 @@ async function savingsSweep(fam) {
     const items = itemsInPeriod(fam, p);
     const incP = items.filter(t => t.type === 'in').reduce((a, t) => a + (t.amountP || 0), 0);
     const outP = items.filter(t => t.type === 'out').reduce((a, t) => a + (t.amountP || 0), 0);
-    const repP = s.moves.filter(m => m.kind === 'loan_repay' && m.date >= p.f && m.date < p.t)
+    const repP = s.moves.filter(m => (m.kind === 'loan_repay' || m.kind === 'debt_repay') && m.date >= p.f && m.date < p.t)
       .reduce((a, m) => a + Math.max(0, Number(m.amountP) || 0), 0);
     const surplusP = incP - outP - repP;
     done.add(p.f);
@@ -1682,15 +1714,16 @@ function vSavings(fam, items) {
   const priceOld = !p || ageMs > SAVINGS_PRICE_MAX_AGE_MS;
 
   let h = `<div class="card hero">
-    <small>إجمالي المدخرات (بسعر البيع النهارده)</small>
+    <small>إجمالي المدخرات — اللي موجود فعلاً (بسعر البيع النهارده)</small>
     <div class="big">${fmtExact(t.totalP)}</div>
     <div class="row" style="margin-top:12px">
       <div class="kpi in"><small>سيولة متاحة</small>${fmtExact(t.cashP)}</div>
-      <div class="kpi out"><small>متسلف من المدخرات</small>${fmtExact(t.loanP)}</div>
+      <div class="kpi out"><small>متسلف — هيرجع من المرتب</small>${fmtExact(t.loanP)}</div>
     </div>
     <div class="hero-meta"><span>ذهب ${t.gramsGold.toLocaleString('ar-EG')} جرام · ${fmt(t.goldP)}</span><span>فضة ${t.gramsSilver.toLocaleString('ar-EG')} جرام · ${fmt(t.silverP)}</span></div>
-    ${t.unpriced ? `<div class="mut" style="margin-top:6px">⚠️ ${t.unpriced} حيازة من غير سعر — قيمتها مش محسوبة فوق.</div>` : ''}
-    ${t.buyP !== t.totalP ? `<div class="mut" style="margin-top:6px">لو بعت الذهب والفضة النهارده بسعر الشراء: ${fmtExact(t.buyP)}</div>` : ''}
+    ${t.extP ? `<div class="mut" style="margin-top:6px;color:#fff;opacity:.85">+ دين خارجي ${fmtExact(t.extP)} على حد تاني — بيتسدد من المرتب</div>` : ''}
+    ${t.unpriced ? `<div class="mut" style="margin-top:6px;color:#fff;opacity:.85">⚠️ ${t.unpriced} حيازة من غير سعر — قيمتها مش محسوبة فوق.</div>` : ''}
+    ${t.buyP !== t.totalP ? `<div class="mut" style="margin-top:6px;color:#fff;opacity:.85">لو بعت الذهب والفضة النهارده بسعر الشراء: ${fmtExact(t.buyP)}</div>` : ''}
   </div>`;
 
   h += `<div class="card"><div class="li" style="padding:0"><h2 class="sp" style="margin:0">💵 سعر النهارده في مصر</h2><button type="button" class="btn-sec" id="savPriceRefresh">حدّث</button></div>`;
@@ -1730,9 +1763,10 @@ function vSavings(fam, items) {
     <div class="mut" style="margin-top:6px">اكتب الرصيد الحقيقي والتطبيق يحسب الفرق لوحده. وفايض أي فترة تخلص بيتحوّل هنا لوحده.</div>
   </div>`;
 
-  h += `<div class="card"><h2>🤝 استلاف من المدخرات</h2>
-    <div class="li"><span class="sp">متسلف ومستني الرد</span><b>${fmtExact(t.loanP)}</b></div>
-    <div class="mut" style="margin-top:6px">السحب من السيولة بس — الذهب والفضة متجمّدين ومش بنسحب منهم. أول ما المرتب ينزل، اللي اتسلف بيرجع للمدخرات لوحده.</div>
+  h += `<div class="card"><h2>🤝 استلاف</h2>
+    <div class="li"><span class="sp">متسلف من المدخرات</span><b>${fmtExact(t.loanP)}</b></div>
+    <div class="li"><span class="sp">دين خارجي على حد تاني</span><b>${fmtExact(t.extP)}</b></div>
+    <div class="mut" style="margin-top:6px">لحد السيولة بيتسحب من المدخرات (والذهب والفضة متجمّدين ومش بنسحب منهم). اللي فوق السيولة بيتسجل دين خارجي لوحده. الاتنين بيرجعوا لوحدهم أول ما المرتب ينزل.</div>
     <div class="row" style="margin-top:10px"><input id="sav-loan-amt" type="number" inputmode="decimal" placeholder="مبلغ الاستلاف"><button type="button" class="btn-ok" id="savBorrow">استلف</button></div>
     <div class="row" style="margin-top:8px"><input id="sav-repay-amt" type="number" inputmode="decimal" placeholder="مبلغ الرد"><button type="button" class="btn-sec" id="savRepay">ردّ</button></div>
   </div>`;
