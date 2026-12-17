@@ -391,6 +391,8 @@ const defaultLocalState = () => ({
   authChecked: false,
   yellowThresholdP: 0,
   hiddenSources: [],
+  cashConfirm: null,
+  lastCashMove: null,
   savingsPrice: null,
   savingsHistory: null,
   savingsFx: null,
@@ -1291,6 +1293,17 @@ function donut(cats, totP) {
 // ============================================================================
 // Views: Auth, First-Time Setup & Onboarding (No Default Family!)
 // ============================================================================
+function authErrAr(msg) {
+  const m = String(msg || '');
+  if (/invalid login credentials/i.test(m)) return 'الإيميل أو كلمة السر مش صح';
+  if (/email not confirmed/i.test(m)) return 'لازم تأكد الإيميل الأول — افتح اللينك اللي في بريدك وبعدين ادخل';
+  if (/user already registered|already been registered/i.test(m)) return 'الإيميل ده متسجل قبل كده — ادخل بكلمة السر بتاعتك';
+  if (/password should be at least|password is too short/i.test(m)) return 'كلمة السر قصيرة — خليها ٦ حروف على الأقل';
+  if (/unable to validate email|invalid email/i.test(m)) return 'الإيميل ده مش شكله صح — اتأكد منه';
+  if (/rate limit|too many requests|for security purposes/i.test(m)) return 'محاولات كتير — استنى شوية وجرب تاني';
+  if (/network|fetch|timeout/i.test(m)) return 'النت مش واصل — جرب تاني لما الشبكة ترجع';
+  return m;
+}
 function vAuth() {
   return `<div class="card" style="max-width:460px;margin:20px auto">
     <h2>🔐 أهلاً بك في مصروفي</h2>
@@ -2347,7 +2360,7 @@ async function savingsAddMove(fam, opts) {
     const r = await runCloudWrite({ table: 'savings_cash_moves', op: 'insert', payload: row });
     if (r === 'queued') toast('الحركة اتحفظت على الموبايل وهتترفع لما النت يرجع', 'err');
   }
-  return true;
+  return row.id;
 }
 async function savingsAddHolding(kind) {
   const fam = activeFamily(); const s = savingsOf(fam);
@@ -2410,7 +2423,16 @@ async function savingsSetCash(targetP) {
   const curP = s.moves.filter(m => SAVINGS_CASH_KINDS.includes(m.kind)).reduce((a, m) => a + (Number(m.amountP) || 0), 0);
   const deltaP = Math.round(targetP) - curP;
   if (!deltaP) { toast('الرصيد زي ما هو', 'ok'); return; }
-  await savingsAddMove(fam, { kind: 'manual', amountP: deltaP, note: 'ظبط رصيد السيولة' });
+  return await savingsAddMove(fam, { kind: 'manual', amountP: deltaP, note: 'ظبط رصيد السيولة' });
+}
+// تراجع عن ظبط السيولة: بيشيل الحركة اللي اتسجلت (محليًا وعلى السحابة)
+async function savingsDelMove(id) {
+  const fam = activeFamily(); const s = savingsOf(fam);
+  s.moves = (s.moves || []).filter(m => m.id !== id);
+  saveCache(); render(false);
+  if (state.mode === 'cloud' && sb && state.cloudFamily) {
+    await cloudWriteThenSync({ table: 'savings_cash_moves', op: 'delete', match: [['id', id]] }, 'اتشال على الموبايل وهيتشال من السحابة لما النت يرجع');
+  }
 }
 // ===================== الاستلاف الأوتوماتيك =====================
 // مفيش أي إدخال يدوي: التطبيق بيقارن اللي معاه (دخل الفترة الحالية − مصروفها).
@@ -2865,6 +2887,8 @@ function vSavings(fam, items) {
   h += `<div class="card"><h2>🏦 السيولة (فلوس البنك أو الرصيد)</h2>
     <div class="li"><span class="sp">المتاح دلوقتي</span><b>${fmtExact(t.cashP)}</b></div>
     <div class="row" style="margin-top:8px"><input id="sav-cash" type="text" inputmode="decimal" data-money placeholder="الرصيد اللي في البنك"><button type="button" id="savCashSet">ظبط</button></div>
+    ${state.cashConfirm ? `<div class="li" style="flex-direction:column;align-items:stretch;gap:8px;margin-top:8px"><span class="mut">هيتسجل فرق ${fmtExact(Math.abs(state.cashConfirm.deltaP))} ${state.cashConfirm.deltaP > 0 ? 'زيادة' : 'نقصان'} كحركة «ظبط رصيد السيولة»، والسيولة تبقى ${fmtExact(state.cashConfirm.targetP)}. تأكد؟</span><div class="row"><button type="button" class="btn-ok" id="savCashYes">أيوه، ظبط</button><button type="button" class="btn-sec" id="savCashNo">إلغاء</button></div></div>` : ''}
+    ${state.lastCashMove ? `<div class="li" style="margin-top:8px"><span class="sp">آخر ظبط: ${state.lastCashMove.deltaP > 0 ? '+' : '−'}${fmtExact(Math.abs(state.lastCashMove.deltaP))}</span><button type="button" class="btn-sec" id="savCashUndo">رجّعه</button></div>` : ''}
       </div>`;
 
   h += savingsZakatCard(fam, t);
@@ -4139,7 +4163,7 @@ document.addEventListener('click', async e => {
     if (authMode === 'signup') {
       const full_name = $('#a-name').value.trim() || email.split('@')[0];
       const { data, error } = await sb.auth.signUp({ email, password, options: { data: { full_name } } });
-      if (error) { toast(error.message, 'err'); return; }
+      if (error) { toast(authErrAr(error.message), 'err'); return; }
       if (!data || !data.session) {
         // الحساب اتعمل بس مفيش جلسة (تأكيد الإيميل مطلوب). من غير جلسة مفيش صلاحية،
         // فمش بنعتبره داخل ومش بنوديه شاشة الإعداد عشان مايشوفش خطأ سيرفر.
@@ -4155,7 +4179,7 @@ document.addEventListener('click', async e => {
       await syncFromSupabase(); render(false);
     } else {
       const { data, error } = await sb.auth.signInWithPassword({ email, password });
-      if (error) { toast(error.message, 'err'); return; }
+      if (error) { toast(authErrAr(error.message), 'err'); return; }
       state.cloudUser = data.session ? data.session.user : data.user;
       state.mode = 'cloud'; state.authChecked = true; saveCache();
       await syncFromSupabase(); flushCloudQueue(); render(false);
@@ -4377,7 +4401,27 @@ document.addEventListener('click', async e => {
   else if (b.id === 'savCashSet') {
     const v = numVal('#sav-cash');
     if (!(v >= 0)) { toast('اكتب الرصيد اللي في البنك', 'err'); }
-    else { await savingsSetCash(toPiasters(v)); toast('السيولة اتظبطت', 'ok'); }
+    else {
+      const famC = activeFamily(); const sC = savingsOf(famC);
+      const curP = sC.moves.filter(m => SAVINGS_CASH_KINDS.includes(m.kind)).reduce((a, m) => a + (Number(m.amountP) || 0), 0);
+      const targetP = toPiasters(v); const deltaP = Math.round(targetP) - curP;
+      if (!deltaP) { toast('الرصيد زي ما هو', 'ok'); }
+      else { state.cashConfirm = { targetP, deltaP }; render(false); }
+    }
+  }
+  else if (b.id === 'savCashNo') { state.cashConfirm = null; render(false); }
+  else if (b.id === 'savCashYes') {
+    const c = state.cashConfirm; state.cashConfirm = null;
+    if (!c) { render(false); return; }
+    const moveId = await savingsSetCash(c.targetP);
+    state.lastCashMove = { id: moveId, deltaP: c.deltaP };
+    render(false);
+    toast('السيولة اتظبطت — وفيه زرار «رجّعه» لو مش عايزها', 'ok');
+  }
+  else if (b.id === 'savCashUndo') {
+    const lm = state.lastCashMove; state.lastCashMove = null;
+    if (lm && lm.id) await savingsDelMove(lm.id);
+    render(false); toast('الظبط اترجع زي ما كان', 'ok');
   }
   else if (b.id === 'savManualPrice') { await savingsSetManualPrice(); }
   else if (b.id === 'commitToggle') { state.commitOpen = !state.commitOpen; render(false); }
