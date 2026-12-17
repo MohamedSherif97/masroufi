@@ -4471,10 +4471,13 @@ document.addEventListener('click', async e => {
   else if (d.zakatBasis) { savingsSetZakat(fam, { basis: d.zakatBasis === 'silver' ? 'silver' : 'gold' }); render(false); }
   else if (b.id === 'savZakatPaid') { savingsSetZakat(fam, { hawlStart: today(), paidAt: today() }); render(false); toast('اتسجلت — الحول الجديد بدأ من النهارده', 'ok'); }
   else if (b.id === 'addDebtBtn') {
+    // بنقرا كل الخانات قبل أي render — بعد الرسم الفورم بيتبني من جديد وبيرجع للافتراضي
     const person = $('#d-person').value.trim(), totalP = toPiasters(numVal('#d-amt'));
+    const dir = ($('#d-dir') && $('#d-dir').value) === 'lent' ? 'lent' : 'borrowed';
+    const dueD = ($('#d-due') && $('#d-due').value) || today();
     if (!person || !(totalP > 0)) return;
-    if (state.mode === 'cloud' && sb) { const newDebtId = uuid(); fam.debts.push({ id: newDebtId, direction: $('#d-dir').value, person, totalP, paidP: 0, date: today(), dueDate: $('#d-due').value || today() }); saveCache(); render(false); await cloudWriteThenSync({ table: 'debts', op: 'insert', payload: { id: newDebtId, family_id: fam.id, direction: $('#d-dir').value, person_name: person, total_piasters: totalP, debt_date: today(), due_date: $('#d-due').value || today(), created_by: state.cloudUser.id, updated_by: state.cloudUser.id } }, 'اتحفظ على الموبايل وهيتـرفع لما النت يرجع'); }
-    else { fam.debts.push({ id: uuid(), direction: $('#d-dir').value, person, totalP, paidP: 0, date: today(), dueDate: $('#d-due').value || today() }); saveCache(); render(false); }
+    if (state.mode === 'cloud' && sb) { const newDebtId = uuid(); fam.debts.push({ id: newDebtId, direction: dir, person, totalP, paidP: 0, date: today(), dueDate: dueD }); saveCache(); render(false); await cloudWriteThenSync({ table: 'debts', op: 'insert', payload: { id: newDebtId, family_id: fam.id, direction: dir, person_name: person, total_piasters: totalP, debt_date: today(), due_date: dueD, created_by: state.cloudUser.id, updated_by: state.cloudUser.id } }, 'اتحفظ على الموبايل وهيتـرفع لما النت يرجع'); }
+    else { fam.debts.push({ id: uuid(), direction: dir, person, totalP, paidP: 0, date: today(), dueDate: dueD }); saveCache(); render(false); }
   }
   else if (d.payDebt) { state.debtPayId = d.payDebt; render(false); }
   else if (d.payDebtCancel) { state.debtPayId = null; render(false); }
@@ -4496,9 +4499,10 @@ document.addEventListener('click', async e => {
   }
   else if (b.id === 'addGoalBtn') {
     const title = $('#g-title').value.trim(), targetP = toPiasters(numVal('#g-target'));
+    const targetDate = ($('#g-date') && $('#g-date').value) || today();   // قبل الرسم — بعده الفورم بيتبني من جديد
     if (!title || !(targetP > 0)) return;
-    if (state.mode === 'cloud' && sb) { const newGoalId = uuid(); fam.goals.push({ id: newGoalId, title, targetP, savedP: 0, targetDate: $('#g-date').value || today() }); saveCache(); render(false); await cloudWriteThenSync({ table: 'savings_goals', op: 'insert', payload: { id: newGoalId, family_id: fam.id, title, target_piasters: targetP, target_date: $('#g-date').value || today(), created_by: state.cloudUser.id } }, 'اتحفظ على الموبايل وهيتـرفع لما النت يرجع'); }
-    else { fam.goals.push({ id: uuid(), title, targetP, savedP: 0, targetDate: $('#g-date').value || today() }); saveCache(); render(false); }
+    if (state.mode === 'cloud' && sb) { const newGoalId = uuid(); fam.goals.push({ id: newGoalId, title, targetP, savedP: 0, targetDate }); saveCache(); render(false); await cloudWriteThenSync({ table: 'savings_goals', op: 'insert', payload: { id: newGoalId, family_id: fam.id, title, target_piasters: targetP, target_date: targetDate, created_by: state.cloudUser.id } }, 'اتحفظ على الموبايل وهيتـرفع لما النت يرجع'); }
+    else { fam.goals.push({ id: uuid(), title, targetP, savedP: 0, targetDate }); saveCache(); render(false); }
   }
   else if (d.addSave) { state.goalSaveId = d.addSave; render(false); }
   else if (d.addSaveCancel) { state.goalSaveId = null; render(false); }
