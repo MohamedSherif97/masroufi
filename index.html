@@ -4469,13 +4469,15 @@ document.addEventListener('click', async e => {
       return;
     }
     const rec = { id: uuid(), title, amountP, catId, catName: catObj ? catObj.name : 'أخرى', subId, subName, memId, memName: memObj.name, freq, nextDueDate: due, endsOn, active: true };
+    const okMsg = due ? 'اتضاف — هنبعتلك تذكير قبل الموعد بيومين' : 'اتضاف من غير موعد ثابت — سجّله وقت ما يحصل، بتاريخ اليوم ومن غير إشعار';
     fam.recurring.push(rec); saveCache(); render(false);
-    toast(due ? 'اتضاف — هنبعتلك تذكير قبل الموعد بيومين' : 'اتضاف من غير موعد ثابت — سجّله وقت ما يحصل، بتاريخ اليوم ومن غير إشعار', 'ok');
     if (due) askNotificationPermission();
-    const queueBefore = (state.syncQueue || []).length;
-    const writeOk = await writeRecurring('insert', { id: rec.id, family_id: fam.id, title, type: 'out', amount_piasters: amountP, category_id: catId || null, subcategory_id: subId, member_id: memId, frequency: freq, next_due_date: due, requires_confirmation: true, is_active: true, created_by: state.cloudUser.id, ends_on: endsOn }, null, 'اتحفظ على الموبايل وهيتـرفع لما النت يرجع');
-    if (!writeOk && state.mode === 'cloud' && sb && (state.syncQueue || []).length === queueBefore) {
-      fam.recurring = fam.recurring.filter(x => x.id !== rec.id); saveCache(); render(false);
+    if (!(state.mode === 'cloud' && sb)) { toast(okMsg, 'ok'); }
+    else {
+      const queueBefore = (state.syncQueue || []).length;
+      const writeOk = await writeRecurring('insert', { id: rec.id, family_id: fam.id, title, type: 'out', amount_piasters: amountP, category_id: catId || null, subcategory_id: subId, member_id: memId, frequency: freq, next_due_date: due, requires_confirmation: true, is_active: true, created_by: state.cloudUser.id, ends_on: endsOn }, null, 'اتحفظ على الموبايل وهيتـرفع لما النت يرجع');
+      if (writeOk) toast(okMsg, 'ok');
+      else if ((state.syncQueue || []).length === queueBefore) { fam.recurring = fam.recurring.filter(x => x.id !== rec.id); saveCache(); render(false); }
     }
     if (due) checkRecurringReminders();
   }
