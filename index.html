@@ -1511,6 +1511,13 @@ function savingsLocalDate(ts) {
 }
 function savingsPrice() { return state.savingsPrice || null; }
 function savingsPriceAgeMs() { const p = savingsPrice(); return p && p.fetchedAt ? (Date.now() - p.fetchedAt) : Infinity; }
+// عمر آخر قراءة ناجحة من أسعار المحلات (iSagha) — لو وقعت، بنفضل نعرض آخر أرقامها بنفس منطق الـ ٣٠ دقيقة
+const SAVINGS_EG_STALE_MS = 30 * 60000;
+function savingsEgAgeMs() {
+  const p = savingsPrice();
+  const eg = p && p.eg;
+  return eg && eg.fetchedAt ? (Date.now() - eg.fetchedAt) : Infinity;
+}
 function savingsAgo(ts) {
   if (!ts) return 'مش معروف';
   const m = Math.floor((Date.now() - ts) / 60000);
@@ -2208,16 +2215,20 @@ function vSavings(fam, items) {
     h += `<div class="alert-banner danger">لسه مجبتش السعر. دوس «حدّث»، ولو المصدر واقف اكتب السعر بإيدك تحت.</div>`;
   } else {
     if (priceOld) h += `<div class="alert-banner">⚠️ السعر قديم — آخر تحديث ${savingsAgo(p.fetchedAt)}. المصدر مش متاح دلوقتي.</div>`;
+    const eg = p.eg || null;
+    const egOld = savingsEgAgeMs() > SAVINGS_EG_STALE_MS;
+    if (eg && egOld) h += `<div class="alert-banner">⚠️ أسعار المحلات قديمة — آخر قراءة ناجحة ${savingsAgo(eg.fetchedAt)}. بنعرض آخر أرقام iSagha زي ما هي، مش بنستبدلها بأسعار عالمية.</div>`;
     const pair = (label, buy, sell) => `<div class="li"><span class="sp">${label}</span><span style="text-align:left;line-height:1.5"><b>${sell == null ? '—' : fmtExact(toPiasters(sell))}</b> <span class="mut">لو اشتريت</span><br><b>${buy == null ? '—' : fmtExact(toPiasters(buy))}</b> <span class="mut">لو بعت</span></span></div>`;
-    const srcName = p.eg ? 'iSagha — أسعار الصاغة في مصر' : p.source;
-    const srcUrl = p.eg ? SAGHA_URL : (p.sourceUrl || '');
-    const srcTime = p.eg && p.eg.asOf ? p.eg.asOf : savingsQuotedText(p);
+    const srcName = eg ? 'iSagha — أسعار الصاغة في مصر' : p.source;
+    const srcUrl = eg ? SAGHA_URL : (p.sourceUrl || '');
+    const srcTime = eg && eg.asOf ? eg.asOf : savingsQuotedText(p);
+    const readAgo = eg && eg.fetchedAt ? savingsAgo(eg.fetchedAt) : savingsAgo(p.fetchedAt);
     h += pair('ذهب عيار 24', savingsMarketGram('24', 'buy'), savingsMarketGram('24', 'sell')) +
       pair('ذهب عيار 21', savingsMarketGram('21', 'buy'), savingsMarketGram('21', 'sell')) +
       pair('ذهب عيار 18', savingsMarketGram('18', 'buy'), savingsMarketGram('18', 'sell')) +
       pair('فضة 999', savingsSilverGram(999, 'buy'), savingsSilverGram(999, 'sell')) +
       pair('فضة 925', savingsSilverGram(925, 'buy'), savingsSilverGram(925, 'sell')) +
-      `<div class="mut" style="margin-top:8px">المصدر: ${esc(srcName)}${srcUrl ? '<br>' + esc(srcUrl) : ''}<br>وقت السعر عند المصدر: ${esc(srcTime)} · قريته ${esc(savingsAgo(p.fetchedAt))}</div>`;
+      `<div class="mut" style="margin-top:8px">المصدر: ${esc(srcName)}${srcUrl ? '<br>' + esc(srcUrl) : ''}<br>وقت السعر عند المصدر: ${esc(srcTime)} · قريته ${esc(readAgo)}</div>`;
   }
   // حاسبة البيع: يختار السبيكة والعدد ويشوف اللي هيقبضه (BTC Buys)
   const btcSell = p && p.btc;
@@ -2251,6 +2262,9 @@ function vSavings(fam, items) {
   try { savingsLogAdvice(fam, savingsAdvice(t)); } catch (_) {}
   h += savingsAdviceCard(fam, t);
   h += `<div class="card"><h2>🪙 اللي بتملكه</h2>`;
+  const egP = savingsPrice() && savingsPrice().eg;
+  if (!egP) h += `<div class="mut" style="margin-bottom:6px">مفيش قراءة ناجحة من أسعار المحلات — الأرقام دي من السوق العالمي.</div>`;
+  else if (savingsEgAgeMs() > SAVINGS_EG_STALE_MS) h += `<div class="mut" style="margin-bottom:6px">⚠️ أسعار المحلات من ${esc(savingsAgo(egP.fetchedAt))} — آخر قراءة ناجحة.</div>`;
   if (!s.holdings.length) h += `<div class="empty">لسه مضفتش ذهب ولا فضة.</div>`;
   else h += s.holdings.map(x => {
     const val = savingsHoldValueP(x, 'bid');
