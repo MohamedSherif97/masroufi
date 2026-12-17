@@ -1247,6 +1247,35 @@ function swReadyHint() {
   </div>`;
 }
 
+// الالتزامات الجاية: المتكرر المستحق + الأقساط اللي عليك، ومقارنتها بالمرتب
+function vCommitments(fam, p, P, items) {
+  const horizon = p && p.open ? addDaysUTC(today(), 30) : (p ? p.t : addDaysUTC(today(), 30));
+  const rows = [];
+  (fam.recurring || []).forEach(r => {
+    if (!r || r.active === false || !r.nextDueDate) return;
+    if (r.nextDueDate > horizon) return;
+    rows.push({ title: r.title || 'متكرر', date: r.nextDueDate, amountP: r.amountP || 0 });
+  });
+  (fam.debts || []).forEach(d => {
+    const rem = (d.totalP || 0) - (d.paidP || 0);
+    if (d.direction !== 'borrowed' || !(rem > 0)) return;
+    if (d.dueDate && d.dueDate > horizon) return;
+    rows.push({ title: 'قسط ' + (d.person || ''), date: d.dueDate || '', amountP: rem });
+  });
+  rows.sort((a, b) => String(a.date || '9999').localeCompare(String(b.date || '9999')));
+  const totalP = rows.reduce((a, r) => a + r.amountP, 0);
+  const salTx = [...(fam.tx || [])].filter(t => !t.deletedAt && t.type === 'in' && t.sal).sort((a, b) => String(b.date).localeCompare(String(a.date)))[0];
+  const incP = salTx ? salTx.amountP : items.filter(t => t.type === 'in').reduce((a, t) => a + (t.amountP || 0), 0);
+  const pct = incP > 0 ? Math.round((totalP / incP) * 100) : null;
+  let h = `<div class="card"><h2>📅 الجاي عليك</h2>`;
+  if (!rows.length) { h += `<div class="mut">مفيش التزامات جاية في الفترة دي.</div></div>`; return h; }
+  h += `<div class="li"><span class="sp">الالتزامات الجاية</span><b>${fmtExact(totalP)}</b></div>`;
+  if (pct != null) h += `<div class="li"><span class="sp">من مرتب ${fmt(incP)}</span><b style="color:${pct >= 100 ? 'var(--r)' : pct >= 70 ? 'var(--warn, var(--r))' : 'var(--g)'}">${pct}٪ محجوز قبل ما يقبض</b></div>`;
+  rows.slice(0, 5).forEach(r => { h += `<div class="li"><span class="sp">${esc(r.title)}</span><b>${fmtExact(r.amountP)}${r.date ? ' · ' + dl(r.date) : ''}</b></div>`; });
+  if (rows.length > 5) h += `<div class="mut">+ ${rows.length - 5} التزام كمان</div>`;
+  h += `</div>`;
+  return h;
+}
 // تقرير الفترة: دخل ومصروف وأكبر ٣ بنود ومقارنة بالفترة اللي فاتت، والفرق بالجرام
 function vMonthReport(fam, p, P, items) {
   const outs = items.filter(t => t.type === 'out');
@@ -1308,6 +1337,7 @@ function vSum(fam, p, P, items) {
   const bySrc = sumByPiasters(items.filter(t => t.type === 'in'), t => t.src || (t.sal ? 'مرتب' : 'دخل تاني'));
   if (bySrc.length) h += `<div class="card"><h2>الدخل</h2>${bySrc.map(([src, v]) => `<div class="li"><span class="sp">${esc(src)}</span><b>${fmt(v)}</b></div>`).join('')}</div>`;
 
+  h += vCommitments(fam, p, P, items);
   h += vMonthReport(fam, p, P, items);
 
   if (!outs.length) return h + `<div class="card empty">لسه مفيش مصروفات في الفترة دي.<br>دوس على <b>+</b> تحت وسجّل أول مصروف أو مرتب 👇</div>`;
