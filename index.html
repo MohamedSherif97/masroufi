@@ -1110,6 +1110,26 @@ function exportCSV(items) {
   document.body.appendChild(a); a.click(); a.remove(); URL.revokeObjectURL(url);
   toast('التقرير نزل بصيغة إكسل تمام', 'ok');
 }
+function backupPayload(fam) {
+  const s = savingsOf(fam);
+  return {
+    app: 'masroufi', backupVersion: 1, at: new Date().toISOString(), family: fam.name,
+    data: {
+      members: fam.members || [], cats: fam.cats || [], tx: (fam.tx || []).filter(t => !t.deletedAt),
+      budgets: fam.budgets || [], recurring: fam.recurring || [], debts: fam.debts || [], goals: fam.goals || [],
+      savings: { holdings: s.holdings || [], moves: s.moves || [], zakat: s.zakat || null }
+    }
+  };
+}
+function backupJSON(fam) {
+  const payload = backupPayload(fam);
+  const blob = new Blob([JSON.stringify(payload, null, 1)], { type: 'application/json' });
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement('a'); a.href = url; a.download = `masroufi-backup-${today()}.json`;
+  document.body.appendChild(a); a.click(); a.remove(); URL.revokeObjectURL(url);
+  const n = payload.data.tx.length;
+  toast(`نزلت نسخة فيها ${n} حركة`, 'ok');
+}
 function donut(cats, totP) {
   if (cats.length === 1) {
     return `<svg viewBox="0 0 42 42" style="width:190px;display:block;margin:0 auto 12px"><circle r="15.9155" cx="21" cy="21" fill="none" stroke="${COL[0]}" stroke-width="6"/><text x="21" y="20.2" text-anchor="middle" font-size="3.3" font-weight="800" fill="var(--tx)">${Math.round(fromPiasters(totP)).toLocaleString('en-US')}</text><text x="21" y="24.8" text-anchor="middle" font-size="2.3" fill="var(--mut)">اللي اتصرف</text></svg>`;
@@ -2686,6 +2706,11 @@ function vMore(fam, p, P, items) {
   }
 
   const owner = isOwner(), activeCats = fam.cats.filter(c => !c.archived);
+  const bkTx = (fam.tx || []).filter(t => !t.deletedAt);
+  h += `<div class="card"><h2>💾 نسخة احتياطية</h2>
+    <div class="mut">كل حاجة في ملف واحد على جهازك: ${num(bkTx.length, 0)} حركة · ${num((fam.debts || []).length, 0)} دين · ${num((savingsOf(fam).holdings || []).length, 0)} حيازة.</div>
+    <div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:8px"><button type="button" class="btn-sec" id="backupBtn">نزّل النسخة</button><button type="button" class="btn-sec" id="backupCsvBtn">الحركات CSV</button></div>
+  </div>`;
   h += `<div class="card"><h2>لون الفلوس في الشاشة الرئيسية</h2>
     <p class="mut">الأخضر معناها لسه فيه فلوس من المرتب، والأحمر معناها المرتب خلص وبقيت بتستلف. ولو عايز تنبيه أصفر قبل ما يخلص، حدد المبلغ اللي تحتّه يبقى أصفر.</p>
     <label for="yellowThr">نبّهني بالأصفر لما يفضل من المرتب أقل من</label>
@@ -3890,6 +3915,8 @@ document.addEventListener('click', async e => {
   else if (b.id === 'smartQBtn') { smartAnswer = runSmartArabicSearch(fam, $('#smartQInp')?.value); render(false); }
   else if (b.id === 'exportCsvBtn') { const P = periods(fam); exportCSV(reportMode === 'period' ? itemsInPeriod(fam, P[pi]) : fam.tx.filter(t => !t.deletedAt)); }
   else if (b.id === 'exportPdfBtn') window.print();
+  else if (b.id === 'backupBtn') backupJSON(fam);
+  else if (b.id === 'backupCsvBtn') exportCSV(fam.tx.filter(t => !t.deletedAt));
   else if (b.id === 'copyInvBtn') { if (navigator.clipboard) navigator.clipboard.writeText(fam.inviteCode).catch(() => {}); toast('اتنسخ الكود: ' + fam.inviteCode, 'ok'); }
   else if (d.invOk || d.invNo) {
     if (state.mode === 'cloud' && sb) {
