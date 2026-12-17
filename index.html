@@ -1297,29 +1297,31 @@ function swReadyHint() {
 }
 
 // الالتزامات الجاية: المتكرر المستحق + الأقساط اللي عليك، ومقارنتها بالمرتب
-function vCommitments(fam, p, P, items) {
+function commitmentsCalc(fam, p) {
   const horizon = p && p.open ? addDaysUTC(today(), 30) : (p ? p.t : addDaysUTC(today(), 30));
-  const rows = [];
+  const rec = [], debt = [];
   (fam.recurring || []).forEach(r => {
     if (!r || r.active === false || !r.nextDueDate) return;
     if (r.nextDueDate > horizon) return;
-    rows.push({ title: r.title || 'متكرر', date: r.nextDueDate, amountP: r.amountP || 0 });
+    rec.push({ title: r.title || 'متكرر', date: r.nextDueDate, amountP: r.amountP || 0 });
   });
   (fam.debts || []).forEach(d => {
     const rem = (d.totalP || 0) - (d.paidP || 0);
     if (d.direction !== 'borrowed' || !(rem > 0)) return;
     if (d.dueDate && d.dueDate > horizon) return;
-    rows.push({ title: 'قسط ' + (d.person || ''), date: d.dueDate || '', amountP: rem });
+    debt.push({ title: 'قسط ' + (d.person || ''), date: d.dueDate || '', amountP: rem });
   });
-  rows.sort((a, b) => String(a.date || '9999').localeCompare(String(b.date || '9999')));
-  const totalP = rows.reduce((a, r) => a + r.amountP, 0);
-  const salP = items.filter(t => t.type === 'in' && t.sal).reduce((a, t) => a + (t.amountP || 0), 0);
-  const incP = salP > 0 ? salP : items.filter(t => t.type === 'in').reduce((a, t) => a + (t.amountP || 0), 0);
-  const pct = incP > 0 ? Math.round((totalP / incP) * 100) : null;
+  const rows = rec.concat(debt).sort((a, b) => String(a.date || '9999').localeCompare(String(b.date || '9999')));
+  const recP = rec.reduce((a, r) => a + r.amountP, 0);
+  const debtP = debt.reduce((a, r) => a + r.amountP, 0);
+  return { rows, rec, debt, recP, debtP, totalP: recP + debtP };
+}
+function vCommitments(fam, p, P, items) {
+  const c = commitmentsCalc(fam, p);
+  const rows = c.rows, totalP = c.totalP;
   let h = `<div class="card"><h2>📅 الجاي عليك</h2>`;
   if (!rows.length) { h += `<div class="mut">مفيش التزامات جاية في الفترة دي.</div></div>`; return h; }
   h += `<div class="li"><span class="sp">الالتزامات الجاية</span><b>${fmtExact(totalP)}</b></div>`;
-  if (pct != null) h += `<div class="li"><span class="sp">من ${salP > 0 ? 'مرتب' : 'دخل'} ${fmt(incP)}</span><b style="color:${pct >= 100 ? 'var(--r)' : pct >= 70 ? 'var(--warn, var(--r))' : 'var(--g)'}">${pct}٪ محجوز قبل ما يقبض</b></div>`;
   rows.slice(0, 5).forEach(r => { h += `<div class="li"><span class="sp">${esc(r.title)}</span><b>${fmtExact(r.amountP)}${r.date ? ' · ' + dl(r.date) : ''}</b></div>`; });
   if (rows.length > 5) h += `<div class="mut">+ ${rows.length - 5} التزام كمان</div>`;
   h += `</div>`;
@@ -1384,7 +1386,14 @@ function vSum(fam, p, P, items) {
   const dueRec = (fam.recurring || []).filter(r => r.active !== false && r.nextDueDate <= today());
   if (dueRec.length) h += `<div class="alert-banner">🔔 عندك ${dueRec.length} حاجات متكررة معادها جه ومستنية تأكيدك في «التخطيط».</div>`;
   const bySrc = sumByPiasters(items.filter(t => t.type === 'in'), t => t.src || (t.sal ? 'مرتب' : 'دخل تاني'));
-  if (bySrc.length) h += `<div class="card"><h2>الدخل</h2>${bySrc.map(([src, v]) => `<div class="li"><span class="sp">${esc(src)}</span><b>${fmt(v)}</b></div>`).join('')}</div>`;
+  if (bySrc.length) {
+    const cc = commitmentsCalc(fam, p);
+    const salTx = items.filter(t => t.type === 'in' && t.sal).sort((a, b) => String(b.date || '').localeCompare(String(a.date || '')) || String(b.id || '').localeCompare(String(a.id || '')))[0];
+    const fixedPct = (salTx && salTx.amountP > 0 && cc.totalP > 0) ? Math.round((cc.totalP / salTx.amountP) * 100) : null;
+    h += `<div class="card"><h2>الدخل</h2>${bySrc.map(([src, v]) => `<div class="li"><span class="sp">${esc(src)}</span><b>${fmt(v)}</b></div>`).join('')}`;
+    if (fixedPct != null) h += `<div class="li" style="margin-top:6px"><span class="sp">أقساط وحاجات ثابتة من مرتب ${fmtExact(salTx.amountP)}</span><b style="color:${fixedPct >= 100 ? 'var(--r)' : fixedPct >= 70 ? 'var(--warn, var(--r))' : 'var(--g)'}">${fmtExact(cc.totalP)} · ${fixedPct}٪</b></div>`;
+    h += `</div>`;
+  }
 
   h += vCommitments(fam, p, P, items);
   h += vMonthReport(fam, p, P, items);
@@ -1754,7 +1763,9 @@ function savingsZakatCalc(fam, t) {
   const zakatP = reached ? Math.round(baseP * 0.025) : 0;
   // بداية الحول = أحدث تاريخ شراء بين الحيازات الداخلة، لو هو أحدث من المخزّن
   let hawlStart = cfg.hawlStart;
-  if (latestOwned && (!hawlStart || latestOwned > hawlStart)) hawlStart = latestOwned;
+  // لو فيه تواريخ شراء، هي الأصل — وأي تاريخ قديم اتسجل تلقائيًا بيتشال من الحساب.
+  // الدفعة الأخيرة («دفعت الزكاة») بتبدأ حول جديد من تاريخها لو هي الأحدث.
+  if (latestOwned) hawlStart = (cfg.paidAt && cfg.paidAt > latestOwned) ? cfg.paidAt : latestOwned;
   let hawlEnd = null, daysLeft = null;
   if (hawlStart) {
     const end = new Date(new Date(hawlStart + 'T00:00:00').getTime() + ZAKAT_HAWL_DAYS * 86400000);
