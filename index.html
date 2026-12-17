@@ -114,6 +114,8 @@ header select{width:auto;max-width:230px;font-size:13px;padding:8px 12px;font-we
 .hero{background:linear-gradient(135deg,#4338CA,#6D28D9);color:#fff;border:0}
 .hero .kpi{background:rgba(255,255,255,.18);color:#fff;border:1px solid rgba(255,255,255,.22)}
 .hero .kpi small{color:rgba(255,255,255,.92);opacity:1}
+.hero .kpi.in{background:rgba(52,211,153,.22);border-color:rgba(52,211,153,.45)}
+.hero .kpi.out{background:rgba(248,113,113,.22);border-color:rgba(248,113,113,.45)}
 .hero small{color:rgba(255,255,255,.95);opacity:1}
 .hero small{opacity:.88;font-size:13px}
 .hero .big{font-size:32px;font-weight:800;line-height:1.25;margin-top:2px;text-shadow:0 1px 3px rgba(15,23,42,.38)}
@@ -1461,7 +1463,8 @@ function vFirstSetup(isCloudMode) {
 // لون الفلوس في الشاشة الرئيسية: أخضر فيه فلوس، أصفر تحت الحد اللي المستخدم ظبطه، أحمر خلصت
 function heroMoneyState(netP) {
   const thP = Number(state.yellowThresholdP) || 0;
-  if (netP <= 0) return 'neg';
+  if (netP < 0) return 'neg';
+  if (netP === 0) return '';
   if (thP > 0 && netP <= thP) return 'warn';
   return 'ok';
 }
