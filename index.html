@@ -3097,6 +3097,20 @@ function vMore(fam, p, P, items) {
     const incP = repItems.filter(t => t.type === 'in').reduce((s, t) => s + t.amountP, 0);
     const outP = repItems.filter(t => t.type === 'out').reduce((s, t) => s + t.amountP, 0);
     const byCat = sumByPiasters(repItems.filter(t => t.type === 'out'), t => t.cat);
+    // كل معاملة مالية بتظهر في التقرير بوسمها: مفيش نوع بيتسجل ومش ظاهر
+    const allMoves = savingsOf(fam).moves || [];
+    const inPeriod = d => reportMode === 'all' ? true : (!d || ((!p.f || d >= p.f) && (!p.t || d <= p.t)));
+    const moveRows = Object.keys(SAVINGS_MOVE_LABEL).map(k => {
+      const list = allMoves.filter(m => m.kind === k && inPeriod(m.date));
+      return { label: SAVINGS_MOVE_LABEL[k], count: list.length, totalP: list.reduce((a, m) => a + (Number(m.amountP) || 0), 0) };
+    }).filter(r => r.count > 0);
+    // أي نوع مش معروف في الكتالوج بيتعرض باسمه الخام بدل ما يختفي
+    [...new Set(allMoves.map(m => m.kind))].filter(k => !SAVINGS_MOVE_LABEL[k]).forEach(k => {
+      const list = allMoves.filter(m => m.kind === k && inPeriod(m.date));
+      moveRows.push({ label: k, count: list.length, totalP: list.reduce((a, m) => a + (Number(m.amountP) || 0), 0) });
+    });
+    const holdList = savingsOf(fam).holdings || [];
+    const holdValP = holdList.reduce((a, x) => a + (savingsHoldValueP(x, 'bid') || 0), 0);
     return h + `<div class="card"><h2>🔎 اسأل مصروفي بالمصري</h2>
       <div class="add" style="margin-top:0"><input id="smartQInp" value="${esc(smartAnswer?.query || '')}" placeholder="مثال: عايز أعرف صرفنا كام على البنزين الشهر اللي فات"><button type="button" id="smartQBtn">اسأل</button></div>
       ${smartAnswerHtml(smartAnswer)}
@@ -3109,7 +3123,10 @@ function vMore(fam, p, P, items) {
         <tr><td>إجمالي اللي اتصرف</td><td style="color:var(--r);font-weight:700">${fmtExact(outP)}</td></tr>
         <tr><td><b>الصافي</b></td><td><b>${fmtExact(incP - outP)}</b></td></tr>
         ${byCat.map(c => `<tr><td>قسم: ${esc(c[0])}</td><td>${fmtExact(c[1])}</td></tr>`).join('')}
-      </tbody></table></div>`;
+        ${moveRows.length ? `<tr><td colspan="2" style="padding-top:14px;font-weight:800">حركات تانية (مش مصاريف)</td></tr>` + moveRows.map(r => `<tr><td>${esc(r.label)} (${num(r.count, 0)})</td><td style="color:${r.totalP < 0 ? 'var(--r)' : 'var(--g)'};font-weight:700">${r.totalP < 0 ? '−' + fmtExact(Math.abs(r.totalP)) : '+' + fmtExact(r.totalP)}</td></tr>`).join('') : ''}
+        ${holdList.length ? `<tr><td>حيازات مضافة (${num(holdList.length, 0)})</td><td>${fmtExact(holdValP)}</td></tr>` : ''}
+      </tbody></table>
+      <div class="mut" style="margin-top:8px;line-height:1.7">السلف وردّها وأقساط الدين وتعديل السيولة تحويلات — مش مصاريف حقيقية، فمش داخلة في «إجمالي اللي اتصرف» ولا في الصافي، وبتظهر بأرقامها لوحدها.</div></div>`;
   }
 
   if (moreSub === 'fam') {
