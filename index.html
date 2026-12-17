@@ -4224,8 +4224,11 @@ document.addEventListener('click', async e => {
   else if (d.editMem) { editingMemberId = d.editMem; render(false); }
   else if (b.id === 'cancelEditMemBtn') { editingMemberId = null; render(false); }
   else if (d.saveMem) {
-    const newName = $('#editMemInp').value.trim(); if (!newName) return;
+    const newName = $('#editMemInp').value.trim();
+    if (!newName) { toast('اكتب اسم الفرد الأول', 'err'); return; }
     const m = fam.members.find(x => x.id === d.saveMem); if (!m) return;
+    if (newName === m.name) { editingMemberId = null; render(false); return; }
+    if (fam.members.some(x => x.id !== m.id && !x.archived && x.name === newName)) { toast('الاسم موجود بالفعل', 'err'); return; }
     const oldName = m.name;
     if (state.mode === 'cloud' && sb) {
       m.name = newName;
@@ -4257,7 +4260,8 @@ document.addEventListener('click', async e => {
     toast(wasArchived ? 'رجع للقائمة' : (used ? 'اتأرشف عشان سجلاته القديمة متضيعش' : 'اتمسح من العيلة'), 'ok');
   }
   else if (d.am !== undefined) {
-    const v = $('#nm').value.trim(); if (!v) return;
+    const v = $('#nm').value.trim();
+    if (!v) { toast('اكتب اسم الفرد الأول', 'err'); return; }
     if (fam.members.some(m => m.name === v && !m.archived)) { toast('الاسم موجود بالفعل', 'err'); return; }
     if (state.mode === 'cloud' && sb) {
       const newMemberId = uuid();
