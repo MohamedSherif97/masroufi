@@ -328,6 +328,26 @@ nav button.has-alert .ndot{display:block;background:var(--r)}
 </div>
 
 <script>
+// قياس وقت الإقلاع (بيتسجل في localStorage وبينفع نقراه بعد كده) — بيشتغل بس مع ?debug=1
+const __bootT0 = (window.performance && performance.now) ? performance.now() : Date.now();
+const __bootOn = /[?&]debug=1/.test(location.search);
+const __bootLog = [];
+function __mark(name) {
+  if (!__bootOn) return;
+  try {
+    __bootLog.push([name, Math.round(((window.performance && performance.now) ? performance.now() : Date.now()) - __bootT0)]);
+    localStorage.setItem('masroufi_boot_log', JSON.stringify(__bootLog));
+  } catch (_) {}
+}
+if (__bootOn && window.PerformanceObserver) {
+  try {
+    new PerformanceObserver(list => {
+      list.getEntries().forEach(e => __bootLog.push(['longtask', Math.round(e.duration), Math.round(e.startTime)]));
+      try { localStorage.setItem('masroufi_boot_log', JSON.stringify(__bootLog)); } catch (_) {}
+    }).observe({ entryTypes: ['longtask'] });
+  } catch (_) {}
+}
+__mark('script-start');
 const SUPABASE_URL = 'https://ahpgajvtsefhidfrwarj.supabase.co';
 const SUPABASE_KEY = 'sb_publishable_0ZHvTBC4lSTVg4oIpETRuw_UgM5QhWL';
 let sb = null;
@@ -617,6 +637,7 @@ async function loadSub(fid) {
   } catch (e) { console.warn('[sub]', e); }
 }
 async function syncFromSupabase() {
+  __mark('sync-start');
   if (!sb || state.mode !== 'cloud' || !state.cloudUser) return false;
   if (!state.online) return false;
   try {
@@ -646,6 +667,7 @@ async function syncFromSupabase() {
     ]), 20000);
     if (rows.some(r => r && r.error)) return syncFailed((rows.find(r => r && r.error) || {}).error);
     const [fRes, mRes, cRes, sRes, tRes, bRes, rRes, dRes, gRes, iRes, pRes] = rows;
+    __mark('sync-rows');
     state.paidCloud = new Map(((pRes && pRes.data) || []).map(r => [fid + '|' + r.obl_key, Object.assign({ cycle: String(r.cycle || ''), txId: r.tx_id || null }, (r.meta && typeof r.meta === 'object') ? r.meta : {})]));
 
     const memMap = new Map((mRes.data || []).map(m => [m.id, m.display_name]));
@@ -2542,6 +2564,7 @@ async function fetchSaghaPrice() {
 
 // ------------------------------ السعر ------------------------------
 async function fetchSavingsPrice(force) {
+  __mark('price-start');
   if (!sb) return false;
   if (!force && savingsPriceAgeMs() < SAVINGS_PRICE_TTL_MS) return false;
   try {
@@ -3477,6 +3500,7 @@ function vMore(fam, p, P, items) {
 }
 
 function render(preserveInput) {
+  __mark('render');
   try { renderInner(preserveInput); if (state.isAdmin) fillAdminCard(); markVoiceGaps(); }
   catch (e) {
     // أي خطأ في رسم شاشة مينفعش يخلّي التطبيق واقف على "لحظة…"
@@ -5378,6 +5402,7 @@ function setupAuthListener() {
 }
 
 function afterBoot() {
+  __mark('after-boot');
   try { announceBudgetAlerts(); } catch (e) { console.error('[alerts]', e); }
   try { checkRecurringReminders(); } catch (e) { console.error('[recurring]', e); }
   document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') { render(false); checkRecurringReminders(); } });
