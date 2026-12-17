@@ -1007,8 +1007,8 @@ function smartBounds(scope, fam) {
   if (scope === 'period') { const p=periods(fam)[0]; return [p.f,p.t,p.l]; }
   return [null,null];
 }
-function smartAmount(p) { return fromPiasters(p).toLocaleString('ar-EG',{maximumFractionDigits:2}) + ' ج.م'; }
-function smartCount(n) { return n === 1 ? 'حركة واحدة' : n === 2 ? 'حركتين' : n.toLocaleString('ar-EG') + (n >= 3 && n <= 10 ? ' حركات' : ' حركة'); }
+function smartAmount(p) { return fromPiasters(p).toLocaleString('en-US',{maximumFractionDigits:2}) + ' ج.م'; }
+function smartCount(n) { return n === 1 ? 'حركة واحدة' : n === 2 ? 'حركتين' : num(n, 0) + (n >= 3 && n <= 10 ? ' حركات' : ' حركة'); }
 function runSmartArabicSearch(fam, query) {
   const q = (query || '').trim(); if (!q) return null;
   const text = ' ' + cleanVoiceWords(q) + ' ';
@@ -1283,8 +1283,8 @@ function vSum(fam, p, P, items) {
 function vLog(fam, items) {
   const allCats = [...new Set(items.filter(t => t.type === 'out').map(t => t.cat))];
   const allMems = [...new Set(items.map(t => t.mem))];
-  const minP = filters.min ? toPiasters(parseFloat(filters.min)) : 0;
-  const maxP = filters.max ? toPiasters(parseFloat(filters.max)) : 0;
+  const minP = filters.min ? toPiasters(parseFloat(String(filters.min).replace(/,/g, ''))) : 0;
+  const maxP = filters.max ? toPiasters(parseFloat(String(filters.max).replace(/,/g, ''))) : 0;
   let filtered = items.filter(t => {
     if (filters.type !== 'all' && t.type !== filters.type) return false;
     if (filters.mem !== 'all' && t.mem !== filters.mem) return false;
@@ -1305,35 +1305,43 @@ function vLog(fam, items) {
   if (filters.sort === 'oldest') filtered = [...filtered].reverse();
   else if (filters.sort === 'highest') filtered = [...filtered].sort((a, b) => b.amountP - a.amountP);
 
+  const activeFlt = [filters.q, filters.from, filters.to, filters.min, filters.max, filters.type !== 'all', filters.mem !== 'all', filters.cat !== 'all', filters.sort !== 'newest'].filter(Boolean).length;
+  const fltOpen = !!state.logFilterOpen;
   return `<div class="card">
-    <div class="filters">
-      <input id="flt-q" class="full" value="${esc(filters.q)}" placeholder="🔍 دوّر في الملاحظات أو البنود أو الأسماء...">
-      <select id="flt-type"><option value="all">كله</option><option value="out"${filters.type === 'out' ? ' selected' : ''}>مصروفات</option><option value="in"${filters.type === 'in' ? ' selected' : ''}>دخل</option></select>
-      <select id="flt-mem"><option value="all">كل الأفراد</option>${allMems.map(m => `<option value="${esc(m)}"${filters.mem === m ? ' selected' : ''}>${esc(m)}</option>`).join('')}</select>
-      <select id="flt-sort"><option value="newest"${filters.sort === 'newest' ? ' selected' : ''}>الأجدد الأول</option><option value="oldest"${filters.sort === 'oldest' ? ' selected' : ''}>الأقدم الأول</option><option value="highest"${filters.sort === 'highest' ? ' selected' : ''}>الأعلى مبلغ</option></select>
+    <div class="loghead">
+      <div class="logsum"><b>${num(filtered.length, 0)}</b> حركة · مصروف <b>${fmt(outSumP)}</b>${inSumP ? ' · دخل <b>' + fmt(inSumP) + '</b>' : ''}</div>
+      <button type="button" class="btn-sec logflt" id="flt-toggle">🔎 فلترة${activeFlt ? ' · ' + num(activeFlt, 0) : ''}</button>
     </div>
-    <div class="row" style="gap:8px;margin-bottom:8px">
-      <label class="mut" style="flex:0 0 auto">من تاريخ</label><input id="flt-from" type="date" value="${esc(filters.from)}">
-      <label class="mut" style="flex:0 0 auto">لحد</label><input id="flt-to" type="date" value="${esc(filters.to)}">
-    </div>
-    <div class="row" style="gap:8px;margin-bottom:10px">
-      <input id="flt-min" type="number" inputmode="decimal" min="0" placeholder="أقل مبلغ" value="${esc(filters.min)}">
-      <input id="flt-max" type="number" inputmode="decimal" min="0" placeholder="أكبر مبلغ" value="${esc(filters.max)}">
-    </div>
-    ${allCats.length ? `<div style="margin-bottom:10px"><select id="flt-cat"><option value="all">كل الأقسام</option>${allCats.map(c => `<option value="${esc(c)}"${filters.cat === c ? ' selected' : ''}>${esc(c)}</option>`).join('')}</select></div>` : ''}
-    ${anyFilter ? `<button type="button" class="btn-sec" id="flt-clear" style="width:100%;margin-bottom:10px">امسح الفلاتر</button>` : ''}
-    <div class="mut" style="margin-bottom:8px">${filtered.length} حركة · مصروف ${fmt(outSumP)}${inSumP ? ' · دخل ' + fmt(inSumP) : ''}</div>
+    ${fltOpen ? `<div class="fltpanel">
+      <input id="flt-q" value="${esc(filters.q)}" placeholder="🔍 دوّر في الملاحظات أو البنود أو الأسماء...">
+      <div class="fltgrid">
+        <select id="flt-type"><option value="all">كله</option><option value="out"${filters.type === 'out' ? ' selected' : ''}>مصروفات</option><option value="in"${filters.type === 'in' ? ' selected' : ''}>دخل</option></select>
+        <select id="flt-mem"><option value="all">كل الأفراد</option>${allMems.map(m => `<option value="${esc(m)}"${filters.mem === m ? ' selected' : ''}>${esc(m)}</option>`).join('')}</select>
+      </div>
+      <div class="fltgrid">
+        <select id="flt-sort"><option value="newest"${filters.sort === 'newest' ? ' selected' : ''}>الأجدد الأول</option><option value="oldest"${filters.sort === 'oldest' ? ' selected' : ''}>الأقدم الأول</option><option value="highest"${filters.sort === 'highest' ? ' selected' : ''}>الأعلى مبلغ</option></select>
+        ${allCats.length ? `<select id="flt-cat"><option value="all">كل الأقسام</option>${allCats.map(c => `<option value="${esc(c)}"${filters.cat === c ? ' selected' : ''}>${esc(c)}</option>`).join('')}</select>` : '<span></span>'}
+      </div>
+      <div class="fltgrid">
+        <label class="fltlab">من تاريخ<input id="flt-from" type="date" dir="ltr" value="${esc(filters.from)}"></label>
+        <label class="fltlab">لحد تاريخ<input id="flt-to" type="date" dir="ltr" value="${esc(filters.to)}"></label>
+      </div>
+      <div class="fltgrid">
+        <input id="flt-min" type="text" inputmode="decimal" data-money placeholder="أقل مبلغ" value="${esc(filters.min)}">
+        <input id="flt-max" type="text" inputmode="decimal" data-money placeholder="أكبر مبلغ" value="${esc(filters.max)}">
+      </div>
+      ${anyFilter ? `<button type="button" class="btn-sec" id="flt-clear" style="width:100%">امسح الفلاتر</button>` : ''}
+    </div>` : ''}
     ${!filtered.length ? `<div class="empty">مفيش حركات بالوصف ده في الفترة دي.</div>` : filtered.map(t => {
       const isIn = t.type === 'in';
       const title = isIn ? (t.sal ? (t.startsPeriod === false ? 'مرتب إضافي' : 'المرتب (بداية شهر)') : 'دخل إضافي') : `${esc(t.sub)} <span class="mut">· ${esc(t.cat)}</span>`;
-      const syncTag = t.syncStatus === 'pending' ? `<span class="badge pend">مستني نت</span>` : `<span class="mut">متزامن ✓</span>`;
+      const syncTag = t.syncStatus === 'pending' ? `<span class="badge pend">مستني نت</span>` : '';
       return `<div class="tx">
         <div class="ic ${isIn ? 'in' : 'out'}">${isIn ? '⬇️' : '⬆️'}</div>
         <div class="sp">
-          <div style="font-weight:700">${title}</div>
-          <div class="mut">${esc(t.mem)} · ${dl(t.date)}${t.note ? ' · ' + esc(t.note) : ''} · ${syncTag}</div>
+          <div class="txl1"><span class="ttl">${title}</span><span class="amt" style="color:var(${isIn ? '--g' : '--r'})">${isIn ? '+' : '−'}${fmtExact(t.amountP)}</span></div>
+          <div class="txl2">${esc(t.mem)} · ${dl(t.date)}${t.note ? ' · ' + esc(t.note) : ''}${syncTag ? ' · ' + syncTag : ''}</div>
         </div>
-        <div class="amt" style="color:var(${isIn ? '--g' : '--r'})">${isIn ? '+' : '−'}${fmtExact(t.amountP)}</div>
         <div class="tx-actions">
           <button type="button" class="x" data-edit="${esc(t.id)}" title="تعديل">✏️</button>
           <button type="button" class="x" data-del="${esc(t.id)}" title="مسح">✕</button>
@@ -1473,11 +1481,33 @@ function savingsQuotedText(p) {
   if (isNaN(d.getTime())) return 'مش معروف';
   return d.toLocaleString('ar-EG', { day: 'numeric', month: 'long', hour: 'numeric', minute: '2-digit' });
 }
+// BTC بيعلن سعر شراء (Buys) وبيع (Sells) للجرام عيار 21 و24 بس.
+// لو طالبين سعر البيع (bid) وBTC عنده الرقم، بنستخدمه لأنه الحقيقي اللي هتقبضه.
 function savingsGram(karat, basis) {
   const p = savingsPrice();
-  const row = p && p.gold ? p.gold[String(karat)] : null;
+  if (!p) return null;
+  const btc = p.btc;
+  if (basis === 'bid' && btc && btc.gram) {
+    const own = btc.gram[String(karat)];
+    if (own && own.buy > 0) return own.buy;
+    const g24 = btc.gram['24'];
+    if (g24 && g24.buy > 0) {
+      // العيارات اللي BTC مش بيعلنها: بنقيسها على 24 بنفس نسبة العيار (زي ما BTC نفسه بيسعّر 21)
+      return Math.round(g24.buy * (Number(karat) / 24) * 100) / 100;
+    }
+  }
+  const row = p.gold ? p.gold[String(karat)] : null;
   if (!row) return null;
   const v = (basis && row[basis]) || row.ask || row.mid;
+  return v > 0 ? v : null;
+}
+function savingsBtcBar(size, side) {
+  const p = savingsPrice();
+  const bars = p && p.btc && p.btc.bars;
+  if (!bars) return null;
+  const row = bars[String(size)];
+  if (!row) return null;
+  const v = row[side];
   return v > 0 ? v : null;
 }
 function savingsSilverFine(basis) {
@@ -1507,9 +1537,10 @@ function savingsTotals(fam) {
   let goldP = 0, silverP = 0, buyP = 0, gramsGold = 0, gramsSilver = 0, unpriced = 0;
   let fxP = 0, otherP = 0;
   s.holdings.forEach(h => {
-    const v = savingsHoldValueP(h, 'ask');
+    // v = قيمة اللي معاك بسعر الشراء (اللي هتقبضه لو بعت النهارده)
+    const v = savingsHoldValueP(h, 'bid');
     if (v == null) { unpriced++; return; }
-    const b = savingsHoldValueP(h, 'bid');
+    const b = savingsHoldValueP(h, 'ask');
     if (h.kind === 'gold') { goldP += v; gramsGold += h.grams; }
     else if (h.kind === 'silver') { silverP += v; gramsSilver += h.grams; }
     else if (h.kind === 'currency') { fxP += v; }
@@ -1549,7 +1580,8 @@ async function fetchSavingsPrice(force) {
     state.savingsPrice = {
       source: d.source || 'LivePriceofGold', sourceUrl: d.sourceUrl || '',
       quotedAt: d.quotedAt || null, fetchedAt: Date.now(), manual: false,
-      gold: d.goldPerGram, silver: d.silverPerGram
+      gold: d.goldPerGram, silver: d.silverPerGram,
+      btc: d.btc || null, btcSource: d.btcSource || 'Bullion Trading Center (BTC)', btcSourceUrl: d.btcSourceUrl || ''
     };
     saveCache(); render(false); return true;
   } catch (e) {
@@ -1912,14 +1944,20 @@ function savingsAdviceCard(fam, t) {
   if (g24 && cashP > 0) {
     const perGramP = toPiasters(g24);
     const grams = cashP / perGramP;
-    bars = `<div class="li" style="padding:0 0 8px"><span class="sp">بسيولتك (${fmtExact(cashP)}) تقدر تشتري حوالي</span><b>${grams.toLocaleString('ar-EG', { maximumFractionDigits: 2 })} جرام</b></div>` +
+    const btcBars = (savingsPrice() || {}).btc && savingsPrice().btc.bars ? savingsPrice().btc.bars : null;
+    const realSizes = btcBars ? Object.keys(btcBars).map(Number).filter(x => x > 0).sort((a, b) => a - b) : [];
+    bars = `<div class="li" style="padding:0 0 8px"><span class="sp">بسيولتك (${fmtExact(cashP)}) تقدر تشتري حوالي</span><b>${num(grams)} جرام</b></div>` +
       BAR_SIZES.map(size => {
-        const oneP = Math.round(size * perGramP);
+        const btcSell = savingsBtcBar(size, 'sell');
+        const oneP = btcSell ? Math.round(toPiasters(btcSell)) : Math.round(size * perGramP);
         const n = Math.floor(cashP / oneP);
         const leftP = cashP - n * oneP;
-        return `<div class="li"><span class="sp">سبيكة ${size.toLocaleString('ar-EG')} جرام</span><b>${n} سبيكة${n > 0 ? ' · فاضل ' + fmt(leftP) : ' · مش كفاية'}</b></div>`;
+        const tag = btcSell ? '' : ' <span class="mut">(تقديري)</span>';
+        return `<div class="li"><span class="sp">سبيكة ${num(size, 1)} جرام${tag}</span><b>${num(n, 0)} سبيكة${n > 0 ? ' · فاضل ' + fmt(leftP) : ' · مش كفاية'}</b></div>`;
       }).join('') +
-      `<div class="mut" style="margin-top:6px">الحساب <b>تقديري بسعر الجرام قبل المصنعية</b> (${fmtExact(toPiasters(g24))} للجرام عيار ٢٤). السبيكة الجاهزة بتتباع أغلى من كده لأن عليها مصنعية ودمغة.</div>`;
+      (realSizes.length
+        ? `<div class="mut" style="margin-top:6px">أسعار السبائك (${realSizes.map(x => num(x, 1)).join(' / ')} جرام) من <b>BTC Sells</b> — اللي بتدفعه فعلًا لو اشتريت، ومش تقدير. المقاسات اللي مكتوب عليها «تقديري» لسه بسعر الجرام قبل المصنعية.</div>`
+        : `<div class="mut" style="margin-top:6px">الحساب <b>تقديري بسعر الجرام قبل المصنعية</b> (${fmtExact(toPiasters(g24))} للجرام عيار ٢٤). مصدر أسعار السبائك مش متاح دلوقتي.</div>`);
   } else {
     bars = `<div class="empty">محتاج سعر الجرام والسيولة الأول عشان أحسبلك السبايك.</div>`;
   }
@@ -1993,6 +2031,14 @@ function vSavings(fam, items) {
       row('ذهب عيار 18 (بيع)', savingsGram('18')) +
       row('فضة نقية (بيع)', savingsSilverFine('ask')) +
       `<div class="mut" style="margin-top:8px">المصدر: ${esc(p.source)}${p.sourceUrl ? '<br>' + esc(p.sourceUrl) : ''}<br>وقت السعر عند المصدر: ${esc(savingsQuotedText(p))} · قريته ${esc(savingsAgo(p.fetchedAt))}</div>`;
+    const btc = p.btc;
+    if (btc && btc.bars) {
+      const b = btc.bars;
+      const line = sz => (b[String(sz)] && b[String(sz)].buy ? `<div class="li"><span class="sp">سبيكة ${num(sz, 1)} جرام</span><b>${fmtExact(toPiasters(b[String(sz)].buy))}</b></div>` : '');
+      h += `<div style="margin-top:10px;padding-top:8px;border-top:1px solid var(--line)"><div class="mut" style="margin-bottom:6px">السبائك بسعر الشراء منك (<b>BTC Buys</b>) — ده اللي هتقبضه لو بعت النهارده</div>` +
+        [5, 10, 20, 50, 100].map(line).join('') +
+        `<div class="mut" style="margin-top:6px">${btc.stale ? '⚠️ أسعار السبائك قديمة — آخر قراءة ناجحة ' + esc(savingsAgo(new Date(btc.readAt).getTime())) : 'قرأتها ' + esc(savingsAgo(new Date(btc.readAt).getTime()))} · المصدر: ${esc(p.btcSource || 'BTC')}<br>${esc(p.btcSourceUrl || 'https://bulliontradingcenter.com/')}</div></div>`;
+    }
   }
   h += `<details style="margin-top:10px"><summary class="mut">اكتب السعر بنفسك (لو المصدر واقف)</summary>
     <div class="row" style="margin-top:8px"><input id="sav-manual-gold" type="number" inputmode="decimal" placeholder="سعر جرام 21"><input id="sav-manual-silver" type="number" inputmode="decimal" placeholder="سعر جرام فضة 925"></div>
@@ -2006,12 +2052,12 @@ function vSavings(fam, items) {
   else h += s.holdings.map(x => {
     const val = savingsHoldValueP(x, 'ask');
     let title = '', sub = '';
-    if (x.kind === 'gold') { title = 'ذهب عيار ' + esc(String(x.karat)); sub = Number(x.grams).toLocaleString('ar-EG') + ' جرام'; }
-    else if (x.kind === 'silver') { title = 'فضة عيار ' + esc(String(x.purity || 925)); sub = Number(x.grams).toLocaleString('ar-EG') + ' جرام'; }
+    if (x.kind === 'gold') { title = 'ذهب عيار ' + esc(String(x.karat)); sub = num(x.grams) + ' جرام'; }
+    else if (x.kind === 'silver') { title = 'فضة عيار ' + esc(String(x.purity || 925)); sub = num(x.grams) + ' جرام'; }
     else if (x.kind === 'currency') {
       const per = savingsCurrencyEgp(x.code);
       title = esc(x.code) + ' — ' + esc(x.label || '');
-      sub = Number(x.qty).toLocaleString('ar-EG') + ' وحدة' + (per ? ' · الجرام بـ ' + fmtExact(toPiasters(per)) : ' · سعر العملة مش متاح دلوقتي');
+      sub = num(x.qty) + ' وحدة' + (per ? ' · الوحدة بـ ' + fmtExact(toPiasters(per)) : ' · سعر العملة مش متاح دلوقتي');
     } else { title = esc(x.label || 'أصل'); sub = 'قيمة يدوية'; }
     if (x.label && (x.kind === 'gold' || x.kind === 'silver')) sub += ' · ' + esc(x.label);
     return `<div class="tx"><div class="sp"><div style="font-weight:700">${title}</div><div class="mut">${sub}${val == null ? ' · من غير سعر' : ''}</div></div><b>${val == null ? '—' : fmtExact(val)}</b><button type="button" class="x" data-del-holding="${esc(x.id)}">✕</button></div>`;
@@ -3345,6 +3391,7 @@ document.addEventListener('click', async e => {
       await cloudWriteThenSync({ op: 'rpc', rpcName: 'approve_family_invitation', rpcArgs: { p_invitation_id: d.invOk || d.invNo, p_approve: !!d.invOk } }, 'اتحفظ على الموبايل وهيتـرفع لما النت يرجع');
     }
   }
+  else if (b.id === 'flt-toggle') { state.logFilterOpen = !state.logFilterOpen; render(false); }
   else if (b.id === 'flt-clear') { filters = { q: '', type: 'all', mem: 'all', cat: 'all', sort: 'newest', from: '', to: '', min: '', max: '' }; render(false); }
   else if (d.ty && !voiceHold) { clearVoiceDraft(); setTy(d.ty); }
   else if (d.edit) { const item = fam.tx.find(x => x.id === d.edit); if (item) openSheet(item); }
