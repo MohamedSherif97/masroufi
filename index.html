@@ -1714,6 +1714,7 @@ function savingsZakatCard(fam, t) {
       <br>النصاب بالدهب: ٨٥ جم × ${z.p24 ? fmtExact(toPiasters(z.p24)) : '—'} = ${z.nisabGoldP == null ? '—' : fmtExact(z.nisabGoldP)} · بالنصاب بالفضة: ٥٩٥ جم × ${z.pAg ? fmtExact(toPiasters(z.pAg)) : '—'} = ${z.nisabSilverP == null ? '—' : fmtExact(z.nisabSilverP)}.
       <br>الحول سنة هجرية (٣٥٤ يوم) من أول يوم توصل النصاب${z.cfg.paidAt ? ' · آخر مرة دفعت: ' + dl(z.cfg.paidAt) : ''}.
       <br>الوزن المحسوب دهب خالص (عيار ٢٤) من غير فصوص ولا مصنعية.
+      <br>سطر العيار = وزنك من العيار ده مقابل نصاب نفس العيار، والحكم النهائي من إجمالي المال مقابل النصاب.
       <br>افتراض التطبيق: اللي مالوش قصد متحدد بيتحسب ادخار، والفضة على نصاب الدهب لو اخترت نصاب الدهب.
     </div></details>`;
   h += `</div>`;
