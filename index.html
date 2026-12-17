@@ -19,7 +19,15 @@
 // من غيره مفيش كاش للصفحة، ومعنى كده إن التطبيق مش هيفتح أصلاً من غير نت.
 // في <head> لوحده عشان أي خطأ بعد كده ميمنعوش.
 if ('serviceWorker' in navigator) {
-  try { navigator.serviceWorker.register('./sw.js').catch(function () {}); } catch (e) {}
+  try {
+    navigator.serviceWorker.register('./sw.js').then(function (reg) { try { reg.update(); } catch (_) {} }).catch(function () {});
+    // لما نسخة جديدة تاخد السيطرة، بنعمل reload واحد بس عشان الصفحة تشتغل بالكود الجديد
+    var hadSW = !!navigator.serviceWorker.controller, swReloaded = false;
+    navigator.serviceWorker.addEventListener('controllerchange', function () {
+      if (!hadSW || swReloaded) return;
+      swReloaded = true; location.reload();
+    });
+  } catch (e) {}
 }
 
 // زر التثبيت: كروم بيقولنا إمتى التطبيق قابل للتثبيت عن طريق beforeinstallprompt.
