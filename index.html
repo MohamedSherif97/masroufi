@@ -1647,33 +1647,10 @@ async function savingsEnsureInit(fam) {
   // صف بداية بصفر: منه بنعرف من امتى نبدأ نحوّل فوايض الفترات
   await savingsAddMove(fam, { kind: 'init', amountP: 0, note: 'بداية تتبع المدخرات' });
 }
-// «قبض جمعية»: دخل من نوع جمعية + ينزل السيولة على طول (مش من فلوس الشهر)
-async function savingsAddGam3eya() {
-  const fam = activeFamily();
-  if (!fam) return;
-  const amt = numVal('#sav-gam-amt');
-  if (!(amt > 0)) { toast('اكتب مبلغ الجمعية', 'err'); return; }
-  const amountP = toPiasters(amt);
-  const note = (($('#sav-gam-note') || {}).value || '').trim();
-  const date = today();
-  const mem = fam.members[0] || {};
-  const idem = uuid();
-  fam.tx.push({
-    id: uuid(), idempotencyKey: idem, type: 'in', amountP, mem: mem.name || '—', date,
-    note: note || 'قبض جمعية', ts: Date.now(), syncStatus: 'synced', sal: false, startsPeriod: false, src: 'جمعية'
-  });
-  if (state.mode === 'cloud' && sb && state.cloudFamily && state.cloudUser) {
-    const row = {
-      family_id: fam.id, type: 'in', amount_piasters: amountP, member_id: mem.id || null,
-      tx_date: date, note: note || 'قبض جمعية', is_salary: false, starts_new_period: false,
-      income_source: 'جمعية', idempotency_key: idem,
-      created_by: state.cloudUser.id, updated_by: state.cloudUser.id
-    };
-    await runCloudWrite({ table: 'transactions', op: 'insert', payload: row });
-  }
-  await savingsAddMove(fam, { kind: 'sweep', amountP, date, note: 'قبض جمعية' });
-  saveCache(); render(false);
-  toast('اتسجلت جمعية ' + fmt(amountP) + ' ونزلت على السيولة', 'ok');
+// «قبض جمعية»: لما يسجل دخل من نوع «جمعية» الفلوس بتنزل السيولة على طول (مش من فلوس الشهر)
+function savingsGam3eyaMove(fam, amountP, date) {
+  if (!(amountP > 0)) return;
+  savingsAddMove(fam, { kind: 'sweep', amountP, date, note: 'قبض جمعية' });
 }
 
 async function savingsSetManualPrice() {
@@ -2169,12 +2146,6 @@ function vSavings(fam, items) {
   </div>`;
 
   const walletP = savingsWalletP(fam);
-  h += `<div class="card"><h2>🎉 قبضت جمعية؟</h2>
-    <div class="mut" style="margin-bottom:8px">الفلوس بتتحسب دخل من نوع «جمعية» — منفصل عن المرتب في التقارير — وبتنزل على السيولة في المدخرات على طول.</div>
-    <div class="row"><input id="sav-gam-amt" type="text" inputmode="decimal" data-money placeholder="المبلغ اللي قبضته"><input id="sav-gam-note" maxlength="40" placeholder="ملاحظة (اختياري)"></div>
-    <button type="button" class="go" id="sav-gam-add" style="margin-top:8px">سجّل قبض الجمعية</button>
-  </div>`;
-
   h += `<div class="card"><h2>🤝 الاستلاف — أوتوماتيك</h2>
     <div class="li"><span class="sp">الفلوس اللي معاك دلوقتي</span><b style="color:${walletP < 0 ? 'var(--r)' : 'var(--g)'}">${walletP < 0 ? '−' + fmtExact(Math.abs(walletP)) : fmtExact(walletP)}</b></div>
     <div class="li"><span class="sp">متسلف من المدخرات</span><b>${fmtExact(t.loanP)}</b></div>
@@ -3201,6 +3172,7 @@ async function saveTx() {
         state.syncQueue.push({ idempotencyKey: idemKey, cloudRow });
       }
       applyPendingTx(fam, pendingTx, editId);
+      if (ty === 'in' && srcName === 'جمعية') savingsGam3eyaMove(fam, amountP, date);
       saveCache(); $('#sheet').classList.remove('show'); render(false);
       { const ar = ty === 'in' ? carryArithmetic(date) : null; toast(ar || msg, ar ? 'ok' : 'err'); }
       announceBudgetAlerts();
@@ -3240,6 +3212,7 @@ async function saveTx() {
       toast('مشكلة في الحفظ: ' + upErr.message, 'err'); return;
     }
     $('#sheet').classList.remove('show'); await syncFromSupabase();
+    if (ty === 'in' && srcName === 'جمعية') savingsGam3eyaMove(fam, amountP, date);
     { const ar = ty === 'in' ? carryArithmetic(date) : null; toast(ar || 'اتسجلت واتبعتت للعيلة تمام', 'ok'); }
     announceBudgetAlerts(); return;
   }
@@ -3249,6 +3222,7 @@ async function saveTx() {
   else { payload.sal = isSal; payload.startsPeriod = startsNew; payload.src = srcName; }
   if (editId) { const idx = fam.tx.findIndex(x => x.id === editId); if (idx !== -1) fam.tx[idx] = payload; }
   else { fam.tx.push(payload); if (isSal && startsNew) pi = 0; }
+  if (ty === 'in' && srcName === 'جمعية') savingsGam3eyaMove(fam, amountP, date);
   saveCache(); $('#sheet').classList.remove('show'); render(false);
   { const ar = ty === 'in' ? carryArithmetic(date) : null; toast(ar || 'اتحفظت تمام', 'ok'); }
   announceBudgetAlerts();
@@ -3486,7 +3460,6 @@ document.addEventListener('click', async e => {
       await cloudWriteThenSync({ op: 'rpc', rpcName: 'approve_family_invitation', rpcArgs: { p_invitation_id: d.invOk || d.invNo, p_approve: !!d.invOk } }, 'اتحفظ على الموبايل وهيتـرفع لما النت يرجع');
     }
   }
-  else if (b.id === 'sav-gam-add') { await savingsAddGam3eya(); }
   else if (b.id === 'flt-toggle') { state.logFilterOpen = !state.logFilterOpen; render(false); }
   else if (b.id === 'flt-clear') { filters = { q: '', type: 'all', mem: 'all', cat: 'all', sort: 'newest', from: '', to: '', min: '', max: '' }; render(false); }
   else if (d.ty && !voiceHold) { clearVoiceDraft(); setTy(d.ty); }
