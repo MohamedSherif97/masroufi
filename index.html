@@ -1264,13 +1264,13 @@ function vCommitments(fam, p, P, items) {
   });
   rows.sort((a, b) => String(a.date || '9999').localeCompare(String(b.date || '9999')));
   const totalP = rows.reduce((a, r) => a + r.amountP, 0);
-  const salTx = [...(fam.tx || [])].filter(t => !t.deletedAt && t.type === 'in' && t.sal).sort((a, b) => String(b.date).localeCompare(String(a.date)))[0];
-  const incP = salTx ? salTx.amountP : items.filter(t => t.type === 'in').reduce((a, t) => a + (t.amountP || 0), 0);
+  const salP = items.filter(t => t.type === 'in' && t.sal).reduce((a, t) => a + (t.amountP || 0), 0);
+  const incP = salP > 0 ? salP : items.filter(t => t.type === 'in').reduce((a, t) => a + (t.amountP || 0), 0);
   const pct = incP > 0 ? Math.round((totalP / incP) * 100) : null;
   let h = `<div class="card"><h2>📅 الجاي عليك</h2>`;
   if (!rows.length) { h += `<div class="mut">مفيش التزامات جاية في الفترة دي.</div></div>`; return h; }
   h += `<div class="li"><span class="sp">الالتزامات الجاية</span><b>${fmtExact(totalP)}</b></div>`;
-  if (pct != null) h += `<div class="li"><span class="sp">من مرتب ${fmt(incP)}</span><b style="color:${pct >= 100 ? 'var(--r)' : pct >= 70 ? 'var(--warn, var(--r))' : 'var(--g)'}">${pct}٪ محجوز قبل ما يقبض</b></div>`;
+  if (pct != null) h += `<div class="li"><span class="sp">من ${salP > 0 ? 'مرتب' : 'دخل'} ${fmt(incP)}</span><b style="color:${pct >= 100 ? 'var(--r)' : pct >= 70 ? 'var(--warn, var(--r))' : 'var(--g)'}">${pct}٪ محجوز قبل ما يقبض</b></div>`;
   rows.slice(0, 5).forEach(r => { h += `<div class="li"><span class="sp">${esc(r.title)}</span><b>${fmtExact(r.amountP)}${r.date ? ' · ' + dl(r.date) : ''}</b></div>`; });
   if (rows.length > 5) h += `<div class="mut">+ ${rows.length - 5} التزام كمان</div>`;
   h += `</div>`;
