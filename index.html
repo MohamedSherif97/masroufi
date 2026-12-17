@@ -3168,12 +3168,17 @@ function vMore(fam, p, P, items) {
         <button type="button" class="btn-sec" id="importCancelBtn">إلغاء</button>
       </div></div>`;
   }
-  h += `<div class="card"><h2>لون الفلوس في الشاشة الرئيسية</h2>
-    <p class="mut">الأخضر معناها لسه فيه فلوس من المرتب، والأحمر معناها المرتب خلص وبقيت بتستلف. ولو عايز تنبيه أصفر قبل ما يخلص، حدد المبلغ اللي تحتّه يبقى أصفر.</p>
-    <label for="yellowThr">نبّهني بالأصفر لما يفضل من المرتب أقل من</label>
-    <div class="add" style="margin-top:0"><input id="yellowThr" type="text" inputmode="decimal" data-money placeholder="مثلاً: 500" value="${state.yellowThresholdP ? esc(num(fromPiasters(state.yellowThresholdP))) : ''}"><button type="button" id="saveYellowThr">احفظ الحد</button></div>
-    <div class="mut" style="margin-top:8px">${state.yellowThresholdP ? 'التنبيه الأصفر شغال لحد ' + fmt(state.yellowThresholdP) + ' — تحت كده اللون يبقى أصفر.' : 'مفيش حد أصفر متظبط، يعني أخضر وأحمر بس.'}</div>
-    ${state.yellowThresholdP ? '<button type="button" class="btn-sec" id="clearYellowThr" style="width:100%;margin-top:8px">إلغاء التنبيه الأصفر</button>' : ''}
+  // لون الفلوس: تلات شرائح بلونها ومثال رقمي، والمفعّل منهم واضح من الإطار
+  const thP = Number(state.yellowThresholdP) || 0;
+  const swatch = (color, name, sample, on) => `<div style="flex:1;text-align:center;padding:8px 4px;border-radius:12px;border:2px solid ${on ? color : 'var(--line)'}"><div style="color:${color};font-weight:800;font-size:13px">${name}</div><div class="mut" style="font-size:11px;margin-top:2px">${sample}</div></div>`;
+  h += `<div class="card"><h2>لون الفلوس</h2>
+    <div style="display:flex;gap:6px;margin:8px 0 10px">
+      ${swatch('var(--g)', 'أخضر', 'فيه فلوس', thP === 0)}
+      ${swatch('var(--w)', 'أصفر', thP ? 'أقل من ' + fmt(thP) : 'مقفول', thP > 0)}
+      ${swatch('var(--r)', 'أحمر', 'خلص', false)}
+    </div>
+    <div class="add" style="margin-top:0"><input id="yellowThr" type="text" inputmode="decimal" data-money placeholder="الحد الأصفر (مثلاً 500)" value="${thP ? esc(num(fromPiasters(thP))) : ''}"><button type="button" id="saveYellowThr">احفظ</button></div>
+    ${thP ? '<button type="button" class="btn-sec" id="clearYellowThr" style="width:100%;margin-top:8px">شيل الأصفر</button>' : ''}
   </div>`;
   h += `<div class="card"><h2>مصادر الدخل</h2>
     <p class="mut">مرتب وجمعية موجودين دايمًا. أي مصدر بتكتبه بنفسك في شاشة الدخل بيظهر هنا، وتقدر تشيله من القايمة (الحركات القديمة مش بتتغير).</p>
