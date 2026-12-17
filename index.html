@@ -1268,7 +1268,7 @@ function vSum(fam, p, P, items) {
     <div class="hero-meta"><span>صرفت ${ratio}% من الدخل</span><span>${items.length} حركة</span></div>
   </div>`;
 
-  h += savingsSummaryCard(fam);
+  // كارت المدخرات اتشال من الملخص
   computeBudgetAlerts(fam, items).forEach(a => {
     h += `<div class="alert-banner ${a.level === 'danger' ? 'danger' : ''}">⚠️ ${esc(a.text)}</div>`;
   });
