@@ -344,6 +344,7 @@ const defaultLocalState = () => ({
   hiddenSources: [],
   savingsPrice: null,
   savingsHistory: null,
+  savingsFx: null,
   setupDone: false,
   online: navigator.onLine !== false,
   cloudUser: null,
@@ -1386,6 +1387,32 @@ const BTC_BARS = {
   prices: { 1: 6941, 2.5: 17165, 5: 34205, 10: 68380, 20: 136720, 50: 341650 }
 };
 const BAR_SIZES = [1, 2.5, 5, 10, 20, 50];
+const SAVINGS_CURRENCIES = [
+  { code: 'USD', name: 'دولار أمريكي' }, { code: 'EUR', name: 'يورو' },
+  { code: 'SAR', name: 'ريال سعودي' }, { code: 'AED', name: 'درهم إماراتي' },
+  { code: 'GBP', name: 'جنيه إسترليني' }, { code: 'KWD', name: 'دينار كويتي' },
+  { code: 'QAR', name: 'ريال قطري' }, { code: 'JOD', name: 'دينار أردني' }
+];
+async function fetchFxRates(force) {
+  const f = state.savingsFx;
+  if (!force && f && f.fetchedAt && (Date.now() - f.fetchedAt) < 6 * 3600 * 1000) return f;
+  try {
+    const res = await withNetTimeout(fetch('https://open.er-api.com/v6/latest/USD'), 20000);
+    if (!res || !res.ok) throw new Error('HTTP ' + (res ? res.status : 'timeout'));
+    const d = await res.json();
+    const rates = d && d.rates;
+    if (!rates || !(rates.EGP > 0)) throw new Error('مفيش سعر للجنيه');
+    state.savingsFx = { rates, updated: d.time_last_update_utc || '', fetchedAt: Date.now(), source: 'open.er-api.com' };
+    saveCache(); return state.savingsFx;
+  } catch (e) { console.warn('[fx]', e); return state.savingsFx || null; }
+}
+function savingsCurrencyEgp(code) {
+  const f = state.savingsFx;
+  if (!f || !f.rates || !(f.rates.EGP > 0)) return null;
+  const r = f.rates[code];
+  if (!(r > 0)) return null;
+  return f.rates.EGP / r;
+}
 
 function savingsOf(fam) {
   const f = fam || activeFamily();
@@ -1431,6 +1458,11 @@ function savingsSilverFine(basis) {
   return v > 0 ? v : null;
 }
 function savingsHoldValueP(h, basis) {
+  if (h.kind === 'currency') {
+    const perP = savingsCurrencyEgp(h.code);
+    return perP ? Math.round((Number(h.qty) || 0) * toPiasters(perP)) : null;
+  }
+  if (h.kind === 'other') return Math.round(Number(h.amountP) || 0);
   if (h.kind === 'gold') {
     const g = savingsGram(h.karat, basis);
     return g ? Math.round(h.grams * toPiasters(g)) : null;
@@ -1443,11 +1475,15 @@ function savingsHoldValueP(h, basis) {
 function savingsTotals(fam) {
   const s = savingsOf(fam);
   let goldP = 0, silverP = 0, buyP = 0, gramsGold = 0, gramsSilver = 0, unpriced = 0;
+  let fxP = 0, otherP = 0;
   s.holdings.forEach(h => {
     const v = savingsHoldValueP(h, 'ask');
     if (v == null) { unpriced++; return; }
     const b = savingsHoldValueP(h, 'bid');
-    if (h.kind === 'gold') { goldP += v; gramsGold += h.grams; } else { silverP += v; gramsSilver += h.grams; }
+    if (h.kind === 'gold') { goldP += v; gramsGold += h.grams; }
+    else if (h.kind === 'silver') { silverP += v; gramsSilver += h.grams; }
+    else if (h.kind === 'currency') { fxP += v; }
+    else { otherP += v; }
     buyP += (b == null ? v : b);
   });
   const moves = s.moves;
@@ -1459,11 +1495,11 @@ function savingsTotals(fam) {
   const extRepP = moves.filter(m => m.kind === 'debt_repay').reduce((a, m) => a + Math.max(0, Number(m.amountP) || 0), 0);
   const extP = Math.max(0, extOutP - extRepP);
   return {
-    goldP, silverP, cashP, loanP, extP, gramsGold, gramsSilver, unpriced,
-    // الإجمالي = اللي موجود فعلاً (ذهب + فضة + سيولة).
+    goldP, silverP, cashP, loanP, extP, gramsGold, gramsSilver, unpriced, fxP, otherP,
+    // الإجمالي = اللي موجود فعلاً (ذهب + فضة + سيولة + عملات + أصول تانية).
     // اللي اتسلف دين مسجّل جانبها مش جزء منها، عشان مايظهرش فلوس مش موجودة.
-    buyP: buyP + cashP,
-    totalP: goldP + silverP + cashP,
+    buyP: buyP + cashP + fxP + otherP,
+    totalP: goldP + silverP + cashP + fxP + otherP,
     started: s.holdings.length + moves.length > 0
   };
 }
@@ -1496,6 +1532,9 @@ function savingsOpen() {
   if (!fam) return;
   savingsEnsureInit(fam);
   if (savingsPriceAgeMs() > SAVINGS_PRICE_TTL_MS) fetchSavingsPrice(false);
+  if (!state.savingsFx || (Date.now() - (state.savingsFx.fetchedAt || 0)) > 6 * 3600 * 1000) {
+    fetchFxRates(false).then(() => render(false)).catch(() => {});
+  }
   if (!state.savingsHistory || (Date.now() - (state.savingsHistory.fetchedAt || 0)) > 6 * 3600 * 1000) {
     fetchGoldHistory(false).then(() => render(false)).catch(() => {});
   }
@@ -1552,16 +1591,34 @@ async function savingsAddMove(fam, opts) {
 }
 async function savingsAddHolding(kind) {
   const fam = activeFamily(); const s = savingsOf(fam);
-  const grams = parseFloat($('#sav-grams') ? $('#sav-grams').value : '');
-  if (!(grams > 0)) { toast('اكتب الوزن بالجرام', 'err'); return; }
-  const karat = kind === 'gold' ? parseInt($('#sav-karat').value, 10) : null;
-  const purity = kind === 'silver' ? parseInt($('#sav-purity').value, 10) : null;
-  const label = (($('#sav-label') && $('#sav-label').value) || '').trim();
-  const row = {
-    id: uuid(), family_id: fam.id, kind, karat, purity, grams,
-    label: label || null, note: null
-  };
-  s.holdings.push({ id: row.id, kind, karat, purity, grams, label: label || '', createdAt: Date.now() });
+  const row = { id: uuid(), family_id: fam.id, kind, note: null };
+  if (kind === 'currency') {
+    const code = $('#sav-ccy') ? $('#sav-ccy').value : 'USD';
+    const qty = parseFloat($('#sav-qty') ? $('#sav-qty').value : '');
+    if (!(qty > 0)) { toast('اكتب الكمية', 'err'); return; }
+    if (!savingsCurrencyEgp(code)) { toast('سعر العملة مش متاح دلوقتي — حدّث وحاول تاني', 'err'); return; }
+    row.code = code; row.qty = qty;
+    row.label = (SAVINGS_CURRENCIES.find(c => c.code === code) || {}).name || code;
+  } else if (kind === 'other') {
+    const name = (($('#sav-other-name') && $('#sav-other-name').value) || '').trim();
+    const valP = toPiasters(parseFloat($('#sav-other-val') ? $('#sav-other-val').value : ''));
+    if (!name) { toast('اكتب اسم الأصل', 'err'); return; }
+    if (!(valP > 0)) { toast('اكتب قيمته بالجنيه', 'err'); return; }
+    row.label = name; row.amount_piasters = valP;
+  } else {
+    const grams = parseFloat($('#sav-grams') ? $('#sav-grams').value : '');
+    if (!(grams > 0)) { toast('اكتب الوزن بالجرام', 'err'); return; }
+    row.grams = grams;
+    row.karat = kind === 'gold' ? parseInt($('#sav-karat').value, 10) : null;
+    row.purity = kind === 'silver' ? parseInt($('#sav-purity').value, 10) : null;
+    const label = (($('#sav-label') && $('#sav-label').value) || '').trim();
+    row.label = label || null;
+  }
+  s.holdings.push({
+    id: row.id, kind, karat: row.karat, purity: row.purity, grams: row.grams || 0,
+    label: row.label || '', code: row.code || '', qty: row.qty || 0, amountP: row.amount_piasters || 0,
+    createdAt: Date.now()
+  });
   saveCache(); render(false);
   if (state.mode === 'cloud' && sb && state.cloudFamily) {
     row.created_by = state.cloudUser && state.cloudUser.id ? state.cloudUser.id : null;
@@ -1705,6 +1762,7 @@ async function loadSavings(fid) {
       holdings: (hRes.data || []).map(x => ({
         id: x.id, kind: x.kind, karat: x.karat, purity: x.purity,
         grams: Number(x.grams) || 0, label: x.label || '',
+        code: x.code || '', qty: Number(x.qty) || 0, amountP: Number(x.amount_piasters) || 0,
         createdAt: new Date(x.created_at).getTime()
       })),
       moves: (mRes.data || []).map(x => ({
@@ -1869,15 +1927,19 @@ function vSavings(fam, items) {
   let h = `<div class="card hero">
     <small>إجمالي المدخرات</small>
     <div class="big">${fmtExact(t.totalP)}</div>
-    <div style="display:flex;gap:10px;margin-top:12px">
-      <div style="flex:1;background:rgba(255,255,255,.16);border-radius:14px;padding:10px 12px;text-align:center">
-        <div style="font-size:12px;opacity:.9">مجمّد (ذهب + فضة)</div>
-        <div style="font-weight:800;font-size:17px;margin-top:2px">${fmtExact(frozenP)}</div>
+    <div style="display:flex;gap:8px;margin-top:12px">
+      <div style="flex:1;background:rgba(255,255,255,.16);border-radius:14px;padding:9px 8px;text-align:center">
+        <div style="font-size:11.5px;opacity:.9">مجمّد</div>
+        <div style="font-weight:800;font-size:16px;margin-top:2px">${fmtExact(frozenP)}</div>
       </div>
-      <div style="flex:1;background:rgba(255,255,255,.16);border-radius:14px;padding:10px 12px;text-align:center">
-        <div style="font-size:12px;opacity:.9">سيولة</div>
-        <div style="font-weight:800;font-size:17px;margin-top:2px">${fmtExact(t.cashP)}</div>
+      <div style="flex:1;background:rgba(255,255,255,.16);border-radius:14px;padding:9px 8px;text-align:center">
+        <div style="font-size:11.5px;opacity:.9">سيولة${t.fxP ? ' (كاش + عملات)' : ''}</div>
+        <div style="font-weight:800;font-size:16px;margin-top:2px">${fmtExact(t.cashP + t.fxP)}</div>
       </div>
+      ${t.otherP ? `<div style="flex:1;background:rgba(255,255,255,.16);border-radius:14px;padding:9px 8px;text-align:center">
+        <div style="font-size:11.5px;opacity:.9">أصول تانية</div>
+        <div style="font-weight:800;font-size:16px;margin-top:2px">${fmtExact(t.otherP)}</div>
+      </div>` : ''}
     </div>
     ${t.unpriced ? `<div class="mut" style="margin-top:8px;color:#fff;opacity:.9">⚠️ ${t.unpriced} حيازة من غير سعر — مش محسوبة فوق.</div>` : ''}
   </div>`;
@@ -1906,11 +1968,23 @@ function vSavings(fam, items) {
   if (!s.holdings.length) h += `<div class="empty">لسه مضفتش ذهب ولا فضة.</div>`;
   else h += s.holdings.map(x => {
     const val = savingsHoldValueP(x, 'ask');
-    return `<div class="tx"><div class="sp"><div style="font-weight:700">${x.kind === 'gold' ? 'ذهب عيار ' + esc(String(x.karat)) : 'فضة عيار ' + esc(String(x.purity || 925))}</div><div class="mut">${Number(x.grams).toLocaleString('ar-EG')} جرام${x.label ? ' · ' + esc(x.label) : ''}${val == null ? ' · من غير سعر' : ''}</div></div><b>${val == null ? '—' : fmtExact(val)}</b><button type="button" class="x" data-del-holding="${esc(x.id)}">✕</button></div>`;
+    let title = '', sub = '';
+    if (x.kind === 'gold') { title = 'ذهب عيار ' + esc(String(x.karat)); sub = Number(x.grams).toLocaleString('ar-EG') + ' جرام'; }
+    else if (x.kind === 'silver') { title = 'فضة عيار ' + esc(String(x.purity || 925)); sub = Number(x.grams).toLocaleString('ar-EG') + ' جرام'; }
+    else if (x.kind === 'currency') {
+      const per = savingsCurrencyEgp(x.code);
+      title = esc(x.code) + ' — ' + esc(x.label || '');
+      sub = Number(x.qty).toLocaleString('ar-EG') + ' وحدة' + (per ? ' · الجرام بـ ' + fmtExact(toPiasters(per)) : ' · سعر العملة مش متاح دلوقتي');
+    } else { title = esc(x.label || 'أصل'); sub = 'قيمة يدوية'; }
+    if (x.label && (x.kind === 'gold' || x.kind === 'silver')) sub += ' · ' + esc(x.label);
+    return `<div class="tx"><div class="sp"><div style="font-weight:700">${title}</div><div class="mut">${sub}${val == null ? ' · من غير سعر' : ''}</div></div><b>${val == null ? '—' : fmtExact(val)}</b><button type="button" class="x" data-del-holding="${esc(x.id)}">✕</button></div>`;
   }).join('');
   h += `<div class="grid" style="gap:8px;margin-top:12px">
-    <div class="row"><select id="sav-kind"><option value="gold">ذهب</option><option value="silver">فضة</option></select><input id="sav-grams" type="number" inputmode="decimal" min="0.001" step="0.001" placeholder="الوزن بالجرام"></div>
-    <div class="row"><select id="sav-karat"><option value="24">عيار 24</option><option value="22">عيار 22</option><option value="21" selected>عيار 21</option><option value="18">عيار 18</option></select><select id="sav-purity" style="display:none"><option value="925">فضة 925</option><option value="999">فضة 999</option><option value="900">فضة 900</option><option value="800">فضة 800</option></select></div>
+    <select id="sav-kind"><option value="gold">ذهب</option><option value="silver">فضة</option><option value="currency">عملة</option><option value="other">أصل تاني</option></select>
+    <div class="row" id="sav-gold-row"><input id="sav-grams" type="number" inputmode="decimal" min="0.001" step="0.001" placeholder="الوزن بالجرام"><select id="sav-karat"><option value="24">عيار 24</option><option value="22">عيار 22</option><option value="21" selected>عيار 21</option><option value="18">عيار 18</option></select></div>
+    <select id="sav-purity" style="display:none"><option value="925">فضة 925</option><option value="999">فضة 999</option><option value="900">فضة 900</option><option value="800">فضة 800</option></select>
+    <div class="row" id="sav-ccy-row" style="display:none"><select id="sav-ccy">${SAVINGS_CURRENCIES.map(c => `<option value="${esc(c.code)}">${esc(c.name)}</option>`).join('')}</select><input id="sav-qty" type="number" inputmode="decimal" min="0.01" step="0.01" placeholder="الكمية"></div>
+    <div class="row" id="sav-other-row" style="display:none"><input id="sav-other-name" maxlength="40" placeholder="اسم الأصل (مثلاً: عربية)"><input id="sav-other-val" type="number" inputmode="decimal" placeholder="قيمته بالجنيه"></div>
     <input id="sav-label" maxlength="40" placeholder="وصف (اختياري) — مثلاً سبيكة ٥ جرام">
   </div>
   <button type="button" class="go" id="savAddHolding" style="margin-top:10px">ضيف للمدخرات</button></div>`;
@@ -2147,10 +2221,13 @@ function renderInner(preserveInput) {
 function bindDynamicInputs() {
   const sk = $('#sav-kind');
   if (sk) sk.onchange = e => {
-    const isGold = e.target.value !== 'silver';
-    const a = $('#sav-karat'), c = $('#sav-purity');
-    if (a) a.style.display = isGold ? '' : 'none';
-    if (c) c.style.display = isGold ? 'none' : '';
+    const v = e.target.value;
+    const goldRow = $('#sav-gold-row'), purity = $('#sav-purity'), ccyRow = $('#sav-ccy-row'), otherRow = $('#sav-other-row'), labelInp = $('#sav-label');
+    if (goldRow) goldRow.style.display = (v === 'gold' || v === 'silver') ? '' : 'none';
+    if (purity) purity.style.display = v === 'silver' ? '' : 'none';
+    if (ccyRow) ccyRow.style.display = v === 'currency' ? '' : 'none';
+    if (otherRow) otherRow.style.display = v === 'other' ? '' : 'none';
+    if (labelInp) labelInp.style.display = v === 'other' ? 'none' : '';
   };
   const fq = $('#flt-q');
   if (fq) { fq.oninput = e => { filters.q = e.target.value; const pos = fq.selectionStart; render(false); const nf = $('#flt-q'); if (nf) { nf.focus(); nf.setSelectionRange(pos, pos); } }; }
