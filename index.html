@@ -1415,7 +1415,7 @@ async function recordPaidExpense(fam, key, title, amountP, dateStr, catId, subId
     category_id: catId || null, subcategory_id: subId || null,
     category_name_override: catId ? null : 'أخرى', subcategory_name_override: subId ? null : 'متفرقات',
     member_id: memId || (fam.members[0] && fam.members[0].id), tx_date: date, note: title,
-    is_salary: false, starts_new_period: false, idempotency_key: 'paid:' + key + ':' + date,
+    is_salary: false, starts_new_period: false, idempotency_key: uuid(),
     created_by: uid, updated_by: uid
   };
   if (state.mode === 'cloud' && sb) {
