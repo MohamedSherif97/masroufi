@@ -343,6 +343,7 @@ const defaultLocalState = () => ({
   yellowThresholdP: 0,
   hiddenSources: [],
   savingsPrice: null,
+  savingsHistory: null,
   setupDone: false,
   online: navigator.onLine !== false,
   cloudUser: null,
@@ -1495,6 +1496,9 @@ function savingsOpen() {
   if (!fam) return;
   savingsEnsureInit(fam);
   if (savingsPriceAgeMs() > SAVINGS_PRICE_TTL_MS) fetchSavingsPrice(false);
+  if (!state.savingsHistory || (Date.now() - (state.savingsHistory.fetchedAt || 0)) > 6 * 3600 * 1000) {
+    fetchGoldHistory(false).then(() => render(false)).catch(() => {});
+  }
 }
 async function savingsEnsureInit(fam) {
   const s = savingsOf(fam);
@@ -1721,9 +1725,92 @@ function savingsSummaryCard(fam) {
   return `<div class="card"><div class="li" style="padding:0"><div class="sp"><h2 style="margin:0">💰 مدخراتك</h2><div class="mut">إجمالي ${fmtExact(t.totalP)} · سيولة ${fmtExact(t.cashP)}${t.loanP ? ' · متسلف ' + fmtExact(t.loanP) : ''}</div></div><button type="button" class="btn-sec" data-gosavings="1">التفاصيل</button></div></div>`;
 }
 
-function savingsAdviceCard(fam, t) {
+// ===== نصيحة الشراء =====
+// القاعدة المعلنة (ثابتة ومكتوبة في الكود ومفيش رقم مخترع):
+//   بنقارن سعر الجرام العالمي دلوقتي بمتوسط آخر ٣٠ يوم.
+//   أقل من المتوسط بـ ٥٪ أو أكتر  → فرصة شرا.
+//   أقل بـ ٢–٥٪                  → اشتري على دفعات.
+//   بين −٢٪ و+٣٪                → سعر عادي، استنى.
+//   أعلى من المتوسط بـ ٣٪ أو أكتر → غالي، مش وقت شرا.
+// آراء المحللين المنشورة بتتحسب خلفية بس لو أحدث رأي عمره ٤٥ يوم أو أقل،
+// ومش بتظهر بأسماء ولا تواريخ في الواجهة — بتتسجل في السجل تحت «ليه؟».
+const SAVINGS_ADVICE_RULES = [
+  { max: -5, key: 'buy', text: 'فرصة شرا' },
+  { max: -2, key: 'buy-slow', text: 'اشتري على دفعات' },
+  { max: 3, key: 'hold', text: 'سعر عادي — استنى' },
+  { max: Infinity, key: 'pricey', text: 'غالي — مش وقت شرا' }
+];
+const SAVINGS_ANALYST_FRESH_DAYS = 45;
+
+async function fetchGoldHistory(force) {
+  const h = state.savingsHistory;
+  if (!force && h && h.fetchedAt && (Date.now() - h.fetchedAt) < 6 * 3600 * 1000) return h;
+  try {
+    const res = await withNetTimeout(fetch('https://api.coingecko.com/api/v3/coins/pax-gold/market_chart?vs_currency=usd&days=30'), 20000);
+    if (!res || !res.ok) throw new Error('HTTP ' + (res ? res.status : 'timeout'));
+    const d = await res.json();
+    const prices = (d && d.prices) || [];
+    if (prices.length < 48) throw new Error('مفيش تاريخ كفاية');
+    const vals = prices.map(x => Number(x[1])).filter(v => v > 0);
+    const avg = vals.reduce((a, v) => a + v, 0) / vals.length;
+    state.savingsHistory = {
+      avg30: avg, last: vals[vals.length - 1], points: vals.length,
+      from: new Date(prices[0][0]).toISOString(), to: new Date(prices[prices.length - 1][0]).toISOString(),
+      fetchedAt: Date.now()
+    };
+    saveCache(); return state.savingsHistory;
+  } catch (e) {
+    console.warn('[savings history]', e);
+    return state.savingsHistory || null;
+  }
+}
+
+function savingsAdvice(t) {
+  const h = state.savingsHistory;
+  if (!h || !(h.avg30 > 0)) return null;
+  const dipPct = ((h.last - h.avg30) / h.avg30) * 100;
+  const rule = SAVINGS_ADVICE_RULES.find(r => dipPct <= r.max) || SAVINGS_ADVICE_RULES[SAVINGS_ADVICE_RULES.length - 1];
+  // آراء المحللين: خلفية بس، ولو حديثة
+  const asOf = new Date(SAVINGS_VIEWS_AS_OF + 'T00:00:00').getTime();
+  const freshDays = (Date.now() - asOf) / 86400000;
   const ups = SAVINGS_VIEWS.filter(v => v.dir === 'up').length;
-  const neutrals = SAVINGS_VIEWS.filter(v => v.dir === 'neutral').length;
+  const analystsFresh = freshDays <= SAVINGS_ANALYST_FRESH_DAYS;
+  const analystsBullish = analystsFresh && ups * 2 > SAVINGS_VIEWS.length;
+  return { dipPct, key: rule.key, text: rule.text, h, analystsFresh, analystsBullish, ups, total: SAVINGS_VIEWS.length };
+}
+
+async function savingsLogAdvice(fam, a) {
+  if (!a) return;
+  const key = a.key + '|' + savingsLocalDate(Date.now());
+  state.savingsAdviceLog = state.savingsAdviceLog || [];
+  if (state.savingsAdviceLog.some(x => x.key === key)) return;
+  const entry = {
+    key, advice: a.text, dipPct: Number(a.dipPct.toFixed(2)),
+    avg30: a.h.avg30, last: a.h.last, points: a.h.points,
+    analystsFresh: !!a.analystsFresh, at: new Date().toISOString()
+  };
+  state.savingsAdviceLog.push(entry);
+  if (state.savingsAdviceLog.length > 60) state.savingsAdviceLog = state.savingsAdviceLog.slice(-60);
+  saveCache();
+  if (state.mode === 'cloud' && sb && state.cloudFamily) {
+    const row = {
+      id: uuid(), family_id: fam.id, advice_key: a.key, advice_text: a.text,
+      dip_pct: entry.dipPct,
+      basis: {
+        rule: '30-day average comparison', avg30usd: a.h.avg30, lastusd: a.h.last, points: a.h.points,
+        priceSource: 'CoinGecko PAXG 30d', priceFetchedAt: a.h.fetchedAt,
+        analystsFresh: !!a.analystsFresh,
+        analysts: SAVINGS_VIEWS.map(v => ({ name: v.name, date: v.date, dir: v.dir, url: v.url })),
+        btcBars: BTC_BARS
+      },
+      created_by: state.cloudUser && state.cloudUser.id ? state.cloudUser.id : null
+    };
+    await runCloudWrite({ table: 'savings_advice_log', op: 'insert', payload: row });
+  }
+}
+
+function savingsAdviceCard(fam, t) {
+  const a = savingsAdvice(t);
   const g24 = savingsGram('24');
   const cashP = t.cashP;
   let bars = '';
@@ -1737,17 +1824,37 @@ function savingsAdviceCard(fam, t) {
         const leftP = cashP - n * oneP;
         return `<div class="li"><span class="sp">سبيكة ${size.toLocaleString('ar-EG')} جرام</span><b>${n} سبيكة${n > 0 ? ' · فاضل ' + fmt(leftP) : ' · مش كفاية'}</b></div>`;
       }).join('') +
-      `<div class="mut" style="margin-top:6px">الحساب ده <b>تقديري بسعر الجرام قبل المصنعية</b> (${fmtExact(toPiasters(g24))} للجرام عيار ٢٤).<br>أسعار سبائك BTC المنشورة يوم ${esc(dl(BTC_BARS.date))} (المصنعية والدمغة جوّه السعر): ١ جم ${fmt(toPiasters(BTC_BARS.prices[1]))} · ٢.٥ جم ${fmt(toPiasters(BTC_BARS.prices[2.5]))} · ٥ جم ${fmt(toPiasters(BTC_BARS.prices[5]))} · ١٠ جم ${fmt(toPiasters(BTC_BARS.prices[10]))} · ٢٠ جم ${fmt(toPiasters(BTC_BARS.prices[20]))} · ٥٠ جم ${fmt(toPiasters(BTC_BARS.prices[50]))}<br><a href="${esc(BTC_BARS.url)}" target="_blank" rel="noopener">المصدر: الوطن نقلًا عن جولد بيليون</a></div>`;
+      `<div class="mut" style="margin-top:6px">الحساب <b>تقديري بسعر الجرام قبل المصنعية</b> (${fmtExact(toPiasters(g24))} للجرام عيار ٢٤). السبيكة الجاهزة بتتباع أغلى من كده لأن عليها مصنعية ودمغة.</div>`;
   } else {
     bars = `<div class="empty">محتاج سعر الجرام والسيولة الأول عشان أحسبلك السبايك.</div>`;
   }
+
+  let adviceHtml;
+  if (!a) {
+    adviceHtml = `<div class="alert-banner">مش قادر أجيب تاريخ سعر آخر ٣٠ يوم دلوقتي، فمفيش نصيحة بديلة مخترعة. جرّب تحدّث السعر.</div>`;
+  } else {
+    const pct = Math.abs(a.dipPct).toFixed(1);
+    const dir = a.dipPct < 0 ? 'أقل من متوسط آخر ٣٠ يوم بـ ' + pct + '٪' : a.dipPct > 0 ? 'أعلى من متوسط آخر ٣٠ يوم بـ ' + pct + '٪' : 'على متوسط آخر ٣٠ يوم';
+    const bg = a.analystsBullish ? ' وآراء المحللين المنشورة في الفترة الأخيرة مايلة للصعود.' : '';
+    adviceHtml = `<div style="font-size:19px;font-weight:800;margin:4px 0 6px">${esc(a.text)}</div>
+      <div class="mut">سعر الذهب العالمي ${esc(dir)}.${esc(bg)}</div>`;
+  }
+
   return `<div class="card"><h2>💡 نصيحتي ليك</h2>
-    <div class="note" style="margin-bottom:10px">الخلاصة من ${SAVINGS_VIEWS.length} مصادر منشورة تحت: ${ups} منهم شايفين صعود في ٢٠٢٧${neutrals ? '، و' + neutrals + ' شايف الأساس استقرار في نطاق' : ''}. اللي شايفين مخاطر بيقولوا الهبوط ممكن ١٠–١٥٪ لو الفايدة والدولار فضلوا قويين. دي خلاصة آراء منشورة — مش توصية شخصية ومش ضمان.</div>
-    <h3 style="margin:6px 0">🪙 سبايك بسيولتك</h3>
+    ${adviceHtml}
+    <h3 style="margin:14px 0 6px">🪙 سبايك بسيولتك</h3>
     ${bars}
-    <h3 style="margin:14px 0 6px">📰 الآراء المنشورة</h3>
-    ${SAVINGS_VIEWS.map(v => `<div style="padding:8px 0;border-top:1px solid var(--line)"><div style="font-weight:700">${esc(v.name)} · ${esc(dl(v.date))}</div><div class="mut" style="margin-top:2px">${esc(v.view)}</div><a class="mut" href="${esc(v.url)}" target="_blank" rel="noopener" style="word-break:break-all">${esc(v.url)}</a></div>`).join('')}
-    <div class="mut" style="margin-top:8px">آخر تحديث للآراء: ${esc(dl(SAVINGS_VIEWS_AS_OF))} · المصادر دي مش بتتحدّث لوحدها في التطبيق، ولو مصدر مش متاح مش بنخترع رقم بداله.</div>
+    <details style="margin-top:10px"><summary class="mut">ليه؟ (الأرقام والمصادر اللي اتبنت عليها النصيحة)</summary>
+      <div class="mut" style="margin-top:8px;line-height:1.8">
+        القاعدة: بنقارن سعر الجرام العالمي بمتوسط آخر ٣٠ يوم. أقل من المتوسط بـ ٥٪ أو أكتر = فرصة شرا · أقل بـ ٢–٥٪ = اشتري على دفعات · بين −٢٪ و+٣٪ = سعر عادي · أعلى بـ ٣٪ أو أكتر = غالي.
+        ${a ? `<br>الحساب دلوقتي: المتوسط ${fmtExact(toPiasters(a.h.avg30 / 31.1035))} للجرام · السعر الحالي ${fmtExact(toPiasters(a.h.last / 31.1035))} للجرام · الفرق ${a.dipPct.toFixed(2)}٪ · عدد النقاط ${a.h.points}` : ''}
+        <br>تاريخ السعر: CoinGecko — سعر أونصة الذهب (PAXG) بالدولار، آخر ٣٠ يوم${a && a.h.to ? ' لحد ' + esc(dl(a.h.to.slice(0, 10))) : ''}.
+        <br>آراء المحللين (خلفية، مش ظاهرة في الواجهة): ${SAVINGS_VIEWS.map(v => esc(v.name) + ' — ' + esc(dl(v.date)) + ': ' + esc(v.view)).join(' | ')}
+        <br>حالة الآراء: ${a && a.analystsFresh ? 'حديثة (أقل من ' + SAVINGS_ANALYST_FRESH_DAYS + ' يوم) ومستعملة كخلفية' : 'قديمة أو مش متاحة — النصيحة مبنية على حركة السعر بس'}.
+        <br>أسعار سبائك BTC المنشورة يوم ${esc(dl(BTC_BARS.date))} (المصنعية والدمغة جوّه السعر): ١ جم ${fmt(toPiasters(BTC_BARS.prices[1]))} · ٢.٥ جم ${fmt(toPiasters(BTC_BARS.prices[2.5]))} · ٥ جم ${fmt(toPiasters(BTC_BARS.prices[5]))} · ١٠ جم ${fmt(toPiasters(BTC_BARS.prices[10]))} · ٢٠ جم ${fmt(toPiasters(BTC_BARS.prices[20]))} · ٥٠ جم ${fmt(toPiasters(BTC_BARS.prices[50]))} — <a href="${esc(BTC_BARS.url)}" target="_blank" rel="noopener">المصدر</a>.
+        <br>دي خلاصة قواعد وأرقام منشورة — مش ضمان.
+      </div>
+    </details>
   </div>`;
 }
 
@@ -1787,6 +1894,7 @@ function vSavings(fam, items) {
     <button type="button" class="btn-sec" id="savManualPrice" style="margin-top:8px">احفظ السعر اليدوي</button></details>`;
   h += `</div>`;
 
+  try { savingsLogAdvice(fam, savingsAdvice(t)); } catch (_) {}
   h += savingsAdviceCard(fam, t);
   h += `<div class="card"><h2>🪙 اللي بتملكه</h2>`;
   if (!s.holdings.length) h += `<div class="empty">لسه مضفتش ذهب ولا فضة.</div>`;
