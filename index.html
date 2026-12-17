@@ -616,7 +616,7 @@ async function syncFromSupabase() {
         freq: r.frequency, nextDueDate: r.next_due_date, active: r.is_active !== false,
         endsOn: r.ends_on || prevRecEnds.get(r.id) || null
       })),
-      debts: (dRes.data || []).map(d => ({ id: d.id, direction: d.direction, person: d.person_name, totalP: d.total_piasters, paidP: d.paid_piasters, date: d.debt_date, dueDate: d.due_date })),
+      debts: (dRes.data || []).map(d => ({ id: d.id, direction: d.direction, person: d.person_name, totalP: d.total_piasters, paidP: d.paid_piasters, date: d.debt_date, dueDate: d.due_date, reason: d.reason || 'cash', item: d.item_desc || '', instalP: Number(d.installment_piasters) || 0 })),
       goals: (gRes.data || []).map(g => ({ id: g.id, title: g.title, targetP: g.target_piasters, savedP: g.saved_piasters, targetDate: g.target_date })),
       invitations: (iRes.data || []).map(i => ({ id: i.id, userId: i.requester_user_id, name: i.requester_name, status: i.status }))
     };
@@ -1289,7 +1289,8 @@ async function importApply() {
   plan.debts.forEach(d => jobs.push({ table: 'debts', payload: {
     id: d.id, family_id: fam.id, direction: d.direction, person_name: d.person,
     total_piasters: d.totalP, paid_piasters: d.paidP || 0, debt_date: d.date || today(),
-    due_date: d.dueDate || null, created_by: uid, updated_by: uid
+    due_date: d.dueDate || null, reason: d.reason || 'cash', item_desc: d.item || null,
+    installment_piasters: Number(d.instalP) || null, created_by: uid, updated_by: uid
   } }));
   plan.recurring.forEach(r => jobs.push({ table: 'recurring_transactions', payload: {
     id: r.id, family_id: fam.id, title: r.title, type: 'out', amount_piasters: r.amountP,
@@ -1685,6 +1686,7 @@ function vSum(fam, p, P, items) {
     const names = soonRec.slice(0, 3).map(r => '«' + esc(r.title) + '» ' + dl(r.nextDueDate)).join(' · ');
     h += `<div class="alert-banner">⏰ قرب ميعاد: ${names}${soonRec.length > 3 ? ' وغيرها' : ''}.${notifPermissionBlocked() ? ' الإشعارات مقفولة على الموبايل، فالتنبيه بيظهر هنا جوّه التطبيق — افتح «التخطيط» ← «المتكرر».' : ' هنبعتلك إشعار قبل الميعاد بيومين.'}</div>`;
   }
+  h += vDebtsCard(fam);
   h += vCommitments(fam, p, P, items);
 
   if (!outs.length) return h + `<div class="card empty">لسه مفيش مصروفات في الفترة دي.<br>دوس على <b>+</b> تحت وسجّل أول مصروف أو مرتب 👇</div>`;
@@ -1737,6 +1739,8 @@ function vSum(fam, p, P, items) {
 }
 
 function vLog(fam, items) {
+  // السلف والديون مش مصاريف: بتتضاف للسجل كنوع «سلف» من غير ما تدخل في إجمالي المصاريف
+  items = items.concat(debtLogRows(fam));
   const allCats = [...new Set(items.filter(t => t.type === 'out').map(t => t.cat))];
   const allMems = [...new Set(items.map(t => t.mem))];
   const minP = filters.min ? toPiasters(parseFloat(String(filters.min).replace(/,/g, ''))) : 0;
@@ -1771,7 +1775,7 @@ function vLog(fam, items) {
     ${fltOpen ? `<div class="fltpanel">
       <input id="flt-q" value="${esc(filters.q)}" placeholder="🔍 دوّر في الملاحظات أو البنود أو الأسماء...">
       <div class="fltgrid">
-        <select id="flt-type"><option value="all">كله</option><option value="out"${filters.type === 'out' ? ' selected' : ''}>مصروفات</option><option value="in"${filters.type === 'in' ? ' selected' : ''}>دخل</option></select>
+        <select id="flt-type"><option value="all">كله</option><option value="out"${filters.type === 'out' ? ' selected' : ''}>مصروفات</option><option value="in"${filters.type === 'in' ? ' selected' : ''}>دخل</option><option value="loan"${filters.type === 'loan' ? ' selected' : ''}>سلف وديون</option></select>
         <select id="flt-mem"><option value="all">كل الأفراد</option>${allMems.map(m => `<option value="${esc(m)}"${filters.mem === m ? ' selected' : ''}>${esc(m)}</option>`).join('')}</select>
       </div>
       <div class="fltgrid">
@@ -1789,20 +1793,21 @@ function vLog(fam, items) {
       ${anyFilter ? `<button type="button" class="btn-sec" id="flt-clear" style="width:100%">امسح الفلاتر</button>` : ''}
     </div>` : ''}
     ${!filtered.length ? `<div class="empty">مفيش حركات بالوصف ده في الفترة دي.</div>` : filtered.map(t => {
-      const isIn = t.type === 'in';
-      const title = isIn ? (t.sal ? (t.startsPeriod === false ? 'مرتب إضافي' : 'المرتب (بداية شهر)') : 'دخل إضافي') : `${esc(t.sub)} <span class="mut">· ${esc(t.cat)}</span>`;
+      const isLoan = t.type === 'loan';
+      const isIn = t.type === 'in' || (isLoan && t.dir === 'in');
+      const title = isLoan ? `🤝 ${esc(t.sub)}` : (isIn ? (t.sal ? (t.startsPeriod === false ? 'مرتب إضافي' : 'المرتب (بداية شهر)') : 'دخل إضافي') : `${esc(t.sub)} <span class="mut">· ${esc(t.cat)}</span>`);
       const syncTag = t.syncStatus === 'pending' ? `<span class="badge pend">مستني نت</span>` : '';
       const closedTag = periodNoteFor(fam, t.date) ? `<span class="badge pend" title="الحركة دي في فترة مالية خلصت">فترة خلصت</span>` : '';
       return `<div class="tx">
         <div class="ic ${isIn ? 'in' : 'out'}">${isIn ? '⬆️' : '⬇️'}</div>
         <div class="sp">
           <div class="txl1"><span class="ttl">${title}</span><span class="amt" style="color:var(${isIn ? '--g' : '--r'})">${isIn ? '+' : '−'}${fmtExact(t.amountP)}</span></div>
-          <div class="txl2">${esc(t.mem)} · ${dl(t.date)}${closedTag ? ' · ' + closedTag : ''}${t.note ? ' · ' + esc(t.note) : ''}${syncTag ? ' · ' + syncTag : ''}</div>
+          <div class="txl2">${t.mem ? esc(t.mem) + ' · ' : ''}${dl(t.date)}${closedTag ? ' · ' + closedTag : ''}${t.note ? ' · ' + esc(t.note) : ''}${syncTag ? ' · ' + syncTag : ''}</div>
         </div>
-        <div class="tx-actions">
+        ${isLoan ? '<div class="tx-actions"><span class="badge pend">سلف</span></div>' : `<div class="tx-actions">
           <button type="button" class="x" data-edit="${esc(t.id)}" title="تعديل">✏️</button>
           <button type="button" class="x" data-del="${esc(t.id)}" title="مسح">✕</button>
-        </div>
+        </div>`}
       </div>`;
     }).join('')}
   </div>`;
@@ -1832,6 +1837,41 @@ const SAVINGS_MOVE_LABEL = {
 // الحركات اللي بتغيّر السيولة بس. الديون الخارجية بتتسجل جانبها ومش بتلمس المدخرات.
 // دفعات الدين بتحرّك الكاش في الاتجاهين، وبتتسجل هنا كتحويل — مش مصروف.
 const SAVINGS_CASH_KINDS = ['init', 'manual', 'loan_out', 'loan_repay', 'sweep', 'debt_pay', 'debt_collect', 'debt_lent', 'debt_borrowed'];
+// السلف والديون: بتحرّك السيولة بس، وبتظهر في السجل كنوع لوحده «سلف» — مش مصروف.
+const DEBT_LOG_KINDS = {
+  debt_lent: { label: 'سلف', dir: 'out' },
+  debt_collect: { label: 'رد سلفة', dir: 'in' },
+  debt_borrowed: { label: 'دين عليّا', dir: 'in' },
+  debt_pay: { label: 'قسط دين', dir: 'out' }
+};
+function debtLogRows(fam) {
+  const s = savingsOf(fam);
+  return (s.moves || []).filter(m => DEBT_LOG_KINDS[m.kind]).map(m => {
+    const k = DEBT_LOG_KINDS[m.kind];
+    return { id: 'dm-' + m.id, type: 'loan', loanKind: m.kind, sub: k.label, dir: k.dir,
+      amountP: Math.abs(m.amountP || 0), date: m.date, mem: '', note: m.note || '',
+      debtId: m.debtId || null, ts: m.createdAt || 0, syncStatus: 'synced' };
+  });
+}
+function debtRemaining(d) { return Math.max(0, (Number(d.totalP) || 0) - (Number(d.paidP) || 0)); }
+function vDebtsCard(fam) {
+  const open = (fam.debts || []).filter(d => debtRemaining(d) > 0);
+  if (!open.length) return '';
+  const lent = open.filter(d => d.direction === 'lent');
+  const owed = open.filter(d => d.direction !== 'lent');
+  const row = d => {
+    const rem = debtRemaining(d);
+    const why = d.reason === 'item' && d.item ? d.item : 'فلوس';
+    const inst = Number(d.instalP) || 0;
+    const due = d.dueDate || '';
+    return `<div class="li" style="align-items:flex-start;gap:8px;padding:8px 0"><span class="sp"><b>${esc(d.person || '—')}</b><div class="mut">${esc(why)}${inst ? ' · القسط ' + fmtExact(inst) : ''}${due ? ' · الجاي ' + dl(due) : ''}</div></span><b style="color:var(--${d.direction === 'lent' ? 'g' : 'r'})">${fmtExact(rem)}</b></div>`;
+  };
+  let h = `<div class="card"><h2>🤝 السلف والديون</h2>`;
+  if (lent.length) { const tl = lent.reduce((a, d) => a + debtRemaining(d), 0); h += `<div class="mut" style="font-weight:700;margin:2px 0 4px">ليك عند الناس · ${fmtExact(tl)}</div>` + lent.map(row).join(''); }
+  if (owed.length) { const to = owed.reduce((a, d) => a + debtRemaining(d), 0); h += `<div class="mut" style="font-weight:700;margin:10px 0 4px">عليك للناس · ${fmtExact(to)}</div>` + owed.map(row).join(''); }
+  h += `<div class="mut" style="margin-top:8px">السلف مش مصروف: بتتخصم من السيولة، وبترجع للسيولة لما تتحصّل.</div></div>`;
+  return h;
+}
 // آراء منشورة عن سوق الذهب والفضة (مصادر حقيقية بتاريخها ولينكها).
 // مفيش توصية من عندنا: بنعرض اللي المصادر قالته، والخلاصة بتتحسب من عددهم.
 const SAVINGS_VIEWS = [
@@ -2408,11 +2448,12 @@ async function savingsAddMove(fam, opts) {
   const row = {
     id: uuid(), family_id: fam.id, kind: opts.kind, amount_piasters: Math.round(opts.amountP || 0),
     move_date: opts.date || today(), period_key: opts.periodKey || null,
-    salary_key: opts.salaryKey || null, note: opts.note || null
+    salary_key: opts.salaryKey || null, note: opts.note || null, debt_id: opts.debtId || null
   };
   s.moves.push({
     id: row.id, kind: row.kind, amountP: row.amount_piasters, date: row.move_date,
-    note: row.note || '', periodKey: row.period_key, salaryKey: row.salary_key, createdAt: Date.now()
+    note: row.note || '', periodKey: row.period_key, salaryKey: row.salary_key,
+    debtId: opts.debtId || null, createdAt: Date.now()
   });
   saveCache(); render(false);
   if (state.mode === 'cloud' && sb && state.cloudFamily) {
@@ -2622,7 +2663,7 @@ async function loadSavings(fid) {
         createdAt: new Date(x.created_at).getTime()
       })),
       moves: (mRes.data || []).map(x => ({
-        id: x.id, kind: x.kind, amountP: Number(x.amount_piasters) || 0, date: x.move_date,
+        id: x.id, kind: x.kind, amountP: Number(x.amount_piasters) || 0, date: x.move_date, debtId: x.debt_id || null,
         note: x.note || '', periodKey: x.period_key || null, salaryKey: x.salary_key || null,
         createdAt: new Date(x.created_at).getTime()
       }))
@@ -3027,8 +3068,8 @@ function vPlan(fam, items) {
     const totL = (fam.debts || []).filter(d => d.direction === 'lent').reduce((s, d) => s + (d.totalP - d.paidP), 0);
     h += `<div class="stats-strip" style="grid-template-columns:1fr 1fr"><div class="stat-mini"><small>فلوس عليك للناس</small><b style="color:var(--r)">${fmtExact(totB)}</b></div><div class="stat-mini"><small>فلوس ليك عند الناس</small><b style="color:var(--g)">${fmtExact(totL)}</b></div></div>
     <div class="note" style="margin-bottom:12px">الديون لوحدها بره حساب صافي المرتب عشان الفلوس متتحسبش مرتين.</div>
-    <div class="card"><h2>🤝 سجّل دين جديد</h2><div class="grid" style="gap:8px"><div class="row"><select id="d-dir"><option value="borrowed">استلفت من حد</option><option value="lent">سلّفت حد</option></select><input id="d-person" placeholder="اسم الشخص"></div><div class="row"><input id="d-amt" type="text" inputmode="decimal" data-money placeholder="المبلغ (ج.م)"><input id="d-due" type="date" value="${today()}"></div></div><button type="button" class="go" id="addDebtBtn" style="margin-top:10px">حفظ الدين</button></div>
-    <div class="card"><h2>📋 دفتر الديون</h2>${!(fam.debts || []).length ? `<div class="empty">الحمد لله مفيش ديون متسجلة.</div>` : fam.debts.map(d => { const rem = d.totalP - d.paidP; return `<div class="tx"><div class="sp"><div style="font-weight:700">${d.direction === 'borrowed' ? 'عليك لـ' : 'ليك عند'} ${esc(d.person)}</div><div class="mut">المبلغ: ${fmtExact(d.totalP)} · ادفع: ${fmtExact(d.paidP)} · الفاضل: <b>${fmtExact(rem)}</b></div></div>${rem > 0 ? (state.debtPayId === d.id
+    <div class="card"><h2>🤝 سجّل دين جديد</h2><div class="grid" style="gap:8px"><div class="row"><select id="d-dir"><option value="borrowed">عليّا فلوس لفلان</option><option value="lent">فلوس ليّا عند فلان</option></select><input id="d-person" placeholder="اسم الشخص"></div><div class="row"><select id="d-reason"><option value="cash">فلوس استلمتها</option><option value="item">حاجة اتشريتلي</option></select><input id="d-item" placeholder="اسم الحاجة (لو اتشريتلك)"></div><div class="row"><input id="d-amt" type="text" inputmode="decimal" data-money placeholder="المبلغ الإجمالي (ج.م)"><input id="d-due" type="date" value="${today()}"></div><div class="row"><input id="d-inst" type="text" inputmode="decimal" data-money placeholder="قيمة القسط (اختياري)"><span class="mut" style="font-size:12px;align-self:center">التاريخ فوق = ميعاد القسط الجاي</span></div></div><button type="button" class="go" id="addDebtBtn" style="margin-top:10px">حفظ الدين</button></div>
+    <div class="card"><h2>📋 دفتر الديون</h2>${!(fam.debts || []).length ? `<div class="empty">الحمد لله مفيش ديون متسجلة.</div>` : fam.debts.map(d => { const rem = d.totalP - d.paidP; return `<div class="tx"><div class="sp"><div style="font-weight:700">${d.direction === 'borrowed' ? 'عليك لـ' : 'ليك عند'} ${esc(d.person)}</div><div class="mut">${d.reason === 'item' && d.item ? esc(d.item) + ' · ' : ''}${Number(d.instalP) > 0 ? 'قسط ' + fmtExact(d.instalP) + ' · ' : ''}المبلغ: ${fmtExact(d.totalP)} · ادفع: ${fmtExact(d.paidP)} · الفاضل: <b>${fmtExact(rem)}</b></div></div>${rem > 0 ? (state.debtPayId === d.id
       ? `<div style="width:100%;display:flex;gap:6px;flex-wrap:wrap;margin-top:6px"><input id="dpay-amt" type="text" inputmode="decimal" data-money placeholder="المبلغ اللي دفعته (الفاضل ${fmtExact(rem)})" style="flex:1;min-width:150px"><button type="button" class="btn-ok" data-pay-debt-go="${esc(d.id)}">سجّل</button><button type="button" class="btn-sec" data-pay-debt-cancel="${esc(d.id)}">إلغاء</button></div>`
       : `<button type="button" class="btn-sec" data-pay-debt="${esc(d.id)}">سجّل دفعة</button>`) : `<span class="badge owner">خالص ✓</span>`}<button type="button" class="x" data-del-debt="${esc(d.id)}">✕</button></div>`; }).join('')}</div>`;
   } else {
@@ -4745,14 +4786,23 @@ document.addEventListener('click', async e => {
     const due = $('#d-due').value || today();
     if (!person) { toast('اكتب اسم الشخص', 'err'); return; }
     if (!(totalP > 0)) { toast('اكتب مبلغ صح أكبر من صفر', 'err'); return; }
+    // سبب الدين: فلوس استلمتها، أو حاجة اتشريتلك وبتقسطها. الاتنين دين — بس التاني مش نقدي.
+    const reason = ($('#d-reason') && $('#d-reason').value === 'item') ? 'item' : 'cash';
+    const itemDesc = (($('#d-item') && $('#d-item').value) || '').trim();
+    const instalP = toPiasters(numVal('#d-inst'));
+    if (reason === 'item' && !itemDesc) { toast('اكتب اسم الحاجة اللي اتشريتلك', 'err'); return; }
     // السلف مش مصروف: تسليف = كاش ينزل، استلاف = كاش يزيد. المصروف العادي بيفضل على wallet لوحده.
+    const newDebtId = uuid();
     await savingsAddMove(fam, {
       kind: dir === 'lent' ? 'debt_lent' : 'debt_borrowed',
       amountP: dir === 'lent' ? -totalP : totalP,
-      note: (dir === 'lent' ? 'سلّفت: ' : 'استلفت من: ') + person
+      note: (dir === 'lent' ? 'سلّفت: ' : 'استلفت من: ') + person + (reason === 'item' ? ' · ' + itemDesc : ''),
+      debtId: newDebtId
     });
-    if (state.mode === 'cloud' && sb) { const newDebtId = uuid(); fam.debts.push({ id: newDebtId, direction: dir, person, totalP, paidP: 0, date: today(), dueDate: due }); saveCache(); render(false); await cloudWriteThenSync({ table: 'debts', op: 'insert', payload: { id: newDebtId, family_id: fam.id, direction: dir, person_name: person, total_piasters: totalP, debt_date: today(), due_date: due, created_by: state.cloudUser.id, updated_by: state.cloudUser.id } }, 'اتحفظ على الموبايل وهيتـرفع لما النت يرجع'); }
-    else { fam.debts.push({ id: uuid(), direction: dir, person, totalP, paidP: 0, date: today(), dueDate: due }); saveCache(); render(false); }
+    const debtObj = { id: newDebtId, direction: dir, person, totalP, paidP: 0, date: today(), dueDate: due, reason, item: itemDesc, instalP };
+    if (state.mode === 'cloud' && sb) { fam.debts.push(debtObj); saveCache(); render(false); await cloudWriteThenSync({ table: 'debts', op: 'insert', payload: { id: newDebtId, family_id: fam.id, direction: dir, person_name: person, total_piasters: totalP, debt_date: today(), due_date: due, reason, item_desc: itemDesc || null, installment_piasters: instalP || null, created_by: state.cloudUser.id, updated_by: state.cloudUser.id } }, 'اتحفظ على الموبايل وهيتـرفع لما النت يرجع'); }
+    else { fam.debts.push(debtObj); saveCache(); render(false); }
+    toast(dir === 'lent' ? 'اتسجلت سلفة ' + fmtExact(totalP) + ' ونزلت من السيولة' : 'اتسجل دين ' + fmtExact(totalP) + ' وزاد السيولة', 'ok');
   }
   else if (d.payDebt) { state.debtPayId = d.payDebt; render(false); }
   else if (d.payDebtCancel) { state.debtPayId = null; render(false); }
@@ -4771,7 +4821,8 @@ document.addEventListener('click', async e => {
     await savingsAddMove(fam, {
       kind: payingMyDebt ? 'debt_pay' : 'debt_collect',
       amountP: payingMyDebt ? -amtP : amtP,
-      note: (payingMyDebt ? 'دفعة في دين: ' : 'تحصيل من: ') + (db.person || '')
+      note: (payingMyDebt ? 'قسط في دين: ' : 'رد سلفة من: ') + (db.person || '') + (db.reason === 'item' && db.item ? ' · ' + db.item : ''),
+      debtId: db.id
     });
     if (state.mode === 'cloud' && sb) { await cloudWriteThenSync({ table: 'debts', op: 'update', payload: { paid_piasters: newPaid, status: newPaid >= db.totalP ? 'settled' : 'open' }, match: [['id', db.id]] }, 'اتحفظ على الموبايل وهيتـرفع لما النت يرجع'); }
     toast('اتسجلت دفعة ' + fmtExact(amtP) + (payingMyDebt ? ' ونزلت من الكاش' : ' وزادت الكاش') + ' · فاضل ' + fmtExact(Math.max(0, db.totalP - newPaid)), 'ok');
