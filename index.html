@@ -2063,8 +2063,7 @@ function savingsAdviceCard(fam, t) {
         gramRow('٢١', g21) +
         gramRow('١٨', g18, '(محسوب من سعر عيار ٢٤ في نفس جدول BTC)') +
         calc +
-        `<div class="mut" style="margin-top:6px">أسعار السبائك والجرامات من <b>BTC Sells</b> — اللي بتدفعه فعلًا، وبنفس قراءة السعر اللي فوق. المقاسات المكتوبة هي اللي BTC بينشرها والمتاحة في المخزن بس، مفيش أوزان مخترعة.</div>` +
-        `<div class="mut" style="margin-top:4px">تقديري بسعر المتجر النهارده — مش توصية استثمارية ولا سعر نهائي للشراء.</div>`;
+        `<div class="mut" style="margin-top:6px">أسعار السبائك من BTC${(savingsPrice() || {}).btc && savingsPrice().btc.readAt ? ' · قرأتها ' + esc(savingsAgo(new Date(savingsPrice().btc.readAt).getTime())) : ''}</div>`;
     } else {
       bars = `<div class="alert-banner">لسه مجبتش أسعار السبائك من BTC. دوس «حدّث» في كارت السعر — مش هحسبلك سبايك بأرقام مخترعة.</div>`;
     }
