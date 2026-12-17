@@ -2998,13 +2998,7 @@ function vSavings(fam, items) {
 
   h += savingsZakatCard(fam, t);
 
-  const walletP = savingsWalletP(fam);
-  h += `<div class="card"><h2>🤝 لو استلفت من حد</h2>
-    <div class="li"><span class="sp">الفلوس اللي معاك دلوقتي</span><b style="color:${walletP < 0 ? 'var(--r)' : 'var(--g)'}">${walletP < 0 ? '−' + fmtExact(Math.abs(walletP)) : fmtExact(walletP)}</b></div>
-    <div class="li"><span class="sp">متسلف من المدخرات</span><b>${fmtExact(t.loanP)}</b></div>
-    <div class="li"><span class="sp">دين خارجي على حد تاني</span><b>${fmtExact(t.extP)}</b></div>
-    <div class="mut" style="margin-top:6px">مش محتاج تكتب حاجة. لو الفلوس خلصت والرصيد بقى سالب، التطبيق بيسحب من السيولة الأول، ولو مفيش سيولة بيسجّل الباقي دين خارجي. أول ما المرتب ينزل، اللي اتسلف بيرجع لوحده.</div>
-  </div>`;
+  // كارت «لو استلفت من حد» اتشال من المدخرات — الاستلاف بيتسجل من «الديون» في التخطيط بس.
 
   const moves = s.moves.slice().sort((a, b) => ((b.date || '') > (a.date || '') ? 1 : (b.date || '') < (a.date || '') ? -1 : (b.createdAt || 0) - (a.createdAt || 0))).slice(0, 12);
   h += `<div class="card"><h2>📋 حركة المدخرات</h2>` + (moves.length
