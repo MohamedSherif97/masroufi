@@ -610,11 +610,11 @@ async function syncFromSupabase() {
       sb.from('debts').select('*').eq('family_id', fid),
       sb.from('savings_goals').select('*').eq('family_id', fid),
       sb.from('invitations').select('*').eq('family_id', fid),
-      sb.from('paid_obligations').select('obl_key, cycle, tx_id').eq('family_id', fid)
+      sb.from('paid_obligations').select('obl_key, cycle, tx_id, meta').eq('family_id', fid)
     ]), 20000);
     if (rows.some(r => r && r.error)) return syncFailed((rows.find(r => r && r.error) || {}).error);
     const [fRes, mRes, cRes, sRes, tRes, bRes, rRes, dRes, gRes, iRes, pRes] = rows;
-    state.paidCloud = new Map(((pRes && pRes.data) || []).map(r => [fid + '|' + r.obl_key, { cycle: String(r.cycle || ''), txId: r.tx_id || null }]));
+    state.paidCloud = new Map(((pRes && pRes.data) || []).map(r => [fid + '|' + r.obl_key, Object.assign({ cycle: String(r.cycle || ''), txId: r.tx_id || null }, (r.meta && typeof r.meta === 'object') ? r.meta : {})]));
 
     const memMap = new Map((mRes.data || []).map(m => [m.id, m.display_name]));
     const catMap = new Map((cRes.data || []).map(c => [c.id, c.name]));
@@ -1541,17 +1541,31 @@ function paidOblGet(fam, key) {
   const cloud = paidOblCloudGet(fam, key);
   const local = paidOblStore(fam)[key];
   const lv = !local ? null : ((typeof local === 'string') ? { cycle: local, txId: null } : local);
-  if (cloud && lv) return (String(cloud.cycle) >= String(lv.cycle)) ? cloud : lv;
-  return cloud || lv;
+  if (!cloud) return lv;
+  if (!lv) return cloud;
+  // الدورة الأحدث هي الصح، وأي حقل ناقص في السحابة (علامة قديمة) بنكمّله من المحلي
+  const out = Object.assign({}, lv, (String(cloud.cycle) >= String(lv.cycle)) ? cloud : lv);
+  Object.keys(lv).forEach(k => { const v = out[k]; if (v === null || v === undefined) out[k] = lv[k]; });
+  return out;
 }
 async function paidOblPush(fam, key, val) {
   if (!sb || state.mode !== 'cloud' || !fam || !fam.id) return true;   // محلي بس، مفيش سحابة تتظبط
   try {
     if (val) {
-      const r = await sb.from('paid_obligations').upsert({ family_id: fam.id, obl_key: key, cycle: String(val.cycle || ''), tx_id: val.txId || null, created_by: (state.cloudUser && state.cloudUser.id) || null }, { onConflict: 'family_id,obl_key,cycle' }).select('obl_key');
+      // meta بتخلي «تراجع» يقدر يرجّع الحالة اللي قبل الدفع من أي جهاز
+      const meta = {
+        prevDue: val.prevDue || null,
+        wasActive: (val.wasActive === false) ? false : true,
+        debtId: val.debtId || null,
+        debtBefore: (val.debtBefore === undefined || val.debtBefore === null) ? null : Number(val.debtBefore),
+        amountP: (val.amountP === undefined || val.amountP === null) ? null : Number(val.amountP),
+        title: val.title || null,
+        catName: val.catName || null
+      };
+      const r = await sb.from('paid_obligations').upsert({ family_id: fam.id, obl_key: key, cycle: String(val.cycle || ''), tx_id: val.txId || null, meta, created_by: (state.cloudUser && state.cloudUser.id) || null }, { onConflict: 'family_id,obl_key,cycle' }).select('obl_key');
       if (r && r.error) { console.warn('[paid]', r.error); return false; }
       if (!r || !Array.isArray(r.data) || !r.data.length) { console.warn('[paid] upsert wrote nothing'); return false; }
-      if (state.paidCloud) state.paidCloud.set(fam.id + '|' + key, { cycle: String(val.cycle || ''), txId: val.txId || null });
+      if (state.paidCloud) state.paidCloud.set(fam.id + '|' + key, Object.assign({ cycle: String(val.cycle || ''), txId: val.txId || null }, meta));
       return true;
     }
     // السيرفر في وضع قراءة بس بيرجع 200 من غير أي صف — فبنشوف الصفوف اللي اتمسحت فعلًا
@@ -5045,6 +5059,7 @@ document.addEventListener('click', async e => {
       kind = 'err';
       msg = 'اتلغى الدفع بس المصروف مش اتمسح: ' + (del.message || 'السيرفر رفض');
     }
+    if (kind === 'ok' && d.unpaid.indexOf('rec:') === 0 && !e.prevDue) { kind = 'err'; msg += ' — بس ميعاد المتكرر محتاج تظبيط من «التخطيط»'; }
     if (kind === 'ok' && !markOk) { kind = 'err'; msg += ' (العلامة اتشالت على الموبايل بس، مش اترفعت للسحابة)'; }
     toast(msg, kind);
   }
