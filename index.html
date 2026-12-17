@@ -2928,14 +2928,14 @@ function vSavings(fam, items) {
       // «قديمة» يعني عدّى ٣٠ دقيقة على آخر قراءة من BTC — أقل من كده مش تحذير
       const btcAgeMs = btcSell.readAt ? (Date.now() - new Date(btcSell.readAt).getTime()) : Infinity;
       const btcOld = btcAgeMs > 30 * 60000;
-      h += `<div class="card"><h2>💵 حاسبة البيع — اللي هتقبضه لو بعت</h2>
-        <div class="mut" style="margin-bottom:8px">مركز تجارة السبائك (BTC) — السعر اللي بيشتري بيه منك، بنفس قراءة السعر اللي فوق.</div>
-        <div class="row"><select id="sav-sell-size">${sellSizes.map(sz => `<option value="${sz}"${sz === size ? ' selected' : ''}>سبيكة ${sizeLbl(sz)} جرام — ${fmtExact(toPiasters(b[String(sz)].buy))}</option>`).join('')}</select>
+      // الحاسبة مطوية افتراضيًا: بتتفتح بدوسة وتتقفل بدوسة، وحالتها بتفضل مع الرسم
+      h += `<details class="card" id="sellCalc"${state.savSellOpen ? ' open' : ''}>
+        <summary style="cursor:pointer;font-weight:800;font-size:16px">💵 حاسبة البيع</summary>
+        <div class="row" style="margin-top:10px"><select id="sav-sell-size">${sellSizes.map(sz => `<option value="${sz}"${sz === size ? ' selected' : ''}>سبيكة ${sizeLbl(sz)} جم — ${fmtExact(toPiasters(b[String(sz)].buy))}</option>`).join('')}</select>
         <input id="sav-sell-qty" type="number" min="0" step="1" inputmode="numeric" value="${qty}" style="max-width:90px"></div>
-        <div class="li" style="padding:8px 0 0"><span class="sp">الإجمالي اللي هتقبضه</span><b style="color:var(--g)">${fmtExact(totalP)}</b></div>
-        <div class="mut" style="margin-top:6px">${btcOld ? '⚠️ الأسعار قديمة — آخر قراءة ناجحة ' + esc(savingsAgo(new Date(btcSell.readAt).getTime())) : 'قرأتها ' + esc(savingsAgo(new Date(btcSell.readAt).getTime()))} · المصدر: ${esc(p.btcSource || 'BTC')}<br>${esc(p.btcSourceUrl || 'https://bulliontradingcenter.com/')}</div>
-        <div class="mut" style="margin-top:4px">تقديري بسعر المتجر النهارده — مش توصية استثمارية ولا سعر نهائي.</div>
-      </div>`;
+        <div class="li" style="padding:8px 0 0"><span class="sp">هتقبض</span><b style="color:var(--g)">${fmtExact(totalP)}</b></div>
+        <div class="mut" style="margin-top:6px">${btcOld ? '⚠️ السعر قديم · ' : ''}${esc(savingsAgo(new Date(btcSell.readAt).getTime()))} · ${esc(p.btcSource || 'BTC')} · تقديري</div>
+      </details>`;
     }
   }
   h += `<details style="margin-top:10px"><summary class="mut">اكتب السعر بنفسك (لو المصدر واقف)</summary>
@@ -4244,6 +4244,9 @@ function toast(msg, kind) {
   d.textContent = msg; document.body.appendChild(d); setTimeout(() => d.remove(), 3500);
 }
 
+document.addEventListener('toggle', e => {
+  if (e.target && e.target.id === 'sellCalc') state.savSellOpen = !!e.target.open;
+}, true);
 document.addEventListener('click', async e => {
   const b = e.target.closest('button'); if (!b) return;
   const d = b.dataset, fam = activeFamily();
