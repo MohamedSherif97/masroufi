@@ -1120,9 +1120,11 @@ function exportCSV(items) {
   const headers = ['النوع', 'المبلغ (ج.م)', 'القسم', 'البند', 'الفرد', 'التاريخ', 'الملاحظة'];
   const rows = items.map(t => [
     t.type === 'in' ? (t.sal ? 'مرتب' : 'دخل') : 'مصروف',
-    fromPiasters(t.amountP).toFixed(2), t.cat || '—', t.sub || '—', t.mem || '—', t.date, (t.note || '').replace(/"/g, '""')
+    fromPiasters(t.amountP).toFixed(2), t.cat || '—', t.sub || '—', t.mem || '—', t.date, t.note || ''
   ]);
-  const csv = '\uFEFF' + [headers, ...rows].map(r => r.map(v => `"${v}"`).join(',')).join('\n');
+  // كل خانة نصية بتتقفل وتتهرب — علامة تنصيص في اسم قسم أو بند مش لازم تزحزح الأعمدة
+  const cell = v => '"' + String(v == null ? '' : v).replace(/"/g, '""') + '"';
+  const csv = '\uFEFF' + [headers, ...rows].map(r => r.map(cell).join(',')).join('\n');
   const blob = new Blob([csv], { type: 'text/csv;charset=utf-8;' });
   const url = URL.createObjectURL(blob);
   const a = document.createElement('a'); a.href = url; a.download = `masroufi-report-${today()}.csv`;
