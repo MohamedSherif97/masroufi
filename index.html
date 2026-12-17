@@ -335,6 +335,8 @@ const fromPiasters = p => p / 100;
 const fmt = p => Math.round(fromPiasters(p)).toLocaleString('en-US') + ' ج.م';
 const fmtNum = p => Math.round(fromPiasters(p)).toLocaleString('en-US');
 const fmtExact = p => fromPiasters(p).toLocaleString('en-US', { maximumFractionDigits: 2 }) + ' ج.م';
+// نفس الدقة من غير «ج.م» — عشان سطر الحساب يضبط وهو مقروء
+const fmtExactNum = p => fromPiasters(p).toLocaleString('en-US', { maximumFractionDigits: 2 });
 // أرقام بفاصلة آلاف — الفاصلة للعرض بس، والقيمة اللي بتتحفظ تفضل رقم خام
 const num = (n, dec) => Number(n || 0).toLocaleString('en-US', { maximumFractionDigits: dec == null ? 2 : dec });
 function numVal(sel) {
@@ -1608,7 +1610,7 @@ function vSum(fam, p, P, items) {
   let h = swReadyHint() + `<div class="card hero">
     <small>${netP >= 0 ? 'وفرت من المرتب' : 'استلفت / عجز'} · ${esc(fam.name)}</small>
     <div class="big ${heroMoneyState(netP)}">${netP < 0 ? '−' + fmtExact(Math.abs(netP)) : fmtExact(netP)}</div>
-    ${carryP > 0 ? `<div class="hero-carry">${fmtNum(incP)} − ${fmtNum(carryP)} عليك من اللي فات${outP > 0 ? ' − ' + fmtNum(outP) + ' مصروف' : ''} = ${netP < 0 ? '−' + fmtExact(Math.abs(netP)) : fmtExact(netP)}</div>` : ''}
+    ${carryP > 0 ? `<div class="hero-carry">${fmtExactNum(incP)} − ${fmtExactNum(carryP)} عليك من اللي فات${outP > 0 ? ' − ' + fmtExactNum(outP) + ' مصروف' : ''} = ${netP < 0 ? '−' + fmtExactNum(Math.abs(netP)) : fmtExactNum(netP)} ج.م</div>` : ''}
     <div class="row" style="margin-top:12px">
       <div class="kpi in"><small>اللي قبضته</small>${fmtExact(incP)}</div>
       <div class="kpi out"><small>اللي صرفته</small>${fmtExact(outP)}</div>
