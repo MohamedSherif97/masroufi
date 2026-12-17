@@ -1487,13 +1487,14 @@ function savingsGram(karat, basis) {
   const p = savingsPrice();
   if (!p) return null;
   const btc = p.btc;
-  if (basis === 'bid' && btc && btc.gram) {
+  const btcSide = basis === 'bid' ? 'buy' : 'sell';
+  if (btc && btc.gram) {
     const own = btc.gram[String(karat)];
-    if (own && own.buy > 0) return own.buy;
+    if (own && own[btcSide] > 0) return own[btcSide];
     const g24 = btc.gram['24'];
-    if (g24 && g24.buy > 0) {
+    if (g24 && g24[btcSide] > 0) {
       // العيارات اللي BTC مش بيعلنها: بنقيسها على 24 بنفس نسبة العيار (زي ما BTC نفسه بيسعّر 21)
-      return Math.round(g24.buy * (Number(karat) / 24) * 100) / 100;
+      return Math.round(g24[btcSide] * (Number(karat) / 24) * 100) / 100;
     }
   }
   const row = p.gold ? p.gold[String(karat)] : null;
@@ -1537,10 +1538,10 @@ function savingsTotals(fam) {
   let goldP = 0, silverP = 0, buyP = 0, gramsGold = 0, gramsSilver = 0, unpriced = 0;
   let fxP = 0, otherP = 0;
   s.holdings.forEach(h => {
-    // v = قيمة اللي معاك بسعر الشراء (اللي هتقبضه لو بعت النهارده)
-    const v = savingsHoldValueP(h, 'bid');
+    // مؤقتًا: قيمة اللي معاك بسعر BTC Sells لحد ما يتأكد المقصود بكلمة «بيع/شراء»
+    const v = savingsHoldValueP(h, 'ask');
     if (v == null) { unpriced++; return; }
-    const b = savingsHoldValueP(h, 'ask');
+    const b = savingsHoldValueP(h, 'bid');
     if (h.kind === 'gold') { goldP += v; gramsGold += h.grams; }
     else if (h.kind === 'silver') { silverP += v; gramsSilver += h.grams; }
     else if (h.kind === 'currency') { fxP += v; }
