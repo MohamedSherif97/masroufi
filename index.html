@@ -2476,7 +2476,20 @@ function bindDynamicInputs() {
   document.querySelectorAll('[data-pick]').forEach(inp => {
     inp.onchange = e => {
       const k = e.target.getAttribute('data-pick');
-      state.savPick = Object.assign({}, state.savPick || {}, { [k]: Math.max(0, Math.floor(Number(e.target.value) || 0)) });
+      const fam2 = activeFamily();
+      const cashP2 = fam2 ? savingsTotals(fam2).cashP : 0;
+      const pr = savingsPrice();
+      const bars = pr && pr.btc && pr.btc.bars ? pr.btc.bars : null;
+      const priceOf = sz => (bars && bars[sz] && bars[sz].sell) ? Math.round(toPiasters(bars[sz].sell)) : 0;
+      const pick = Object.assign({}, state.savPick || {});
+      let q = Math.max(0, Math.floor(Number(e.target.value) || 0));
+      // ممنوع يختار أكتر من سيولته: بنقص العدد لأقصى حاجة متكفية
+      const others = Object.keys(pick).filter(x => x !== k)
+        .reduce((a, x) => a + Math.max(0, Math.floor(Number(pick[x]) || 0)) * priceOf(x), 0);
+      const maxQ = priceOf(k) > 0 ? Math.max(0, Math.floor((cashP2 - others) / priceOf(k))) : q;
+      if (q > maxQ) { q = maxQ; toast('العدد اتظبط على أقصى حاجة تكفيها سيولتك', 'err'); }
+      pick[k] = q;
+      state.savPick = pick;
       render(false);
     };
   });
