@@ -3001,9 +3001,10 @@ function vSavings(fam, items) {
   // كارت «لو استلفت من حد» اتشال من المدخرات — الاستلاف بيتسجل من «الديون» في التخطيط بس.
 
   const moves = s.moves.slice().sort((a, b) => ((b.date || '') > (a.date || '') ? 1 : (b.date || '') < (a.date || '') ? -1 : (b.createdAt || 0) - (a.createdAt || 0))).slice(0, 12);
-  h += `<div class="card"><h2>📋 حركة المدخرات</h2>` + (moves.length
+  // «آخر الحركات» — أقصر وأوضح، ومطوي افتراضيًا زي باقي أقسام الصفحة
+  h += `<details class="card" id="movCard"${state.savMovOpen ? ' open' : ''}><summary style="cursor:pointer;font-weight:800;font-size:16px">📋 آخر الحركات</summary><div style="margin-top:10px">` + (moves.length
     ? moves.map(m => `<div class="tx"><div class="sp"><div style="font-weight:700">${esc(SAVINGS_MOVE_LABEL[m.kind] || m.kind)}</div><div class="mut">${esc(dl(m.date))}${m.note ? ' · ' + esc(m.note) : ''}</div></div><b style="color:${m.amountP < 0 ? 'var(--r)' : 'var(--g)'}">${m.amountP < 0 ? '−' + fmt(Math.abs(m.amountP)) : '+' + fmt(m.amountP)}</b></div>`).join('')
-    : '<div class="empty">لسه مفيش حركة.</div>') + `</div>`;
+    : '<div class="empty">لسه مفيش حركة.</div>') + `</div></details>`;
 
   return h;
 }
@@ -4245,6 +4246,7 @@ document.addEventListener('toggle', e => {
   if (e.target.id === 'sellCalc') state.savSellOpen = !!e.target.open;
   if (e.target.id === 'buyCalc') state.savBuyCalcOpen = !!e.target.open;
   if (e.target.id === 'holdCard') state.savHoldOpen = !!e.target.open;
+  if (e.target.id === 'movCard') state.savMovOpen = !!e.target.open;
 }, true);
 document.addEventListener('click', async e => {
   const b = e.target.closest('button'); if (!b) return;
