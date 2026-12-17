@@ -3656,37 +3656,63 @@ function beginVoiceDraft(transcript, typed = false) {
   return voiceDraft;
 }
 async function queryVoiceAI(transcript, draft) {
-  const sessionResult = await sb.auth.getSession();
-  const session = sessionResult?.data?.session;
-  if (draft.abort.signal.aborted || !session?.access_token || session?.user?.id !== draft.userId) return null;
-  const categories = draft.catalog.map(c => ({label:c.label, items:c.pairs.map(i => i.label)}));
-  const result = await fetch(SUPABASE_URL + '/functions/v1/parse-voice-v2', {
-    method:'POST', signal:draft.abort.signal, cache:'no-store', redirect:'error',
-    headers:{authorization:'Bearer ' + session.access_token, apikey:SUPABASE_KEY, 'content-type':'application/json'},
-    body:JSON.stringify({transcript, categories}),
-  });
-  if (!result.ok) return null;
-  const payload = await result.json();
-  if (!Array.isArray(payload?.items) || !payload.items.length || payload.items.length > 8) return null;
-  const fam = activeFamily();
-  if (fam.id !== draft.familyId) return null;
-  const rows = [];
-  for (const row of payload.items) {
-    if (!row || !Number.isSafeInteger(row.amountP) || row.amountP <= 0 || row.amountP > 100_000_000_000 ||
-        typeof row.confident !== 'boolean' || typeof row.note !== 'string' || row.note.length > 120 ||
-        (row.note && !transcript.includes(row.note)) || (row.department !== null && !validVoiceLabel(row.department)) ||
-        (row.item !== null && !validVoiceLabel(row.item))) return null;
-    const mapped = mapVoiceNames(fam, row.department, row.item);
-    const note = row.note || transcript.slice(0,120);
-    rows.push({...mapped, amountP:row.amountP, note, seg:note, confident:row.confident && !!row.department && !!row.item});
+  try {
+    const sessionResult = await sb.auth.getSession();
+    const session = sessionResult?.data?.session;
+    if (draft.abort.signal.aborted) return {rows:null,error:'تم إلغاء طلب التحليل.'};
+    if (!session?.access_token) return {rows:null,error:'جلسة الدخول غير متاحة.'};
+    if (session.user?.id !== draft.userId) return {rows:null,error:'جلسة الدخول اتغيرت أثناء التحليل.'};
+    const categories = draft.catalog.map(c => ({label:c.label, items:c.pairs.map(i => i.label)}));
+    const result = await fetch(SUPABASE_URL + '/functions/v1/parse-voice-v2', {
+      method:'POST', signal:draft.abort.signal, cache:'no-store', redirect:'error',
+      headers:{authorization:'Bearer ' + session.access_token, apikey:SUPABASE_KEY, 'content-type':'application/json'},
+      body:JSON.stringify({transcript, categories}),
+    });
+    if (!result.ok) return {rows:null,error:'خدمة التحليل رجعت HTTP ' + result.status + '.'};
+    let payload;
+    try { payload = await result.json(); }
+    catch (_) { return {rows:null,error:'رد خدمة التحليل مش JSON صالح.'}; }
+    if (!Array.isArray(payload?.items) || !payload.items.length || payload.items.length > 8)
+      return {rows:null,error:'رد خدمة التحليل مفيهوش قائمة حركات صالحة.'};
+    const fam = activeFamily();
+    if (fam.id !== draft.familyId) return {rows:null,error:'العيلة اتغيرت أثناء التحليل.'};
+    const sentenceDate = spokenDate(transcript);
+    const fallbackDate = sentenceDate === undefined ? today() : sentenceDate;
+    const rows = [];
+    for (const row of payload.items) {
+      if (!row || !Number.isSafeInteger(row.amountP) || row.amountP <= 0 || row.amountP > 100_000_000_000 ||
+          typeof row.confident !== 'boolean' || typeof row.note !== 'string' || row.note.length > 120 ||
+          (row.note && !transcript.includes(row.note)) || (row.department !== null && !validVoiceLabel(row.department)) ||
+          (row.item !== null && !validVoiceLabel(row.item)))
+        return {rows:null,error:'خدمة التحليل رجعت حركة بتنسيق مش صالح.'};
+      const mapped = mapVoiceNames(fam, row.department, row.item);
+      const note = row.note || transcript.slice(0,120);
+      const noteAmounts = splitSpokenSegments(note, fam).filter(part => part.amount > 0);
+      const noteAmountP = noteAmounts.length ? toPiasters(noteAmounts[0].amount) : 0;
+      const amountP = noteAmountP > 0 ? noteAmountP : row.amountP;
+      const ownDate = spokenDate(note);
+      const date = ownDate === undefined ? fallbackDate : ownDate;
+      rows.push({...mapped, amountP, note, seg:note, date, confident:row.confident && !!row.department && !!row.item});
+    }
+    return {rows,error:''};
+  } catch (error) {
+    if (error?.name === 'AbortError') return {rows:null,error:'انقطع طلب التحليل قبل اكتماله.'};
+    return {rows:null,error:'تعذر الاتصال بخدمة التحليل' + (error?.message ? ': ' + String(error.message).slice(0,100) : '.')};
   }
-  return rows;
 }
 function currentVoiceDraft(draft) {
   return voiceDraft === draft && $('#sheet').classList.contains('show') && ty === 'out' && !editId &&
     activeFamily().id === draft.familyId && state.cloudUser?.id === draft.userId;
 }
 const LOCAL_VOICE_STATUS = 'التقسيم ده من قواعد التطبيق على الجهاز. راجع المبلغ والقسم قبل الحفظ.';
+function localVoiceFallbackReason(transcript) {
+  if (!transcript) return 'صيغة الجملة مش مناسبة للتحليل الآلي.';
+  if (!VOICE_AI_ENABLED) return 'خدمة التحليل الآلي متوقفة.';
+  if (state.mode !== 'cloud' || !state.cloudFamily?.id) return 'التطبيق مش متصل بعيلة سحابية.';
+  if (!state.cloudUser?.id) return 'جلسة الدخول مش موجودة.';
+  if (!state.online || navigator.onLine === false) return 'الاتصال بالإنترنت غير متاح.';
+  return 'تعذر بدء خدمة التحليل.';
+}
 async function sendVoiceDraft(raw, draft = voiceDraft) {
   if (!draft || draft.abort || !currentVoiceDraft(draft)) return;
   const original = String(raw || '').trim();
@@ -3696,21 +3722,25 @@ async function sendVoiceDraft(raw, draft = voiceDraft) {
     return;
   }
   const transcript = cloudVoiceText(original);
-  if (!transcript || !voiceCanSend()) { applyLocalVoiceReview(original, LOCAL_VOICE_STATUS); return; }
+  if (!transcript || !voiceCanSend()) {
+    const reason = localVoiceFallbackReason(transcript);
+    applyLocalVoiceReview(original, LOCAL_VOICE_STATUS + ' السبب: ' + reason);
+    return;
+  }
   draft.original = original;
   draft.abort = new AbortController();
   $('#voicePrivacy').hidden = true;
   $('#voiceWorking').hidden = false;
   $('#voiceWorking').scrollIntoView({block:'nearest'});
   let timer;
-  const rows = await Promise.race([
-    queryVoiceAI(transcript, draft).catch(() => null),
-    new Promise(resolve => { timer = setTimeout(() => { draft.abort.abort(); resolve(null); }, VOICE_CLIENT_TIMEOUT_MS); }),
+  const result = await Promise.race([
+    queryVoiceAI(transcript, draft),
+    new Promise(resolve => { timer = setTimeout(() => { draft.abort.abort(); resolve({rows:null,error:'انتهت مهلة التحليل (' + (VOICE_CLIENT_TIMEOUT_MS / 1000) + ' ثواني).'}); }, VOICE_CLIENT_TIMEOUT_MS); }),
   ]);
   clearTimeout(timer);
   if (!currentVoiceDraft(draft)) { if (voiceDraft === draft) clearVoiceDraft(); return; }
-  if (rows) showVoiceReview(original, rows);
-  else applyLocalVoiceReview(original, LOCAL_VOICE_STATUS);
+  if (result?.rows) showVoiceReview(original, result.rows);
+  else applyLocalVoiceReview(original, LOCAL_VOICE_STATUS + ' السبب: ' + (result?.error || 'سبب غير معروف.'));
 }
 function applySpokenExpense(transcript, item) {
   const amount = item?.amountP ? fromPiasters(item.amountP) : 0;
@@ -4773,3 +4803,4 @@ function ownerNameOf(fam) {
 </script>
 </body>
 </html>
+
