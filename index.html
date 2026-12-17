@@ -1395,14 +1395,47 @@ function paidOblKey(fam) { return 'masroufi_paid_' + (fam && fam.id ? fam.id : '
 function paidOblStore(fam) {
   try { return JSON.parse(localStorage.getItem(paidOblKey(fam)) || '{}') || {}; } catch (_) { return {}; }
 }
-function paidOblSet(fam, key, cycle) {
+function paidOblSet(fam, key, val) {
   const m = paidOblStore(fam);
-  if (cycle) m[key] = cycle; else delete m[key];
+  if (val) m[key] = val; else delete m[key];
   try { localStorage.setItem(paidOblKey(fam), JSON.stringify(m)); } catch (_) {}
 }
+function paidOblGet(fam, key) {
+  const v = paidOblStore(fam)[key];
+  if (!v) return null;
+  return (typeof v === 'string') ? { cycle: v, txId: null } : v;
+}
+// بيسجل مصروف حقيقي على الحركة اللي اتعلّمت مدفوعة، وبيرجّع رقم الحركة
+async function recordPaidExpense(fam, key, title, amountP, dateStr, catId, subId, memId) {
+  const uid = state.cloudUser && state.cloudUser.id ? state.cloudUser.id : null;
+  const txId = uuid();
+  const date = (dateStr && dateStr >= today()) ? dateStr : today();
+  const row = {
+    id: txId, family_id: fam.id, type: 'out', amount_piasters: amountP,
+    category_id: catId || null, subcategory_id: subId || null,
+    category_name_override: catId ? null : 'أخرى', subcategory_name_override: subId ? null : 'متفرقات',
+    member_id: memId || (fam.members[0] && fam.members[0].id), tx_date: date, note: title,
+    is_salary: false, starts_new_period: false, idempotency_key: 'paid:' + key + ':' + date,
+    created_by: uid, updated_by: uid
+  };
+  if (state.mode === 'cloud' && sb) {
+    const r = await sb.from('transactions').insert(row);
+    if (r && r.error) { toast('مش قادر أسجل المصروف: ' + r.error.message, 'err'); return null; }
+    await syncFromSupabase();
+  } else {
+    fam.tx.push({ id: txId, type: 'out', amountP: amountP, cat: 'أخرى', sub: 'متفرقات', mem: (fam.members[0] && fam.members[0].name) || '—', date: date, note: title, sal: false, startsPeriod: false });
+    saveCache(); render(false);
+  }
+  return txId;
+}
+async function removePaidExpense(fam, txId) {
+  if (!txId) return;
+  if (state.mode === 'cloud' && sb) { await sb.from('transactions').delete().eq('id', txId); await syncFromSupabase(); }
+  else { fam.tx = fam.tx.filter(t => t.id !== txId); saveCache(); render(false); }
+}
 function paidOblHidden(fam, key, dateStr) {
-  const m = paidOblStore(fam);
-  const cyc = m[key];
+  const e = paidOblGet(fam, key);
+  const cyc = e && e.cycle;
   if (!cyc) return false;
   const dueYM = String(dateStr || '').slice(0, 7);
   const curYM = today().slice(0, 7);
@@ -1422,14 +1455,14 @@ function commitmentsCalc(fam, p) {
     if (!r || r.active === false || !r.nextDueDate) return;
     if (r.nextDueDate > horizon) return;
     const k = 'rec:' + r.id;
-    rec.push({ key: k, title: r.title || 'متكرر', date: r.nextDueDate, amountP: r.amountP || 0, hidden: paidOblHidden(fam, k, r.nextDueDate) });
+    rec.push({ key: k, title: r.title || 'متكرر', date: r.nextDueDate, amountP: r.amountP || 0, catId: r.catId, subId: r.subId, memId: r.memId, hidden: paidOblHidden(fam, k, r.nextDueDate) });
   });
   (fam.debts || []).forEach(d => {
     const rem = (d.totalP || 0) - (d.paidP || 0);
     if (d.direction !== 'borrowed' || !(rem > 0)) return;
     if (d.dueDate && d.dueDate > horizon) return;
     const k = 'debt:' + d.id;
-    debt.push({ key: k, title: 'قسط ' + (d.person || ''), date: d.dueDate || '', amountP: rem, hidden: paidOblHidden(fam, k, d.dueDate) });
+    debt.push({ key: k, title: 'قسط ' + (d.person || ''), date: d.dueDate || '', amountP: rem, catId: null, subId: null, memId: null, hidden: paidOblHidden(fam, k, d.dueDate) });
   });
   const rows = rec.concat(debt).sort((a, b) => String(a.date || '9999').localeCompare(String(b.date || '9999')));
   const recP = rec.reduce((a, r) => a + r.amountP, 0);
@@ -1461,7 +1494,12 @@ function vCommitments(fam, p, P, items) {
     c.debt.filter(r => !r.hidden).forEach(r => { h += `<div class="li"><span class="sp">${esc(r.title)}${r.date ? ' · ' + dlLat(r.date) : ''}</span><b>${fmtExact(r.amountP)}</b>${paidBtn(r)}</div>`; });
   }
   h += `<div class="li" style="margin-top:8px;border-top:1px solid var(--line)"><span class="sp">الإجمالي</span><b>${fmtExact(c.recP + c.debtP)}</b></div>`;
-  if (c.paidP > 0) h += `<div class="mut" style="margin-top:4px">منهم ${fmtExact(c.paidP)} مدفوعة خلاص — اتشالت من القايمة وبترجع أول شهرها الجاي. الإجمالي لسه شاملها.</div>`;
+  if (c.paidP > 0) {
+    h += `<div class="mut" style="margin-top:4px">منهم ${fmtExact(c.paidP)} مدفوعة خلاص — اتسجلت مصروف في السجل، وبترجع أول شهرها الجاي. الإجمالي لسه شاملها.</div>`;
+    c.rows.filter(r => r.hidden).forEach(r => {
+      h += `<div class="li" style="opacity:.75"><span class="sp">${esc(r.title)} · ${fmtExact(r.amountP)}</span><button type="button" class="btn-sec" data-unpaid="${esc(r.key)}" style="flex:0 0 auto;padding:4px 9px;font-size:12px">تراجع</button></div>`;
+    });
+  }
   if (!visRows.length) h += `<div class="mut" style="margin-top:4px">كل حاجة اتعلّمت مدفوعة.</div>`;
   h += `</div>`;
   return h;
@@ -4280,13 +4318,21 @@ document.addEventListener('click', async e => {
   else if (b.id === 'savManualPrice') { await savingsSetManualPrice(); }
   else if (b.id === 'commitToggle') { state.commitOpen = !state.commitOpen; render(false); }
   else if (d.paid) {
-    const parts = String(d.paid).split(':');
-    const id = parts.slice(1).join(':');
-    const src = parts[0] === 'rec' ? (fam.recurring || []).find(x => x.id === id) : (fam.debts || []).find(x => x.id === id);
-    const dateStr = src ? (parts[0] === 'rec' ? src.nextDueDate : src.dueDate) : '';
-    paidOblSet(fam, d.paid, String(dateStr || today()).slice(0, 7));
+    const c = commitmentsCalc(fam, p);
+    const row = c.rows.find(r => r.key === d.paid);
+    if (!row) return;
+    const txId = await recordPaidExpense(fam, row.key, row.title, row.amountP, row.date, row.catId, row.subId, row.memId);
+    if (!txId) return;
+    paidOblSet(fam, row.key, { cycle: String(row.date || today()).slice(0, 7), txId });
     render(false);
-    toast('اتعلمت مدفوعة — هترجع أول شهرها الجاي', 'ok');
+    toast(`اتسجل مصروف ${fmtExact(row.amountP)} — ${row.title}`, 'ok');
+  }
+  else if (d.unpaid) {
+    const e = paidOblGet(fam, d.unpaid);
+    await removePaidExpense(fam, e && e.txId);
+    paidOblSet(fam, d.unpaid, null);
+    render(false);
+    toast('اتلغى الدفع والمصروف اللي اتسجل معاه', 'ok');
   }
   else if (b.id === 'reportToggle') { state.reportOpen = !state.reportOpen; render(false); }
   else if (b.id === 'savAlertOpen') { state.savAlertOpen = true; render(false); }
