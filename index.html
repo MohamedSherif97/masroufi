@@ -3678,6 +3678,7 @@ async function queryVoiceAI(transcript, draft) {
     if (fam.id !== draft.familyId) return {rows:null,error:'العيلة اتغيرت أثناء التحليل.'};
     const sentenceDate = spokenDate(transcript);
     const fallbackDate = sentenceDate === undefined ? today() : sentenceDate;
+    const localSegments = splitSpokenSegments(transcript, fam).filter(part => part.amount > 0);
     const rows = [];
     for (const row of payload.items) {
       if (!row || !Number.isSafeInteger(row.amountP) || row.amountP <= 0 || row.amountP > 100_000_000_000 ||
@@ -3689,7 +3690,13 @@ async function queryVoiceAI(transcript, draft) {
       const note = row.note || transcript.slice(0,120);
       const noteAmounts = splitSpokenSegments(note, fam).filter(part => part.amount > 0);
       const noteAmountP = noteAmounts.length ? toPiasters(noteAmounts[0].amount) : 0;
-      const amountP = noteAmountP > 0 ? noteAmountP : row.amountP;
+      const noteWords = cleanVoiceWords(note);
+      const matchingSegments = noteWords ? localSegments.filter(part => {
+        const segmentWords = cleanVoiceWords(part.note);
+        return segmentWords && (segmentWords === noteWords || segmentWords.includes(noteWords) || noteWords.includes(segmentWords));
+      }) : [];
+      const segmentAmountP = matchingSegments.length === 1 ? toPiasters(matchingSegments[0].amount) : 0;
+      const amountP = noteAmountP > 0 ? noteAmountP : segmentAmountP > 0 ? segmentAmountP : row.amountP;
       const ownDate = spokenDate(note);
       const date = ownDate === undefined ? fallbackDate : ownDate;
       rows.push({...mapped, amountP, note, seg:note, date, confident:row.confident && !!row.department && !!row.item});
