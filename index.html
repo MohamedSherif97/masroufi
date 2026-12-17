@@ -2948,7 +2948,8 @@ function vSavings(fam, items) {
 
   try { savingsLogAdvice(fam, savingsAdvice(t)); } catch (_) {}
   h += savingsAdviceCard(fam, t);
-  h += `<div class="card"><h2>🪙 اللي بتملكه</h2>`;
+  // «اللي بتملكه» مطوي افتراضيًا — الصفحة تبدأ قصيرة وبتتفتح بدوسة
+  h += `<details class="card" id="holdCard"${state.savHoldOpen ? ' open' : ''}><summary style="cursor:pointer;font-weight:800;font-size:16px">🪙 اللي بتملكه</summary><div style="margin-top:10px">`;
   const egP = savingsPrice() && savingsPrice().eg;
   if (!egP) h += `<div class="mut" style="margin-bottom:6px">مفيش قراءة ناجحة من أسعار المحلات — الأرقام دي من السوق العالمي.</div>`;
   else if (savingsEgAgeMs() > SAVINGS_EG_STALE_MS) h += `<div class="mut" style="margin-bottom:6px">⚠️ أسعار المحلات — آخر قراءة ناجحة ${esc(savingsAgo(egP.fetchedAt))}.</div>`;
@@ -2983,9 +2984,9 @@ function vSavings(fam, items) {
     <input id="sav-label" maxlength="40" placeholder="وصف (اختياري) — مثلاً سبيكة ٥ جرام">
     <select id="sav-purpose"><option value="ادخار">ادخار</option><option value="استثمار">استثمار</option><option value="تجارة">تجارة</option><option value="زينة">زينة</option></select>
   </div>
-  <div class="row" style="margin-top:10px"><button type="button" class="go" id="savAddHolding">إضافة للمدخرات</button><button type="button" class="btn-sec" id="savAddCancel" style="flex:0 0 auto">إلغاء</button></div></div>`;
+  <div class="row" style="margin-top:10px"><button type="button" class="go" id="savAddHolding">إضافة للمدخرات</button><button type="button" class="btn-sec" id="savAddCancel" style="flex:0 0 auto">إلغاء</button></div></div></details>`;
   } else {
-    h += `<button type="button" class="btn-sec" id="savAddOpen" style="width:100%;margin-top:10px">＋ إضافة للمدخرات</button></div>`;
+    h += `<button type="button" class="btn-sec" id="savAddOpen" style="width:100%;margin-top:10px">＋ إضافة للمدخرات</button></div></details>`;
   }
 
   h += `<div class="card"><h2>🏦 السيولة (فلوس البنك أو الرصيد)</h2>
@@ -4249,6 +4250,7 @@ document.addEventListener('toggle', e => {
   if (!e.target) return;
   if (e.target.id === 'sellCalc') state.savSellOpen = !!e.target.open;
   if (e.target.id === 'buyCalc') state.savBuyCalcOpen = !!e.target.open;
+  if (e.target.id === 'holdCard') state.savHoldOpen = !!e.target.open;
 }, true);
 document.addEventListener('click', async e => {
   const b = e.target.closest('button'); if (!b) return;
