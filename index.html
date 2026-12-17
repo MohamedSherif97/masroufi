@@ -2178,7 +2178,7 @@ function vSavings(fam, items) {
   h += `<div class="card"><h2>🪙 اللي بتملكه</h2>`;
   if (!s.holdings.length) h += `<div class="empty">لسه مضفتش ذهب ولا فضة.</div>`;
   else h += s.holdings.map(x => {
-    const val = savingsHoldValueP(x, 'ask');
+    const val = savingsHoldValueP(x, 'bid');
     let title = '', sub = '';
     if (x.kind === 'gold') { title = 'ذهب عيار ' + esc(String(x.karat)); sub = num(x.grams) + ' جرام'; }
     else if (x.kind === 'silver') { title = 'فضة عيار ' + esc(String(x.purity || 925)); sub = num(x.grams) + ' جرام'; }
