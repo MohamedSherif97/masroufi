@@ -1588,10 +1588,20 @@ function paidOblSet(fam, key, val) {
   return paidOblPush(fam, key, val);   // وبيترفع للسحابة عشان يبان على أي جهاز — بيرجع true لو السحابة اتظبطت
 }
 // علامة «دفعته» بقت في السحابة كمان: أول ما تتحفظ على جهاز، بتترفع، وأي جهاز تاني بيقراها.
+// علامات «دفعته» اللي جاية من السحابة. الكاش بيرجّعها object مش Map، فبنصلّحها قبل الاستخدام
+function paidCloudMap() {
+  if (!state.paidCloud || typeof state.paidCloud.get !== 'function') {
+    const o = state.paidCloud || {};
+    state.paidCloud = new Map(Object.keys(o).map(k => [k, o[k]]));
+  }
+  return state.paidCloud;
+}
 function paidOblCloudGet(fam, key) {
   const m = state.paidCloud;
   if (!m || !fam || !fam.id) return null;
-  return m.get(fam.id + '|' + key) || null;
+  const k = fam.id + '|' + key;
+  if (typeof m.get === 'function') return m.get(k) || null;
+  return m[k] || null;
 }
 function paidOblGet(fam, key) {
   const cloud = paidOblCloudGet(fam, key);
@@ -1621,7 +1631,7 @@ async function paidOblPush(fam, key, val) {
       const r = await sb.from('paid_obligations').upsert({ family_id: fam.id, obl_key: key, cycle: String(val.cycle || ''), tx_id: val.txId || null, meta, created_by: (state.cloudUser && state.cloudUser.id) || null }, { onConflict: 'family_id,obl_key,cycle' }).select('obl_key');
       if (r && r.error) { console.warn('[paid]', r.error); return false; }
       if (!r || !Array.isArray(r.data) || !r.data.length) { console.warn('[paid] upsert wrote nothing'); return false; }
-      if (state.paidCloud) state.paidCloud.set(fam.id + '|' + key, Object.assign({ cycle: String(val.cycle || ''), txId: val.txId || null }, meta));
+      paidCloudMap().set(fam.id + '|' + key, Object.assign({ cycle: String(val.cycle || ''), txId: val.txId || null }, meta));
       return true;
     }
     // السيرفر في وضع قراءة بس بيرجع 200 من غير أي صف — فبنشوف الصفوف اللي اتمسحت فعلًا
@@ -1630,17 +1640,17 @@ async function paidOblPush(fam, key, val) {
     if (r && r.error) { console.warn('[paid]', r.error); return false; }
     const gone = !!(r && Array.isArray(r.data) && r.data.length);
     if (!gone && had) { console.warn('[paid] delete blocked by server'); return false; }
-    if (state.paidCloud) state.paidCloud.delete(fam.id + '|' + key);
+    paidCloudMap().delete(fam.id + '|' + key);
     return true;
   } catch (e) { console.warn('[paid]', e); return false; }
 }
 async function uploadLocalPaidMarks(fam) {
-  if (!sb || state.mode !== 'cloud' || !fam || !fam.id || !state.paidCloud) return;
+  if (!sb || state.mode !== 'cloud' || !fam || !fam.id) return;
   const local = paidOblStore(fam);
   const keys = Object.keys(local);
   if (!keys.length) return;
   for (const k of keys) {
-    if (state.paidCloud.get(fam.id + '|' + k)) continue;
+    if (paidCloudMap().get(fam.id + '|' + k)) continue;
     const v = (typeof local[k] === 'string') ? { cycle: local[k], txId: null } : local[k];
     if (v && v.cycle) await paidOblPush(fam, k, v);
   }
