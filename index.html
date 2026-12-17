@@ -1490,7 +1490,7 @@ function vLog(fam, items) {
       const title = isIn ? (t.sal ? (t.startsPeriod === false ? 'مرتب إضافي' : 'المرتب (بداية شهر)') : 'دخل إضافي') : `${esc(t.sub)} <span class="mut">· ${esc(t.cat)}</span>`;
       const syncTag = t.syncStatus === 'pending' ? `<span class="badge pend">مستني نت</span>` : '';
       return `<div class="tx">
-        <div class="ic ${isIn ? 'in' : 'out'}">${isIn ? '⬇️' : '⬆️'}</div>
+        <div class="ic ${isIn ? 'in' : 'out'}">${isIn ? '⬆️' : '⬇️'}</div>
         <div class="sp">
           <div class="txl1"><span class="ttl">${title}</span><span class="amt" style="color:var(${isIn ? '--g' : '--r'})">${isIn ? '+' : '−'}${fmtExact(t.amountP)}</span></div>
           <div class="txl2">${esc(t.mem)} · ${dl(t.date)}${t.note ? ' · ' + esc(t.note) : ''}${syncTag ? ' · ' + syncTag : ''}</div>
