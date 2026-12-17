@@ -1625,17 +1625,6 @@ function vSum(fam, p, P, items) {
   });
   const dueRec = (fam.recurring || []).filter(r => r.active !== false && r.nextDueDate <= today());
   if (dueRec.length) h += `<div class="alert-banner">🔔 عندك ${dueRec.length} حاجات متكررة معادها جه ومستنية تأكيدك في «التخطيط».</div>`;
-  const bySrc = sumByPiasters(items.filter(t => t.type === 'in'), t => t.src || (t.sal ? 'مرتب' : 'دخل تاني'));
-  if (bySrc.length) {
-    const cc = commitmentsCalc(fam, p);
-    const salList = items.filter(t => t.type === 'in' && t.sal);
-    const salTx = salList.filter(t => t.startsPeriod !== false).pop() || salList[0] || null;
-    const fixedPct = (salTx && salTx.amountP > 0 && cc.totalP > 0) ? Math.round((cc.totalP / salTx.amountP) * 100) : null;
-    h += `<div class="card"><h2>الدخل</h2>${bySrc.map(([src, v]) => `<div class="li"><span class="sp">${esc(src)}</span><b>${fmt(v)}</b></div>`).join('')}`;
-    if (fixedPct != null) h += `<div class="li" style="margin-top:6px"><span class="sp">أقساط وحاجات ثابتة من مرتب ${fmtExact(salTx.amountP)}</span><b style="color:${fixedPct >= 100 ? 'var(--r)' : fixedPct >= 70 ? 'var(--warn, var(--r))' : 'var(--g)'}">${fmtExact(cc.totalP)} · ${fixedPct}٪</b></div>`;
-    h += `</div>`;
-  }
-
   h += vCommitments(fam, p, P, items);
 
   if (!outs.length) return h + `<div class="card empty">لسه مفيش مصروفات في الفترة دي.<br>دوس على <b>+</b> تحت وسجّل أول مصروف أو مرتب 👇</div>`;
