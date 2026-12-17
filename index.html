@@ -2046,6 +2046,7 @@ function savingsAdviceCard(fam, t) {
           return `<div class="li"><span class="sp">سبيكة ${sizeLbl(size)} جرام · ${fmtExact(oneP)}</span><b>${inPlan ? num(inPlan.n, 0) + ' في الخطة' : 'متاحة'}</b></div>`;
         }).join('')
         : '';
+      const g24m = savingsMarketGram('24');
       const g21 = savingsMarketGram('21');
       const g18 = savingsMarketGram('18');
       const gramRow = (label, v, note) => v
@@ -2073,6 +2074,7 @@ function savingsAdviceCard(fam, t) {
       }
       bars = `<div class="mut" style="margin-bottom:6px">${head}</div>` + rows +
         `<div class="mut" style="margin-top:8px">الجرامات بسعر السوق</div>` +
+        gramRow('٢٤', g24m) +
         gramRow('٢١', g21) +
         gramRow('١٨', g18) +
         calc +
