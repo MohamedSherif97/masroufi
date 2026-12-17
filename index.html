@@ -291,7 +291,8 @@ nav button.has-alert .ndot{display:block;background:var(--r)}
     </section>
 
     <section id="voiceWorking" hidden>
-      <p role="status" aria-live="polite">بنفهم المصروف… استنى لحظة.</p>
+      <p id="voiceWorkingText" role="status" aria-live="polite">بنقرا الرسالة…</p>
+      <p id="voiceWorkingTime" class="mut" style="margin:2px 0 0"></p>
       <button type="button" class="btn-sec" id="voiceWorkingLocal">كمّل على الجهاز</button>
     </section>
     <div id="f-out">
@@ -4042,6 +4043,7 @@ function clearVoiceDraft() {
   voiceDraft = null;
   $('#voicePrivacy').hidden = true;
   $('#voiceWorking').hidden = true;
+  stopVoiceStages();
   $('#voiceDraftText').value = '';
   $('#voiceDraftText').readOnly = false;
   $('#voiceAiSend').disabled = false;
@@ -4165,6 +4167,27 @@ function localVoiceFallbackReason(transcript) {
   if (!state.online || navigator.onLine === false) return 'الاتصال بالإنترنت غير متاح.';
   return 'تعذر بدء خدمة التحليل.';
 }
+// مراحل حقيقية للانتظار: بنقرا الرسالة → بنفهم البند (مستنيين رد التحليل) → بنراجع قبل الحفظ.
+// بنعرض كمان عدد الثواني اللي عدّت (رقم حقيقي مش تقدير)، وبعد ٦٠ ثانية بنقول «لسه شغال».
+let voiceStageTimer = null;
+function stopVoiceStages() {
+  if (voiceStageTimer) { clearInterval(voiceStageTimer); voiceStageTimer = null; }
+  const t = $('#voiceWorkingTime'); if (t) t.textContent = '';
+}
+function setVoiceStage(text) { const el = $('#voiceWorkingText'); if (el) el.textContent = text; }
+function startVoiceStages(draft) {
+  stopVoiceStages();
+  const started = Date.now();
+  setVoiceStage('بنقرا الرسالة…');
+  voiceStageTimer = setInterval(() => {
+    if (!currentVoiceDraft(draft)) { stopVoiceStages(); return; }
+    const el = Math.floor((Date.now() - started) / 1000);
+    if (el >= 60) setVoiceStage('لسه شغال… التحليل بياخد وقت أطول من المعتاد. تقدر تكمّل على الجهاز.');
+    else if (el >= 2) setVoiceStage('بنفهم البند…');
+    const t = $('#voiceWorkingTime');
+    if (t) t.textContent = el >= 2 ? ('عدّى ' + el + ' ثانية') : '';
+  }, 1000);
+}
 async function sendVoiceDraft(raw, draft = voiceDraft) {
   if (!draft || draft.abort || !currentVoiceDraft(draft)) return;
   const original = String(raw || '').trim();
@@ -4184,13 +4207,16 @@ async function sendVoiceDraft(raw, draft = voiceDraft) {
   $('#voicePrivacy').hidden = true;
   $('#voiceWorking').hidden = false;
   $('#voiceWorking').scrollIntoView({block:'nearest'});
+  startVoiceStages(draft);
   let timer;
   const result = await Promise.race([
     queryVoiceAI(transcript, draft),
     new Promise(resolve => { timer = setTimeout(() => { draft.abort.abort(); resolve({rows:null,error:'انتهت مهلة التحليل (' + (VOICE_CLIENT_TIMEOUT_MS / 1000) + ' ثواني).'}); }, VOICE_CLIENT_TIMEOUT_MS); }),
   ]);
   clearTimeout(timer);
+  stopVoiceStages();
   if (!currentVoiceDraft(draft)) { if (voiceDraft === draft) clearVoiceDraft(); return; }
+  setVoiceStage('بنراجع قبل ما نحفظ…');
   if (result?.rows) showVoiceReview(original, result.rows);
   else applyLocalVoiceReview(original, LOCAL_VOICE_STATUS + ' السبب: ' + (result?.error || 'سبب غير معروف.'));
 }
