@@ -957,6 +957,10 @@ function periodNoteFor(fam, date) {
 }
 // الإشعار بره التطبيق مش مضمون (صلاحية مرفوضة أو التطبيق مقفول)،
 // فبنعرض التنبيه جوّه التطبيق كمان: بانر في الملخص + بادج على تاب التخطيط.
+function savingsPriceOld() {
+  const p = savingsPrice();
+  return !p || savingsPriceAgeMs() > SAVINGS_PRICE_MAX_AGE_MS;
+}
 function notifPermissionBlocked() {
   return !('Notification' in window) || Notification.permission !== 'granted';
 }
@@ -2096,6 +2100,7 @@ function savingsZakatCard(fam, t) {
   if (z.jewelG > 0) d += `<div class="li"><span class="sp">زينة معتادة مستثناة</span><b>${num(z.jewelG, 2)} جم · ${fmtExact(z.jewelP)}</b></div>`;
   d += `<div class="li"><span class="sp">الأموال اللي عليها زكاة</span><b>${fmtExact(z.baseP)}</b></div>`;
   d += `<div class="li"><span class="sp">النصاب (${z.cfg.basis === 'silver' ? '٥٩٥ جم فضة' : '٨٥ جم دهب خالص'})</span><b>${z.nisabP == null ? 'مش متاح' : fmtExact(z.nisabP)}</b></div>`;
+  if (z.nisabP != null && savingsPriceOld()) d += `<div class="mut" style="margin-top:2px">⚠️ النصاب محسوب على سعر قديم — الرقم تقديري.</div>`;
   if (z.reached) {
     d += `<div class="li"><span class="sp">الزكاة 2.5%</span><b style="color:var(--g)">${fmtExact(z.zakatP)}</b></div>`;
     if (z.hawlStart) d += `<div class="li"><span class="sp">الحول من</span><b>${dl(z.hawlStart)}</b></div>`;
@@ -2816,7 +2821,7 @@ function vSavings(fam, items) {
 
   const frozenP = t.goldP + t.silverP;
   let h = `<div class="card hero">
-    <small>فلوسك المحوّشة</small>
+    <small>فلوسك المحوّشة${priceOld ? ' <span style="font-weight:700">· تقديري (بسعر قديم)</span>' : ''}</small>
     <div style="font-size:11.5px;opacity:.85;margin-top:2px">اللي بتحوّشه بنفسك، مش اللي فضل في الشهر</div>
     <div class="big" style="color:#7CF7B0">${fmtExact(t.totalP)}</div>
     <div style="display:flex;gap:8px;margin-top:12px">
@@ -2854,7 +2859,8 @@ function vSavings(fam, items) {
       pair('ذهب عيار 18', savingsMarketGram('18', 'buy'), savingsMarketGram('18', 'sell')) +
       pair('فضة 999', savingsSilverGram(999, 'buy'), savingsSilverGram(999, 'sell')) +
       pair('فضة 925', savingsSilverGram(925, 'buy'), savingsSilverGram(925, 'sell')) +
-      `<div class="mut" style="margin-top:8px">المصدر: ${esc(srcName)}${srcUrl ? '<br>' + esc(srcUrl) : ''}<br>وقت السعر عند المصدر: ${esc(srcTime)} · قريته ${esc(readAgo)}</div>`;
+      `<div class="mut" style="margin-top:8px">آخر تحديث للسعر: ${esc(readAgo)}${priceOld ? ' · <b style="color:var(--r)">قديم</b>' : ''}</div>
+       <details style="margin-top:6px"><summary class="mut" style="cursor:pointer">المصدر والتفاصيل</summary><div class="mut" style="margin-top:6px">المصدر: ${esc(srcName)}${srcUrl ? '<br>' + esc(srcUrl) : ''}<br>وقت السعر عند المصدر: ${esc(srcTime)} · قريته ${esc(readAgo)}</div></details>`;
   }
   // حاسبة البيع: يختار السبيكة والعدد ويشوف اللي هيقبضه (BTC Buys)
   const btcSell = p && p.btc;
@@ -3506,10 +3512,10 @@ function voiceCardHtml() {
     const catObj = cats.find(c => c.id === it.catId);
     const subs = catObj?.subs || [];
     const head = it.confident ? '✓ ' + esc(it.seg) : '<b>مش متأكد</b>' + (it.seg ? ' · ' + esc(it.seg) : ' · من غير بند');
-    const catExtra = it.catOverride ? `<option value="${VOICE_ONE_OFF}"${!it.catId?' selected':''}>${esc(it.catOverride)}</option>` : '';
-    const subExtra = it.subOverride ? `<option value="${VOICE_ONE_OFF}"${!it.subName?' selected':''}>${esc(it.subOverride)}</option>` : '';
-    const catEdit = it.catOverride && !it.catId ? `<label for="vi-cat-name-${i}">قسم للحركة دي بس</label><input id="vi-cat-name-${i}" data-vcatname="${i}" maxlength="60" value="${esc(it.catOverride)}">` : '';
-    const subEdit = it.subOverride && !it.subName ? `<label for="vi-sub-name-${i}">بند للحركة دي بس</label><input id="vi-sub-name-${i}" data-vsubname="${i}" maxlength="60" value="${esc(it.subOverride)}">` : '';
+    const catExtra = it.catOverride ? `<option value="${VOICE_ONE_OFF}"${!it.catId?' selected':''}>${esc(it.catOverride)} (مقترح)</option>` : '';
+    const subExtra = it.subOverride ? `<option value="${VOICE_ONE_OFF}"${!it.subName?' selected':''}>${esc(it.subOverride)} (مقترح)</option>` : '';
+    const catEdit = it.catOverride && !it.catId ? `<label for="vi-cat-name-${i}">قسم مقترح من التحليل — للحركة دي بس (مش هيتضاف لقايمة الأقسام)</label><input id="vi-cat-name-${i}" data-vcatname="${i}" maxlength="60" value="${esc(it.catOverride)}">` : '';
+    const subEdit = it.subOverride && !it.subName ? `<label for="vi-sub-name-${i}">بند مقترح من التحليل — للحركة دي بس (مش هيتضاف للقايمة)</label><input id="vi-sub-name-${i}" data-vsubname="${i}" maxlength="60" value="${esc(it.subOverride)}">` : '';
     return `<div style="border-top:1px solid var(--line);padding:10px 0"><div class="mut" style="margin-bottom:6px">${head}</div><div class="row voice-review-row"><input aria-label="المبلغ" id="vi-amt-${i}" data-vamt="${i}" type="text" inputmode="decimal" data-money value="${it.amountP ? num(fromPiasters(it.amountP)) : ''}" placeholder="المبلغ"><select aria-label="القسم" id="vi-cat-${i}" data-vcat="${i}">${it.catId || it.catOverride ? '' : '<option value="" selected>اختار القسم</option>'}${catExtra}${cats.map(c => `<option value="${esc(c.id)}"${c.id === it.catId ? ' selected' : ''}>${esc(c.name)}</option>`).join('')}</select><select aria-label="البند" id="vi-sub-${i}" data-vsub="${i}"><option value="">مش متأكد</option>${subExtra}${subs.map(s => `<option value="${esc(s)}"${s === it.subName ? ' selected' : ''}>${esc(s)}</option>`).join('')}</select></div>${catEdit}${subEdit}<label class="mut" for="vi-note-${i}">ملاحظة</label><input id="vi-note-${i}" data-vnote="${i}" maxlength="120" value="${esc(it.note)}" placeholder="تفاصيل الحركة"><label class="mut" for="vi-date-${i}">التاريخ</label><input id="vi-date-${i}" type="date" value="${it.date || voiceDate || ''}"></div>`;
   }).join('');
   return `<div class="card" id="voiceReview" tabindex="-1" style="border:2px solid var(--ac)"><h2>شوف كده صح!</h2><div class="mut" style="margin-bottom:8px">«${esc(voiceText)}» · ${voiceDate ? dl(voiceDate) : 'التاريخ مش واضح — حدده تحت'}</div>${voiceReviewStatus ? '<p class="mut" role="status" style="margin:0 0 8px">' + esc(voiceReviewStatus) + '</p>' : ''}${lines}<button type="button" class="go" id="voiceSave" style="margin-top:10px"${voiceSaving ? ' disabled' : ''}>${voiceItems.length === 1 ? 'سجّل الحركة' : 'سجّل الكل'}</button><button type="button" class="btn-sec" id="voiceCancel" style="margin-top:8px;width:100%">إلغاء</button></div>`;
