@@ -225,7 +225,7 @@ nav button.has-alert .ndot{display:block;background:var(--r)}
   <header>
     <div class="brand">
       <h1><svg class="brand-mark" viewBox="0 0 512 512" width="24" height="24" aria-hidden="true" focusable="false"><rect width="512" height="512" rx="112" fill="#4338CA"/><path d="M86 272H426L256 100Z" fill="#fff"/><path d="M146 272H366L256 152Z" fill="#4338CA"/><rect x="140" y="266" width="232" height="146" rx="26" fill="#fff"/><rect x="168" y="294" width="176" height="90" rx="14" fill="#4338CA"/><circle cx="224" cy="318" r="17" fill="#34D399"/><circle cx="288" cy="318" r="17" fill="#34D399"/><rect x="196" y="340" width="120" height="44" rx="22" fill="#34D399"/></svg>مصروفي</h1>
-      <button id="netBtn" type="button" class="sync-pill">● شغال نت · متزامن</button>
+      <button id="netBtn" type="button" class="sync-pill">● online</button>
     </div>
     <div class="hdr-actions">
       <select id="per" aria-label="الفترة المالية"></select>
@@ -2970,7 +2970,8 @@ function renderInner(preserveInput) {
   const nb = $('#netBtn');
   const qLen = state.syncQueue.length;
   nb.className = 'sync-pill' + (state.online ? '' : ' offline');
-  nb.textContent = state.mode === 'local' ? '● أوفلاين (على الموبايل)' : (state.online ? (qLen ? `● بيرفع ${qLen}...` : '● شغال نت · سحابة') : `○ مفيش نت (${qLen} مستنيين)`);
+  // حالة الاتصال بس: online / offline — بتتغير من أحداث النت الحقيقية ومن أي طلب بيفشل
+  nb.textContent = state.online ? '● online' : '● offline';
 
   if (needsAuth) {
     if (!state.online && !state.cloudUser) { $('#view').innerHTML = vOfflineEmpty(); return; }
