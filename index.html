@@ -431,6 +431,7 @@ const defaultLocalState = () => ({
 
 let state = defaultLocalState();
 let setupDraftMembers = [];
+let setupDraftFam = '';   // اسم العيلة المكتوب بيفضل موجود لما تضيف فرد
 let editingMemberId = null;
 let tab = 'sum', planSub = 'budgets', moreSub = 'reports', reportMode = 'period', authMode = 'login';
 let pi = 0, ty = 'out', editId = null, recEditId = null, recConfirmId = null, smartAnswer = null, rtChannel = null;
@@ -1363,7 +1364,7 @@ function setupNewFamilyForm(defaultOwnerName) {
     <input id="setup-owner" value="${esc(defaultOwnerName)}" placeholder="مثلاً: محمد">
 
     <label for="setup-fam">اسم العيلة أو البيت</label>
-    <input id="setup-fam" placeholder="مثلاً: بيتنا أو عيلة محمد">
+    <input id="setup-fam" placeholder="مثلاً: بيتنا أو عيلة محمد" value="${esc(setupDraftFam)}">
 
     <label>أفراد العيلة التانيين (اختياري)</label>
     <div>
@@ -4211,13 +4212,17 @@ document.addEventListener('click', async e => {
   else if (b.id === 'setupBackBtn') { setupMode = 'choose'; render(false); }
   else if (b.id === 'setupAddMemBtn') {
     const v = $('#setup-mem-inp').value.trim();
-    if (v && !setupDraftMembers.includes(v)) { setupDraftMembers.push(v); render(false); }
+    const famNow = $('#setup-fam'); if (famNow) setupDraftFam = famNow.value;
+    if (v && !setupDraftMembers.includes(v)) { setupDraftMembers.push(v); render(false); toast('«' + v + '» اتضافت للعيلة', 'ok'); }
+    else render(false);
   }
   else if (d.delDraft !== undefined) { setupDraftMembers.splice(+d.delDraft, 1); render(false); }
   else if (b.id === 'finishSetupBtn') {
     const ownerName = $('#setup-owner').value.trim();
-    const famName = $('#setup-fam').value.trim() || ('عيلة ' + ownerName);
+    setupDraftFam = $('#setup-fam').value;
+    const famName = setupDraftFam.trim();
     if (!ownerName) { toast('اكتب اسمك الأول', 'err'); $('#setup-owner').focus(); return; }
+    if (!famName) { toast('اكتب اسم العيلة الأول', 'err'); $('#setup-fam').focus(); return; }
     if (state.mode === 'cloud' && sb) {
       const { data: sess } = await sb.auth.getSession();
       if (!sess || !sess.session) {
@@ -4233,6 +4238,7 @@ document.addEventListener('click', async e => {
         await sb.from('family_members').insert(setupDraftMembers.map(n => ({ family_id: newFamId, display_name: n, role: 'member', status: 'active' })));
       }
       setupDraftMembers = [];
+      setupDraftFam = '';
       await syncFromSupabase();
       saveCache();
     } else {
@@ -4242,6 +4248,7 @@ document.addEventListener('click', async e => {
         .concat(setupDraftMembers.map(n => ({ id: uuid(), userId: null, name: n, role: 'member', archived: false })));
       state.setupDone = true;
       setupDraftMembers = [];
+      setupDraftFam = '';
       saveCache(); render(false);
     }
     toast('أهلاً بك يا ' + ownerName + '!', 'ok');
