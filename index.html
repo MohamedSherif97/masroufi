@@ -1577,12 +1577,12 @@ function vCommitments(fam, p, P, items) {
   const c = commitmentsCalc(fam, p);
   const rows = c.rows, totalP = c.totalP;
   state.commitRows = rows;
-  let h = `<div class="card"><div class="li" style="padding:0"><h2 class="sp" style="margin:0">💸 مطلوب منك</h2><button type="button" class="btn-sec" id="commitToggle">${state.commitOpen ? 'إخفاء' : 'تفاصيل'}</button></div>`;
+  let h = `<div class="card"><div class="li" style="padding:0"><h2 class="sp" style="margin:0">💸 مطلوب منك خلال ٣٠ يوم</h2><button type="button" class="btn-sec" id="commitToggle">${state.commitOpen ? 'إخفاء' : 'تفاصيل'}</button></div>`;
   if (!rows.length) return '';   // كارت فاضي مالوش لازمة
   const visRows = rows.filter(r => !r.hidden);
   if (!state.commitOpen) {
     // مقفول: الإجمالي بس — مفيش بنود ولا سطر «+ ن التزام كمان»
-    h += `<div class="li"><span class="sp mut">الإجمالي</span><b style="font-size:16px">${fmtExact(totalP)}</b></div>`;
+    h += `<div class="li"><span class="sp mut">الإجمالي (خلال ٣٠ يوم)</span><b style="font-size:16px">${fmtExact(totalP)}</b></div>`;
     if (c.paidP > 0) h += `<div class="mut" style="margin-top:4px">ومدفوع خلاص الشهر ده ${fmtExact(c.paidP)}</div>`;
     h += `</div>`;
     return h;
