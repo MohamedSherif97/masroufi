@@ -571,14 +571,16 @@ function subDaysLeft() {
   const e = subEndsAt(); if (!e) return null;
   return Math.max(0, Math.ceil((new Date(e).getTime() - Date.now()) / 86400000));
 }
-async function loadSub() {
+async function loadSub(fid) {
   if (!sb || !state.cloudUser) { state.sub = null; state.isAdmin = false; return; }
   try {
+    const famId = fid || (state.cloudFamily && state.cloudFamily.id) || null;
     const [sRes, aRes] = await Promise.all([
-      sb.from('app_subscriptions').select('status, trial_ends_at, paid_until').eq('user_id', state.cloudUser.id).maybeSingle(),
+      famId ? sb.from('family_subscriptions').select('family_id, status, trial_ends_at, paid_until').eq('family_id', famId).maybeSingle() : Promise.resolve({ data: null }),
       sb.from('app_admins').select('user_id').eq('user_id', state.cloudUser.id).maybeSingle()
     ]);
-    if (sRes && sRes.data) state.sub = { status: sRes.data.status, trialEndsAt: sRes.data.trial_ends_at, paidUntil: sRes.data.paid_until };
+    if (sRes && sRes.data) state.sub = { familyId: sRes.data.family_id, status: sRes.data.status, trialEndsAt: sRes.data.trial_ends_at, paidUntil: sRes.data.paid_until };
+    else state.sub = null;
     state.isAdmin = !!(aRes && aRes.data);
   } catch (e) { console.warn('[sub]', e); }
 }
@@ -595,7 +597,7 @@ async function syncFromSupabase() {
       state.cloudFamily = null; saveCache(); render(false); return true;
     }
 
-    try { await loadSub(); } catch (_) {}
+    try { await loadSub(myMem.family_id); } catch (_) {}
     const fid = myMem.family_id;
     const rows = await withNetTimeout(Promise.all([
       sb.from('families').select('*').eq('id', fid).single(),
@@ -3151,23 +3153,23 @@ async function fillAdminCard() {
   const uEl = document.getElementById('admUsers'); if (!uEl || !sb) return;
   try {
     const [all, subs, reqs] = await Promise.all([
-      sb.from('app_subscriptions').select('user_id', { count: 'exact', head: true }),
-      sb.from('app_subscriptions').select('user_id', { count: 'exact', head: true }).in('status', ['subscribed', 'lifetime']),
-      sb.from('subscription_requests').select('id,user_id,user_name,created_at').eq('status', 'pending').order('created_at', { ascending: true })
+      sb.from('family_members').select('user_id', { count: 'exact', head: true }).not('user_id', 'is', null).eq('status', 'active'),
+      sb.from('family_subscriptions').select('family_id', { count: 'exact', head: true }).in('status', ['subscribed', 'lifetime']),
+      sb.from('subscription_requests').select('id,user_id,user_name,family_id,created_at').eq('status', 'pending').order('created_at', { ascending: true })
     ]);
     uEl.textContent = num((all && all.count) || 0, 0);
     const sEl = document.getElementById('admSubs'); if (sEl) sEl.textContent = num((subs && subs.count) || 0, 0);
     const rEl = document.getElementById('admReqs');
     if (rEl) {
       const list = (reqs && reqs.data) || [];
-      rEl.innerHTML = list.length ? list.map(r => `<div class="li" style="align-items:flex-start;gap:6px;flex-wrap:wrap"><span class="sp"><b dir="ltr" style="font-size:12px">${esc(r.user_id)}</b><div class="mut">${esc(r.user_name || '')} · ${dl(String(r.created_at).slice(0, 10))}</div></span><button type="button" class="btn-ok" data-activate="${esc(r.id)}" data-uid="${esc(r.user_id)}">فعّل</button><button type="button" class="btn-sec" data-gencode="${esc(r.user_id)}">كود</button></div>`).join('') : '<div class="mut">مفيش طلبات معلّقة.</div>';
+      rEl.innerHTML = list.length ? list.map(r => `<div class="li" style="align-items:flex-start;gap:6px;flex-wrap:wrap"><span class="sp"><b dir="ltr" style="font-size:12px">${esc(r.user_id)}</b><div class="mut">${esc(r.user_name || '')} · ${dl(String(r.created_at).slice(0, 10))}</div></span><button type="button" class="btn-ok" data-activate="${esc(r.id)}" data-fid="${esc(r.family_id || '')}">فعّل</button><button type="button" class="btn-sec" data-gencode="${esc(r.user_id)}">كود</button></div>`).join('') : '<div class="mut">مفيش طلبات معلّقة.</div>';
     }
   } catch (e) { console.warn('[adm]', e); }
 }
-async function activateUser(uid, reqId) {
-  if (!sb || !uid) return;
+async function activateUser(fid, reqId) {
+  if (!sb || !fid) { toast('مفيش عيلة مربوطة بالطلب', 'err'); return; }
   const until = new Date(Date.now() + 30 * 86400000).toISOString();
-  const up = await sb.from('app_subscriptions').upsert({ user_id: uid, status: 'subscribed', paid_until: until, updated_at: new Date().toISOString() }, { onConflict: 'user_id' });
+  const up = await sb.from('family_subscriptions').upsert({ family_id: fid, status: 'subscribed', paid_until: until, updated_at: new Date().toISOString() }, { onConflict: 'family_id' });
   if (up && up.error) { toast('مش قادر أفعّل: ' + (up.error.message || ''), 'err'); return; }
   if (reqId) await sb.from('subscription_requests').update({ status: 'activated', handled_at: new Date().toISOString(), handled_by: state.cloudUser.id }).eq('id', reqId);
   toast('اتفعّل شهر', 'ok');
@@ -4427,7 +4429,7 @@ document.addEventListener('click', async e => {
   else if (b.id === 'reqSubBtn') {
     if (!sb || !state.cloudUser) { toast('محتاج تدخل بحسابك الأول', 'err'); return; }
     const u = activeUser();
-    const r = await sb.from('subscription_requests').insert({ user_id: state.cloudUser.id, user_name: (u && u.name) || '' });
+    const r = await sb.from('subscription_requests').insert({ user_id: state.cloudUser.id, user_name: (u && u.name) || '', family_id: (state.cloudFamily && state.cloudFamily.id) || null });
     if (r && r.error) { toast('مش قادر أسجل الطلب: ' + (r.error.message || ''), 'err'); return; }
     const msg = 'طلب اشتراك في مصروفي — رقم المستخدم: ' + state.cloudUser.id + ' — الاسم: ' + ((u && u.name) || '');
     window.open('https://wa.me/' + ADMIN_WA + '?text=' + encodeURIComponent(msg), '_blank');
@@ -4442,7 +4444,7 @@ document.addEventListener('click', async e => {
     else if (res === 'not_yours') toast('الكود ده مش لحسابك', 'err');
     else toast('الكود غلط أو مستعمل', 'err');
   }
-  else if (d.activate) { await activateUser(d.uid, d.activate); }
+  else if (d.activate) { await activateUser(d.fid, d.activate); }
   else if (d.gencode || b.id === 'admGenCode') { const uid = d.gencode || (($('#admUid') || {}).value || '').trim(); if (!uid) { toast('اكتب رقم المستخدم', 'err'); return; } await makeCode(uid); }
   else if (b.id === 'contactUsBtn') {
     // تواصل معنا: واتساب على رقم محمد برسالة جاهزة فيها اسم الحساب
