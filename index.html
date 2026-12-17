@@ -2050,7 +2050,7 @@ function savingsAdviceCard(fam, t) {
       const g21 = savingsMarketGram('21');
       const g18 = savingsMarketGram('18');
       const gramRow = (label, v, note) => v
-        ? `<div class="li"><span class="sp">جرامات عيار ${label} بسعر الشراء</span><b>${num(cashP / toPiasters(v))} جرام${note ? ' <span class="mut">' + note + '</span>' : ''}</b></div>`
+        ? `<div class="li"><span class="sp">جرامات عيار ${label} بسعر السوق</span><b>${num(cashP / toPiasters(v))} جرام${note ? ' <span class="mut">' + note + '</span>' : ''}</b></div>`
         : '';
       // حاسبة: كل مقاس متاح له عدد، والمجموع والباقي بيتحسبوا مع بعض
       const pick = state.savPick || {};
