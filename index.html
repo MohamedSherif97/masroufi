@@ -3190,6 +3190,7 @@ function vMore(fam, p, P, items) {
     <button type="button" class="${moreSub === 'reports' ? 'on' : ''}" data-msub="reports">📈 التقارير والبحث</button>
     <button type="button" class="${moreSub === 'fam' ? 'on' : ''}" data-msub="fam">👪 العيلة والحساب</button>
     <button type="button" class="${moreSub === 'set' ? 'on' : ''}" data-msub="set">⚙️ الإعدادات</button>
+    ${state.isAdmin ? `<button type="button" class="${moreSub === 'admin' ? 'on' : ''}" data-msub="admin">🛠️ الإدارة</button>` : ''}
   </div>`;
 
   h += `<div class="card"><div class="li" style="padding:0"><h2 class="sp" style="margin:0">👤 الحساب</h2>${
@@ -3198,10 +3199,8 @@ function vMore(fam, p, P, items) {
       : `<button type="button" class="btn-sec" id="goCloudTopBtn">دخول بحسابك</button>`
   }</div><button type="button" class="btn-sec" id="contactUsBtn" style="width:100%;margin-top:8px">💬 تواصل معنا على واتساب</button></div>`;
   // كارت الاشتراك لكل عضو في العيلة — أي حد يطلب أو يفعّل، التفعيل بيغطي العيلة كلها
-  if (state.mode === 'cloud') {
-    if (state.isAdmin) h += vAdminCard();
-    h += vSubCard(fam);
-  }
+  if (state.mode === 'cloud') h += vSubCard(fam);
+  if (state.isAdmin && moreSub === 'admin') return h + vAdminCard();
 
   if (moreSub === 'reports') {
     const repItems = reportMode === 'period' ? items : fam.tx.filter(t => !t.deletedAt);
