@@ -1870,8 +1870,8 @@ function vSum(fam, p, P, items) {
   }
   if (state.mode === 'cloud') {
     const dLeft = subDaysLeft();
-    if (!subActive()) h += `<div class="alert-banner danger">⛔ التجربة خلصت — تقدر تقرأ وتصدّر بياناتك بس. فعّل الاشتراك من «المزيد» ← «الاشتراك».</div>`;
-    else if (dLeft != null && dLeft <= 2) h += `<div class="alert-banner">⏳ باقي ${num(dLeft, 0)} يوم في تجربتك — فعّل الاشتراك من «المزيد» ← «الاشتراك».</div>`;
+    // بانر «قراءة بس» بقى واحد لكل الشاشات (readOnlyBanner) — هنا بس تنبيه قرب نهاية التجربة
+    if (subActive() && dLeft != null && dLeft <= 2) h += `<div class="alert-banner">⏳ باقي ${num(dLeft, 0)} يوم في تجربتك — فعّل الاشتراك من «المزيد» ← «الاشتراك».</div>`;
   }
   h += vDebtsCard(fam);
   h += vCommitments(fam, p, P, items);
