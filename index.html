@@ -1568,7 +1568,9 @@ function savingsSilverFine(basis) {
   const p = savingsPrice();
   const row = p && p.silver ? p.silver : null;
   if (!row) return null;
-  const v = (basis && row[basis]) || row.ask || row.mid;
+  // سعر الفضة = سعر السوق (Spot) بالجنيه للجرام 999.
+  // سعر الـ ask عند المصدر زايد عليه سبريد + مصنعية ~٤.٥٪ (سعر محل، مش سعر السوق).
+  const v = row.mid || row.bid || row.ask;
   return v > 0 ? v : null;
 }
 function savingsHoldValueP(h, basis) {
@@ -1578,7 +1580,8 @@ function savingsHoldValueP(h, basis) {
   }
   if (h.kind === 'other') return Math.round(Number(h.amountP) || 0);
   if (h.kind === 'gold') {
-    const g = savingsGram(h.karat, basis);
+    // الجرامات بتتقيّم بسعر السوق (نفس سعر حاسبة الشراء)، مش بسعر BTC — BTC للسبايك بس.
+    const g = savingsMarketGram(h.karat);
     return g ? Math.round(h.grams * toPiasters(g)) : null;
   }
   const sf = savingsSilverFine(basis);
@@ -1594,12 +1597,11 @@ function savingsTotals(fam) {
     // قيمة اللي معاك = BTC Buys (اللي هيقبضه لو باع). حاسبة الشراء تحت بتستخدم BTC Sells.
     const v = savingsHoldValueP(h, 'bid');
     if (v == null) { unpriced++; return; }
-    const b = savingsHoldValueP(h, 'ask');
     if (h.kind === 'gold') { goldP += v; gramsGold += h.grams; }
     else if (h.kind === 'silver') { silverP += v; gramsSilver += h.grams; }
     else if (h.kind === 'currency') { fxP += v; }
     else { otherP += v; }
-    buyP += (b == null ? v : b);
+    buyP += v;
   });
   const moves = s.moves;
   const cashP = moves.filter(m => SAVINGS_CASH_KINDS.includes(m.kind)).reduce((a, m) => a + (Number(m.amountP) || 0), 0);
@@ -2141,10 +2143,10 @@ function vSavings(fam, items) {
   } else {
     if (priceOld) h += `<div class="alert-banner">⚠️ السعر قديم — آخر تحديث ${savingsAgo(p.fetchedAt)}. المصدر مش متاح دلوقتي.</div>`;
     const row = (label, v) => `<div class="li"><span class="sp">${label}</span><b>${v == null ? 'مش متاح' : fmtExact(toPiasters(v)) + ' / جرام'}</b></div>`;
-    h += row('ذهب عيار 24 (بيع)', savingsGram('24')) +
-      row('ذهب عيار 21 (بيع)', savingsGram('21')) +
-      row('ذهب عيار 18 (بيع)', savingsGram('18')) +
-      row('فضة نقية (بيع)', savingsSilverFine('ask')) +
+    h += row('ذهب عيار 24 — سعر السوق', savingsMarketGram('24')) +
+      row('ذهب عيار 21 — سعر السوق', savingsMarketGram('21')) +
+      row('ذهب عيار 18 — سعر السوق', savingsMarketGram('18')) +
+      row('فضة 999 — سعر السوق', savingsSilverFine('mid')) +
       `<div class="mut" style="margin-top:8px">المصدر: ${esc(p.source)}${p.sourceUrl ? '<br>' + esc(p.sourceUrl) : ''}<br>وقت السعر عند المصدر: ${esc(savingsQuotedText(p))} · قريته ${esc(savingsAgo(p.fetchedAt))}</div>`;
   }
   // حاسبة البيع: يختار السبيكة والعدد ويشوف اللي هيقبضه (BTC Buys)
@@ -2180,8 +2182,8 @@ function vSavings(fam, items) {
   else h += s.holdings.map(x => {
     const val = savingsHoldValueP(x, 'bid');
     let title = '', sub = '';
-    if (x.kind === 'gold') { title = 'ذهب عيار ' + esc(String(x.karat)); sub = num(x.grams) + ' جرام · بسعر BTC Buys'; }
-    else if (x.kind === 'silver') { title = 'فضة عيار ' + esc(String(x.purity || 925)); sub = num(x.grams) + ' جرام · بسعر شراء السوق'; }
+    if (x.kind === 'gold') { title = 'ذهب عيار ' + esc(String(x.karat)); sub = num(x.grams) + ' جرام · سعر السوق'; }
+    else if (x.kind === 'silver') { title = 'فضة عيار ' + esc(String(x.purity || 925)); sub = num(x.grams) + ' جرام · سعر السوق'; }
     else if (x.kind === 'currency') {
       const per = savingsCurrencyEgp(x.code);
       title = esc(x.code) + ' — ' + esc(x.label || '');
