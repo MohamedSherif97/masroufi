@@ -3695,6 +3695,17 @@ function voiceCardHtml() {
   }).join('');
   return `<div class="card" id="voiceReview" tabindex="-1" style="border:2px solid var(--ac)"><h2>شوف كده صح!</h2><div class="mut" style="margin-bottom:8px">«${esc(voiceText)}» · ${voiceDate ? dl(voiceDate) : 'التاريخ مش واضح — حدده تحت'}</div>${voiceReviewStatus ? '<p class="mut" role="status" style="margin:0 0 8px">' + esc(voiceReviewStatus) + '</p>' : ''}${lines}<button type="button" class="go" id="voiceSave" style="margin-top:10px"${voiceSaving ? ' disabled' : ''}>${voiceItems.length === 1 ? 'سجّل الحركة' : 'سجّل الكل'}</button><button type="button" class="btn-sec" id="voiceCancel" style="margin-top:8px;width:100%">إلغاء</button></div>`;
 }
+// رسالة واضحة في وش المستخدم (مش سطر صغير تحت)
+function showPopup(title, body) {
+  const old = document.getElementById('appPopup'); if (old) old.remove();
+  const d = document.createElement('div');
+  d.id = 'appPopup';
+  d.style.cssText = 'position:fixed;inset:0;background:rgba(0,0,0,.55);z-index:9999;display:flex;align-items:center;justify-content:center;padding:18px';
+  d.innerHTML = `<div style="background:var(--card,#1b1f2a);border:2px solid var(--r,#e5484d);border-radius:16px;padding:16px;max-width:340px;width:100%;text-align:center"><div style="font-weight:800;font-size:17px;margin-bottom:8px">${esc(title)}</div><div class="mut" style="line-height:1.8;margin-bottom:14px">${esc(body)}</div><button type="button" class="go" id="appPopupOk" style="width:100%">تمام</button></div>`;
+  document.body.appendChild(d);
+  const close = () => d.remove();
+  d.addEventListener('click', ev => { if (ev.target === d || ev.target.id === 'appPopupOk') close(); });
+}
 function voiceRowsReady() {
   const n = (voiceItems || []).length;
   if (!n) return false;
@@ -3714,7 +3725,7 @@ function markVoiceGaps() {
     el.style.borderColor = el.value ? '' : 'var(--r)';
   });
   const b = document.getElementById('voiceSave');
-  if (b) { const ready = voiceRowsReady(); b.disabled = !ready; b.textContent = ready ? ((voiceItems || []).length === 1 ? 'سجّل الحركة' : 'سجّل الكل') : 'اختار القسم والبند الأول'; }
+  if (b) { b.disabled = false; b.textContent = (voiceItems || []).length === 1 ? 'سجّل الحركة' : 'سجّل الكل'; }
 }
 async function saveVoiceItems() {
   if (voiceSaving) return;
@@ -3728,6 +3739,11 @@ async function saveVoiceItems() {
 }
 async function commitVoiceItems() {
   const fam = activeFamily();
+  if (!voiceRowsReady()) {
+    markVoiceGaps();
+    showPopup('ناقص القسم والبند', 'فيه سطر لسه من غير قسم أو من غير بند. دخّل القسم والبند أو اختارهم من القايمة، وبعدها اضغط سجّل.');
+    return;
+  }
   if (fam.id !== voiceFamilyId) return;
   const rows = [];
   for (let i = 0; i < (voiceItems || []).length; i++) {
