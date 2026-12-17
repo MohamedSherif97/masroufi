@@ -1544,8 +1544,9 @@ function commitmentsCalc(fam, p) {
   const horizon = p && p.open ? addDaysUTC(today(), 30) : (p ? p.t : addDaysUTC(today(), 30));
   const rec = [], debt = [];
   (fam.recurring || []).forEach(r => {
-    if (!r || r.active === false || !r.nextDueDate) return;
-    if (r.nextDueDate > horizon) return;
+    if (!r || r.active === false) return;
+    // المتكرر من غير تاريخ بيفضل «مطلوب منك» لحد ما يتأكد إنه اتدفع
+    if (r.nextDueDate && r.nextDueDate > horizon) return;
     const k = 'rec:' + r.id;
     const recCat = (fam.cats || []).find(c => c.id === r.catId);
     rec.push({ key: k, title: r.title || 'متكرر', date: r.nextDueDate, amountP: r.amountP || 0, catId: r.catId, catName: r.catName || (recCat ? recCat.name : null), subId: r.subId, memId: r.memId, hidden: paidOblHidden(fam, k, r.nextDueDate) });
@@ -1592,7 +1593,7 @@ function vCommitments(fam, p, P, items) {
     : `<button type="button" class="btn-sec" data-paid="${esc(r.key)}" style="flex:0 0 auto;padding:4px 9px;font-size:12px">✓ دفعت</button>`;
   if (c.rec.length) {
     h += `<div class="li" style="margin-top:8px"><span class="sp"><b>مصاريف متكررة</b></span><b>${fmtExact(c.recP)}</b></div>`;
-    c.rec.filter(r => !r.hidden).forEach(r => { h += `<div class="li"><span class="sp">${esc(r.title)}${r.date ? ' · ' + dlLat(r.date) : ''}</span><b>${fmtExact(r.amountP)}</b>${paidBtn(r)}</div>`; });
+    c.rec.filter(r => !r.hidden).forEach(r => { h += `<div class="li"><span class="sp">${esc(r.title)}${r.date ? ' · ' + dlLat(r.date) : ' · من غير ميعاد'}</span><b>${fmtExact(r.amountP)}</b>${paidBtn(r)}</div>`; });
   }
   if (c.debt.length) {
     h += `<div class="li" style="margin-top:8px"><span class="sp"><b>ديون عليك</b></span><b>${fmtExact(c.debtP)}</b></div>`;
