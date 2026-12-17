@@ -609,10 +609,12 @@ async function syncFromSupabase() {
       sb.from('recurring_transactions').select('*').eq('family_id', fid),
       sb.from('debts').select('*').eq('family_id', fid),
       sb.from('savings_goals').select('*').eq('family_id', fid),
-      sb.from('invitations').select('*').eq('family_id', fid)
+      sb.from('invitations').select('*').eq('family_id', fid),
+      sb.from('paid_obligations').select('obl_key, cycle, tx_id').eq('family_id', fid)
     ]), 20000);
     if (rows.some(r => r && r.error)) return syncFailed((rows.find(r => r && r.error) || {}).error);
-    const [fRes, mRes, cRes, sRes, tRes, bRes, rRes, dRes, gRes, iRes] = rows;
+    const [fRes, mRes, cRes, sRes, tRes, bRes, rRes, dRes, gRes, iRes, pRes] = rows;
+    state.paidCloud = new Map(((pRes && pRes.data) || []).map(r => [fid + '|' + r.obl_key, { cycle: String(r.cycle || ''), txId: r.tx_id || null }]));
 
     const memMap = new Map((mRes.data || []).map(m => [m.id, m.display_name]));
     const catMap = new Map((cRes.data || []).map(c => [c.id, c.name]));
@@ -660,6 +662,7 @@ async function syncFromSupabase() {
     if (prevAlert) state.cloudFamily.savings.alert = prevAlert;
 
     saveCache();          // ← صورة العائلة بتتحفظ هنا، عشان الفتحة الجاية من غير نت
+    try { await uploadLocalPaidMarks(state.cloudFamily); } catch (_) {}   // علامات «دفعته» القديمة بتترفع مرة واحدة
     try { await savingsTick(); } catch (_) {}
     subscribeRealtime(fid);
     render(false);
@@ -1526,11 +1529,43 @@ function paidOblSet(fam, key, val) {
   const m = paidOblStore(fam);
   if (val) m[key] = val; else delete m[key];
   try { localStorage.setItem(paidOblKey(fam), JSON.stringify(m)); } catch (_) {}
+  paidOblPush(fam, key, val);   // وبيترفع للسحابة عشان يبان على أي جهاز
+}
+// علامة «دفعته» بقت في السحابة كمان: أول ما تتحفظ على جهاز، بتترفع، وأي جهاز تاني بيقراها.
+function paidOblCloudGet(fam, key) {
+  const m = state.paidCloud;
+  if (!m || !fam || !fam.id) return null;
+  return m.get(fam.id + '|' + key) || null;
 }
 function paidOblGet(fam, key) {
-  const v = paidOblStore(fam)[key];
-  if (!v) return null;
-  return (typeof v === 'string') ? { cycle: v, txId: null } : v;
+  const cloud = paidOblCloudGet(fam, key);
+  const local = paidOblStore(fam)[key];
+  const lv = !local ? null : ((typeof local === 'string') ? { cycle: local, txId: null } : local);
+  if (cloud && lv) return (String(cloud.cycle) >= String(lv.cycle)) ? cloud : lv;
+  return cloud || lv;
+}
+async function paidOblPush(fam, key, val) {
+  if (!sb || state.mode !== 'cloud' || !fam || !fam.id) return;
+  try {
+    if (val) {
+      await rawWrite('paid_obligations', 'upsert', { family_id: fam.id, obl_key: key, cycle: String(val.cycle || ''), tx_id: val.txId || null, created_by: (state.cloudUser && state.cloudUser.id) || null }, [['family_id', fam.id], ['obl_key', key], ['cycle', String(val.cycle || '')]]);
+      if (state.paidCloud) state.paidCloud.set(fam.id + '|' + key, { cycle: String(val.cycle || ''), txId: val.txId || null });
+    } else {
+      await rawWrite('paid_obligations', 'delete', null, [['family_id', fam.id], ['obl_key', key]]);
+      if (state.paidCloud) state.paidCloud.delete(fam.id + '|' + key);
+    }
+  } catch (e) { console.warn('[paid]', e); }
+}
+async function uploadLocalPaidMarks(fam) {
+  if (!sb || state.mode !== 'cloud' || !fam || !fam.id || !state.paidCloud) return;
+  const local = paidOblStore(fam);
+  const keys = Object.keys(local);
+  if (!keys.length) return;
+  for (const k of keys) {
+    if (state.paidCloud.get(fam.id + '|' + k)) continue;
+    const v = (typeof local[k] === 'string') ? { cycle: local[k], txId: null } : local[k];
+    if (v && v.cycle) await paidOblPush(fam, k, v);
+  }
 }
 // بيسجل مصروف حقيقي على الحركة اللي اتعلّمت مدفوعة، وبيرجّع رقم الحركة
 async function recordPaidExpense(fam, key, title, amountP, dateStr, catId, subId, memId, catName) {
