@@ -1601,7 +1601,7 @@ function vCommitments(fam, p, P, items) {
     : `<button type="button" class="btn-sec" data-paid="${esc(r.key)}" style="flex:0 0 auto;padding:4px 9px;font-size:12px">✓ دفعت</button>`;
   if (c.rec.length) {
     h += `<div class="li" style="margin-top:8px"><span class="sp"><b>مصاريف متكررة</b></span><b>${fmtExact(c.recP)}</b></div>`;
-    c.rec.filter(r => !r.hidden).forEach(r => { h += `<div class="li"><span class="sp">${esc(r.title)}${r.date ? ' · ' + dlLat(r.date) : ' · من غير ميعاد'}</span><b>${fmtExact(r.amountP)}</b>${paidBtn(r)}</div>`; });
+    c.rec.filter(r => !r.hidden).forEach(r => { h += `<div class="li"><span class="sp">${esc(r.title)}${r.date ? ' · ' + dlLat(r.date) : ''}</span><b>${fmtExact(r.amountP)}</b>${paidBtn(r)}</div>`; });
   }
   if (c.debt.length) {
     h += `<div class="li" style="margin-top:8px"><span class="sp"><b>ديون عليك</b></span><b>${fmtExact(c.debtP)}</b></div>`;
