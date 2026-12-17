@@ -571,6 +571,37 @@ function subDaysLeft() {
   const e = subEndsAt(); if (!e) return null;
   return Math.max(0, Math.ceil((new Date(e).getTime() - Date.now()) / 86400000));
 }
+
+// ------------------------------ وضع القراءة بس ------------------------------
+// الاشتراك خلص: قاعدة البيانات بترفض أي كتابة (بترجع 200 من غير صفوف)، فبنمنع الكتابة من الأول
+// وبانر واضح بدل ما كل زرار يفشل لوحده ويقول إنه نجح.
+const READONLY_MSG = 'الحساب في وضع قراءة بس — التجربة خلصت. تقدر تقرأ وتنزّل شيت أو PDF، والكتابة مقفولة لحد ما الاشتراك يتفعّل.';
+function readOnlyNow() { return state.mode === 'cloud' && !!subRow() && !subActive(); }
+// الأزرار اللي بتكتب في الداتا (مش تنقّل ولا إعدادات على الموبايل)
+const WRITE_BTN_IDS = new Set([
+  'save', 'saveFamNameBtn', 'addBudgetBtn', 'addDebtBtn', 'addGoalBtn', 'addRecBtn',
+  'savCashSet', 'savCashYes', 'savCashUndo', 'savAddHolding', 'savAlertSave', 'savAlertClear', 'savManualPrice',
+  'zakatNisabSave', 'admGenCode', 'copyInvBtn', 'voiceSave', 'importApplyBtn', 'setupAddMemBtn', 'finishSetupBtn', 'obJoinFamBtn'
+]);
+// نفس الحاجة للأزرار اللي بتشتغل بـ data-*
+const WRITE_DATA_KEYS = [
+  'paid', 'paidYes', 'unpaid', 'del', 'delBudget', 'delDebt', 'delGoal', 'delHolding',
+  'invOk', 'invNo', 'remove', 'saveMem', 'toggleMem', 'setPurpose', 'purposeHolding',
+  'resumeRec', 'pauseRec', 'endRec', 'clearRecDate', 'confirmRec', 'payDebt', 'payDebtGo',
+  'addSave', 'addSaveGo', 'delDraft', 'archCat', 'editMem', 'editRec', 'activate', 'gencode'
+];
+function isWriteAction(b, d) {
+  if (b && b.id && WRITE_BTN_IDS.has(b.id)) return true;
+  for (let i = 0; i < WRITE_DATA_KEYS.length; i++) if (d && d[WRITE_DATA_KEYS[i]] !== undefined) return true;
+  return false;
+}
+function readOnlyBanner() {
+  if (!readOnlyNow()) return '';
+  return `<div class="card" style="border-right:4px solid var(--w);background:var(--ws);color:#7a5b00;font-weight:700;line-height:1.7;margin-bottom:10px">
+    🔒 ${esc(READONLY_MSG)}
+    <div class="mut" style="font-weight:400;margin-top:4px">بياناتك كلها هنا زي ما هي — مفيش حاجة اتغيرت. فعّل الاشتراك من «المزيد ← الاشتراك» وكل حاجة ترجع تشتغل.</div>
+  </div>`;
+}
 async function loadSub(fid) {
   if (!sb || !state.cloudUser) { state.sub = null; state.isAdmin = false; return; }
   try {
@@ -725,11 +756,17 @@ async function execCloudWrite(item) {
   if (!sb) return { error: { message: 'مفيش اتصال' } };
   if (item.op === 'rpc') return await sb.rpc(item.rpcName, item.rpcArgs || {});
   const t = sb.from(item.table);
-  if (item.op === 'insert') return await t.insert(item.payload);
-  if (item.op === 'upsert') return await t.upsert(item.payload, item.onConflict ? { onConflict: item.onConflict } : undefined);
-  if (item.op === 'update') return await applyMatch(t.update(item.payload), item.match);
-  if (item.op === 'delete') return await applyMatch(t.delete(), item.match);
-  return { error: { message: 'عملية غير معروفة: ' + item.op } };
+  let res;
+  // في وضع «قراءة بس» التحديث/الحذف بيرجع 200 من غير أي صف ومفيش error — فبنسأل عن الصفوف نفسها
+  if (item.op === 'insert') res = await t.insert(item.payload);
+  else if (item.op === 'upsert') res = await t.upsert(item.payload, item.onConflict ? { onConflict: item.onConflict } : undefined).select('id');
+  else if (item.op === 'update') res = await applyMatch(t.update(item.payload), item.match).select('id');
+  else if (item.op === 'delete') res = await applyMatch(t.delete(), item.match).select('id');
+  else return { error: { message: 'عملية غير معروفة: ' + item.op } };
+  if (res && res.error) return res;
+  if (item.op !== 'insert' && (!Array.isArray(res.data) || !res.data.length))
+    return { error: { code: 'NO_ROWS', message: 'السيرفر مغيرش أي صف — غالبًا الحساب في وضع قراءة بس' } };
+  return res;
 }
 
 function queueWrite(item) {
@@ -748,6 +785,12 @@ async function runCloudWrite(item) {
     const res = await execCloudWrite(item);
     if (res && res.error) {
       if (isDuplicateError(res.error)) return 'done';
+      if (res.error.code === 'NO_ROWS') {
+        toast(READONLY_MSG, 'err');
+        try { await loadSub(); } catch (_) {}
+        render(false);
+        return 'blocked';
+      }
       queueWrite(item); return 'queued';
     }
     return 'done';
@@ -941,11 +984,15 @@ async function rawWrite(table, op, payload, match, onConflict) {
     const t = sb.from(table);
     let res;
     if (op === 'insert') res = await t.insert(payload);
-    else if (op === 'upsert') res = await t.upsert(payload, onConflict ? { onConflict } : undefined);
-    else if (op === 'update') res = await applyMatch(t.update(payload), match);
-    else if (op === 'delete') res = await applyMatch(t.delete(), match);
+    else if (op === 'upsert') res = await t.upsert(payload, onConflict ? { onConflict } : undefined).select('id');
+    else if (op === 'update') res = await applyMatch(t.update(payload), match).select('id');
+    else if (op === 'delete') res = await applyMatch(t.delete(), match).select('id');
     else return 'error:عملية غير معروفة';
-    if (!res || !res.error) return 'done';
+    if (!res || !res.error) {
+      // 200 من غير صفوف = السيرفر رفض (وضع قراءة بس) — مش نجاح
+      if (op !== 'insert' && (!res || !Array.isArray(res.data) || !res.data.length)) return 'blocked';
+      return 'done';
+    }
     if (isNetworkError(res.error) || res.error.name === 'TimeoutError') return 'offline';
     return 'error:' + (res.error.message || JSON.stringify(res.error));
   } catch (e) {
@@ -959,8 +1006,8 @@ async function writeRecurring(op, payload, match, queuedMsg) {
     const t = sb.from('recurring_transactions');
     try {
       if (op === 'insert') return await t.insert(p);
-      if (op === 'update') return await applyMatch(t.update(p), match);
-      if (op === 'delete') return await applyMatch(t.delete(), match);
+      if (op === 'update') return await applyMatch(t.update(p), match).select('id');
+      if (op === 'delete') return await applyMatch(t.delete(), match).select('id');
       return { error: { message: 'عملية غير معروفة' } };
     } catch (e) { return { error: e }; }
   };
@@ -969,7 +1016,16 @@ async function writeRecurring(op, payload, match, queuedMsg) {
     const p2 = Object.assign({}, payload); delete p2.ends_on;
     res = await attempt(p2);
   }
-  if (!res || !res.error) { await syncFromSupabase(); return true; }
+  if (!res || !res.error) {
+    // 200 من غير صفوف = مفيش حاجة اتغيرت (وضع قراءة بس) — بنقولها صريح بدل ما نقول نجح
+    if (op !== 'insert' && (!Array.isArray(res.data) || !res.data.length)) {
+      toast(READONLY_MSG, 'err');
+      try { await loadSub(); } catch (_) {}
+      render(false);
+      return false;
+    }
+    await syncFromSupabase(); return true;
+  }
   if (isNetworkError(res.error) || res.error.name === 'TimeoutError') {
     const q = { table: 'recurring_transactions', op, payload: payload ? Object.assign({}, payload) : null, match: match || null };
     if (q.payload && 'ends_on' in q.payload) delete q.payload.ends_on;
@@ -3458,7 +3514,7 @@ function renderInner(preserveInput) {
   if (planBtn) planBtn.classList.toggle('has-rec', showApp && (dueRecurring(activeFamily()).length > 0 || recurringSoon(activeFamily()).length > 0));
 
   if (preserveInput && document.activeElement && document.activeElement.closest('#view')) return;
-  $('#view').innerHTML = (voiceItems && voiceItems.length && activeFamily().id === voiceFamilyId ? voiceCardHtml() : '') + (tab === 'sum' ? vSum(fam, p, P, items) : tab === 'log' ? vLog(fam, items) : tab === 'plan' ? vPlan(fam, items) : vMore(fam, p, P, items));
+  $('#view').innerHTML = readOnlyBanner() + (voiceItems && voiceItems.length && activeFamily().id === voiceFamilyId ? voiceCardHtml() : '') + (tab === 'sum' ? vSum(fam, p, P, items) : tab === 'log' ? vLog(fam, items) : tab === 'plan' ? vPlan(fam, items) : vMore(fam, p, P, items));
   bindDynamicInputs();
 }
 
@@ -4497,6 +4553,8 @@ document.addEventListener('toggle', e => {
 document.addEventListener('click', async e => {
   const b = e.target.closest('button'); if (!b) return;
   const d = b.dataset, fam = activeFamily();
+  // وضع القراءة بس: بنمنع الكتابة قبل ما تحصل، والرسالة بتقول السبب
+  if (readOnlyNow() && isWriteAction(b, d)) { toast(READONLY_MSG, 'err'); return; }
   if (d.t === 'sav') { tab = 'plan'; planSub = 'savings'; render(false); scrollTo(0, 0); savingsOpen(); }
   else if (d.t) { tab = d.t; if (d.t === 'plan' && planSub === 'savings') planSub = 'budgets'; render(false); scrollTo(0, 0); }
   else if (d.psub) { planSub = d.psub; render(false); if (planSub === 'savings') savingsOpen(); }
