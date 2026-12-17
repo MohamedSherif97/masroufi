@@ -1811,10 +1811,12 @@ const SAVINGS_PRICE_MAX_AGE_MS = 24 * 60 * 60 * 1000; // بعده بنقول ق�
 const SAVINGS_MOVE_LABEL = {
   init: 'بداية المدخرات', manual: 'تعديل السيولة', loan_out: 'استلاف من المدخرات',
   loan_repay: 'رد استلاف من المرتب', sweep: 'الشهر ده وفرت من القبض',
-  debt_out: 'دين خارجي على حد تاني', debt_repay: 'رد دين خارجي من المرتب'
+  debt_out: 'دين خارجي على حد تاني', debt_repay: 'رد دين خارجي من المرتب',
+  debt_pay: 'دفعة في دين عليّا', debt_collect: 'تحصيل فلوس سلّفتها'
 };
 // الحركات اللي بتغيّر السيولة بس. الديون الخارجية بتتسجل جانبها ومش بتلمس المدخرات.
-const SAVINGS_CASH_KINDS = ['init', 'manual', 'loan_out', 'loan_repay', 'sweep'];
+// دفعات الدين بتحرّك الكاش في الاتجاهين، وبتتسجل هنا كتحويل — مش مصروف.
+const SAVINGS_CASH_KINDS = ['init', 'manual', 'loan_out', 'loan_repay', 'sweep', 'debt_pay', 'debt_collect'];
 // آراء منشورة عن سوق الذهب والفضة (مصادر حقيقية بتاريخها ولينكها).
 // مفيش توصية من عندنا: بنعرض اللي المصادر قالته، والخلاصة بتتحسب من عددهم.
 const SAVINGS_VIEWS = [
@@ -4724,9 +4726,17 @@ document.addEventListener('click', async e => {
     if (!(amtP > 0)) { toast('اكتب مبلغ الدفعة الأول', 'err'); return; }
     if (amtP > remP) { toast('المبلغ أكبر من الفاضل (' + fmtExact(remP) + ')', 'err'); return; }
     const newPaid = Math.min(db.totalP, (db.paidP || 0) + amtP);
+    // دين عليّا (استلفت): الكاش بيقل. فلوس سلّفتها ورجعتلي: الكاش بيزيد.
+    // في الحالتين دي تحويل — مش مصروف ومش دخل.
+    const payingMyDebt = db.direction !== 'lent';
     db.paidP = newPaid; state.debtPayId = null; saveCache(); render(false);
+    await savingsAddMove(fam, {
+      kind: payingMyDebt ? 'debt_pay' : 'debt_collect',
+      amountP: payingMyDebt ? -amtP : amtP,
+      note: (payingMyDebt ? 'دفعة في دين: ' : 'تحصيل من: ') + (db.person || '')
+    });
     if (state.mode === 'cloud' && sb) { await cloudWriteThenSync({ table: 'debts', op: 'update', payload: { paid_piasters: newPaid, status: newPaid >= db.totalP ? 'settled' : 'open' }, match: [['id', db.id]] }, 'اتحفظ على الموبايل وهيتـرفع لما النت يرجع'); }
-    toast('اتسجلت دفعة ' + fmtExact(amtP) + ' · فاضل ' + fmtExact(Math.max(0, db.totalP - newPaid)), 'ok');
+    toast('اتسجلت دفعة ' + fmtExact(amtP) + (payingMyDebt ? ' ونزلت من الكاش' : ' وزادت الكاش') + ' · فاضل ' + fmtExact(Math.max(0, db.totalP - newPaid)), 'ok');
   }
   else if (d.delDebt) {
     if (state.mode === 'cloud' && sb) { fam.debts = fam.debts.filter(x => x.id !== d.delDebt); saveCache(); render(false); await cloudWriteThenSync({ table: 'debts', op: 'delete', match: [['id', d.delDebt]] }, 'اتمسح على الموبايل وهيتـمسح من السحابة لما النت يرجع'); }
