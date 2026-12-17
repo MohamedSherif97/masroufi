@@ -3085,6 +3085,10 @@ function vSavings(fam, items) {
         <div style="font-weight:800;font-size:16px;margin-top:2px;color:#7CF7B0">${fmtExact(t.otherP)}</div>
       </div>` : ''}
     </div>
+    ${(t.loanP > 0 || t.extP > 0) ? `<div style="display:flex;gap:8px;margin-top:8px;flex-wrap:wrap">
+      ${t.loanP > 0 ? `<div style="flex:1;min-width:130px;background:rgba(255,255,255,.12);border-radius:12px;padding:8px 6px;text-align:center"><div style="font-size:11.5px;opacity:.9">متسلف (هيرجع مع المرتب)</div><div style="font-weight:800;margin-top:2px;color:#FFD36B">${fmtExact(t.loanP)}</div></div>` : ''}
+      ${t.extP > 0 ? `<div style="flex:1;min-width:130px;background:rgba(255,255,255,.12);border-radius:12px;padding:8px 6px;text-align:center"><div style="font-size:11.5px;opacity:.9">دين عليّا لحد تاني</div><div style="font-weight:800;margin-top:2px;color:#FFD36B">${fmtExact(t.extP)}</div></div>` : ''}
+    </div>` : ''}
     ${t.unpriced ? `<div class="mut" style="margin-top:8px;color:#fff;opacity:.9">⚠️ ${t.unpriced} حيازة من غير سعر — مش محسوبة فوق.</div>` : ''}
   </div>`;
 
@@ -3198,7 +3202,7 @@ function vSavings(fam, items) {
   const moves = s.moves.slice().sort((a, b) => ((b.date || '') > (a.date || '') ? 1 : (b.date || '') < (a.date || '') ? -1 : (b.createdAt || 0) - (a.createdAt || 0))).slice(0, 12);
   // «آخر الحركات» — أقصر وأوضح، ومطوي افتراضيًا زي باقي أقسام الصفحة
   h += `<details class="card" id="movCard"${state.savMovOpen ? ' open' : ''}><summary style="cursor:pointer;font-weight:800;font-size:16px">📋 آخر الحركات</summary><div style="margin-top:10px">` + (moves.length
-    ? moves.map(m => `<div class="tx"><div class="sp"><div style="font-weight:700">${esc(SAVINGS_MOVE_LABEL[m.kind] || m.kind)}</div><div class="mut">${esc(dl(m.date))}${m.note ? ' · ' + esc(m.note) : ''}</div></div><b style="color:${m.amountP < 0 ? 'var(--r)' : 'var(--g)'}">${m.amountP < 0 ? '−' + fmt(Math.abs(m.amountP)) : '+' + fmt(m.amountP)}</b></div>`).join('')
+    ? moves.map(m => `<div class="tx"><div class="sp"><div style="font-weight:700">${esc((m.kind === 'sweep' && /جمعية/.test(m.note || '')) ? 'قبض جمعية' : (SAVINGS_MOVE_LABEL[m.kind] || m.kind))}</div><div class="mut">${esc(dl(m.date))}${m.note && !(m.kind === 'sweep' && /جمعية/.test(m.note || '')) ? ' · ' + esc(m.note) : ''}</div></div><b style="color:${m.amountP < 0 ? 'var(--r)' : 'var(--g)'}">${m.amountP < 0 ? '−' + fmt(Math.abs(m.amountP)) : '+' + fmt(m.amountP)}</b></div>`).join('')
     : '<div class="empty">لسه مفيش حركة.</div>') + `</div></details>`;
 
   return h;
