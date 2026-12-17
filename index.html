@@ -3183,7 +3183,6 @@ function vAdminCard() {
     <div id="admReqs"><div class="mut">…</div></div>
     <div class="add" style="margin-top:12px"><input id="admUid" placeholder="رقم المستخدم" dir="ltr"><button type="button" id="admGenCode">كود</button></div>
     <div id="admCodeOut" class="mut" style="margin-top:6px"></div>
-    <button type="button" class="btn-sec" id="contactUsBtn" style="width:100%;margin-top:12px">💬 تواصل معنا على واتساب</button>
   </div>`;
 }
 async function fillAdminCard() {
@@ -3235,7 +3234,7 @@ function vMore(fam, p, P, items) {
     state.mode === 'cloud'
       ? `<button type="button" class="btn-sec" id="logoutTopBtn">تسجيل الخروج</button>`
       : `<button type="button" class="btn-sec" id="goCloudTopBtn">دخول بحسابك</button>`
-  }</div><button type="button" class="btn-sec" id="contactUsBtn" style="width:100%;margin-top:8px">💬 تواصل معنا على واتساب</button></div>`;
+  }</div>${state.isAdmin ? '' : '<button type="button" class="btn-sec" id="contactUsBtn" style="width:100%;margin-top:8px">💬 تواصل معنا على واتساب</button>'}</div>`;
   // كارت الاشتراك لكل عضو في العائلة — أي حد يطلب أو يفعّل، التفعائلة بيغطي العائلة كلها
   if (state.isAdmin && moreSub === 'admin') return h + vAdminCard();
   if (state.mode === 'cloud') h += vSubCard(fam);
