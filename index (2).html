@@ -166,7 +166,8 @@ h2{font-size:15px;margin:0 0 12px;font-weight:800;display:flex;align-items:cente
 .x:hover{background:var(--bg);color:var(--tx)}
 .x.danger{color:var(--r);font-weight:700;font-size:12.5px}
 nav{position:fixed;inset:auto 0 0 0;background:var(--card);border-top:1px solid var(--line);display:flex;justify-content:space-around;align-items:center;padding:8px 8px calc(8px + env(safe-area-inset-bottom,0px));z-index:15}
-nav button{background:none;border:0;color:var(--mut);font:inherit;font-size:11.5px;display:flex;flex-direction:column;align-items:center;gap:2px;cursor:pointer;flex:1}
+nav button{background:none;border:0;color:var(--mut);font:inherit;font-size:10.5px;display:flex;flex-direction:column;align-items:center;gap:1px;cursor:pointer;flex:1;min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+nav button b{font-size:15px;line-height:1.1}
 nav button.on{color:var(--ac);font-weight:700}
 nav b{font-size:20px;font-weight:400;line-height:1.1}
 #fab{flex:none;width:58px;height:58px;border-radius:50%;margin-top:-30px;background:linear-gradient(135deg,var(--ac),var(--ac2));color:#fff;font-size:30px;box-shadow:0 6px 18px rgba(79,70,229,.45);justify-content:center}
@@ -238,8 +239,9 @@ nav button.has-alert .ndot{display:block;background:var(--r)}
 <nav id="bottomNav" aria-label="القائمة الرئيسية">
   <button type="button" data-t="sum" class="on"><b>📊</b>الملخص</button>
   <button type="button" data-t="log"><b>🧾</b>السجل</button>
+  <button type="button" data-t="plan"><b>🎯</b>التخطيط<i class="ndot"></i></button>
   <button type="button" id="fab" aria-label="سجل حركة جديدة">+</button>
-  <button type="button" data-t="sav"><b>💰</b>المدخرات<i class="ndot"></i></button>
+  <button type="button" data-t="sav"><b>💰</b>المدخرات</button>
   <button type="button" data-t="more"><b>☰</b>المزيد</button>
 </nav>
 
@@ -1273,7 +1275,7 @@ function vSum(fam, p, P, items) {
   const dueRec = (fam.recurring || []).filter(r => r.active !== false && r.nextDueDate <= today());
   if (dueRec.length) h += `<div class="alert-banner">🔔 عندك ${dueRec.length} حاجات متكررة معادها جه ومستنية تأكيدك في «التخطيط».</div>`;
   const bySrc = sumByPiasters(items.filter(t => t.type === 'in'), t => t.src || (t.sal ? 'مرتب' : 'دخل تاني'));
-  if (bySrc.length) h += `<div class="card"><h2>الدخل جانا من فين</h2>${bySrc.map(([src, v]) => `<div class="li"><span class="sp">${esc(src)}</span><b>${fmt(v)}</b></div>`).join('')}</div>`;
+  if (bySrc.length) h += `<div class="card"><h2>الدخل</h2>${bySrc.map(([src, v]) => `<div class="li"><span class="sp">${esc(src)}</span><b>${fmt(v)}</b></div>`).join('')}</div>`;
 
   if (!outs.length) return h + `<div class="card empty">لسه مفيش مصروفات في الفترة دي.<br>دوس على <b>+</b> تحت وسجّل أول مصروف أو مرتب 👇</div>`;
 
@@ -1906,6 +1908,8 @@ async function loadSavings(fid) {
 
 // ------------------------------ الواجهة ------------------------------
 function savingsSummaryCard(fam) {
+  // المدخرات بقى ليها تبويب في الشريط السفلي — مفيش كارت ليها في الملخص
+  return '';
   const t = savingsTotals(fam);
   if (!t.started) {
     return `<div class="card"><div class="li" style="padding:0"><div class="sp"><h2 style="margin:0">💰 مدخراتك</h2><div class="mut">سجّل اللي بتملكه: ذهب وفضة وسيولة، والتطبيق يجيب سعر النهارده في مصر.</div></div><button type="button" class="btn-sec" data-gosavings="1">افتح</button></div></div>`;
@@ -2059,7 +2063,8 @@ function savingsAdviceCard(fam, t) {
         gramRow('٢١', g21) +
         gramRow('١٨', g18, '(محسوب من سعر عيار ٢٤ في نفس جدول BTC)') +
         calc +
-        `<div class="mut" style="margin-top:6px">أسعار السبائك والجرامات من <b>BTC Sells</b> — اللي بتدفعه فعلًا. المقاسات المكتوبة هي اللي BTC بينشرها بس، مفيش أوزان مخترعة.</div>`;
+        `<div class="mut" style="margin-top:6px">أسعار السبائك والجرامات من <b>BTC Sells</b> — اللي بتدفعه فعلًا، وبنفس قراءة السعر اللي فوق. المقاسات المكتوبة هي اللي BTC بينشرها والمتاحة في المخزن بس، مفيش أوزان مخترعة.</div>` +
+        `<div class="mut" style="margin-top:4px">تقديري بسعر المتجر النهارده — مش توصية استثمارية ولا سعر نهائي للشراء.</div>`;
     } else {
       bars = `<div class="alert-banner">لسه مجبتش أسعار السبائك من BTC. دوس «حدّث» في كارت السعر — مش هحسبلك سبايك بأرقام مخترعة.</div>`;
     }
