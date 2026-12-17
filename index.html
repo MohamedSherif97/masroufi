@@ -1642,8 +1642,13 @@ function vSum(fam, p, P, items) {
   if (!outs.length) return h + `<div class="card empty">لسه مفيش مصروفات في الفترة دي.<br>دوس على <b>+</b> تحت وسجّل أول مصروف أو مرتب 👇</div>`;
 
   const endRef = p.open ? today() : p.t;
-  const elapsedDays = daysBetween(p.f === '0000-01-01' ? outs[outs.length - 1].date : p.f, endRef);
-  const dailyAvgP = Math.round(outP / elapsedDays);
+  // بداية الحساب: بداية الفترة، ولو دي فترة «قبل أول مرتب» يبقى أول مصروف اتسجل
+  const statStart = (p.f === '0000-01-01') ? (outs.length ? outs[outs.length - 1].date : endRef) : p.f;
+  const elapsedDays = Math.max(1, daysBetween(statStart, endRef));
+  // البسط والمقام لازم بنفس النافذة: المصاريف اللي تاريخها بعد النهارده لسه محصلتش
+  // فمش بتتحسب في المتوسط (كانت بتخلي الرقم أضعاف الحقيقة لما فيه أقساط أو إيجار بتاريخ جاي)
+  const outToDateP = outs.filter(t => t.date <= endRef).reduce((a, t) => a + t.amountP, 0);
+  const dailyAvgP = Math.round(outToDateP / elapsedDays);
   const projectedP = dailyAvgP * 30;
   const prevP = P[pi + 1] ? itemsInPeriod(fam, P[pi + 1]).filter(t => t.type === 'out').reduce((a, t) => a + t.amountP, 0) : null;
   let cmpTxt = 'مفيش فترة قبلها';
