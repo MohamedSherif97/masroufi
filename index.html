@@ -1547,14 +1547,33 @@ function savingsGram(karat, basis) {
   const v = (basis && row[basis]) || row.ask || row.mid;
   return v > 0 ? v : null;
 }
-// سعر جرام السوق (LivePriceofGold) — الجرامات بتتسعّر من السوق، والسبائك بس من BTC
-// بناخد الرقم الأساسي اللي المصدر بينشره (Spot)، مش الـ ask: الـ ask زايد عليه سبريد + مصنعية ~٤.٥٪
-function savingsMarketGram(karat) {
+// سعر جرام الذهب في محلات مصر: side='buy' = المحل بيشتري منك (اللي هتقبضه لو بعت)،
+// side='sell' = المحل بيبيعلك (اللي هتدفعه لو اشتريت). المصدر iSagha، ولو مش متاح نرجع لسعر السوق العالمي.
+function savingsMarketGram(karat, side) {
   const p = savingsPrice();
-  const row = p && p.gold ? p.gold[String(karat)] : null;
+  if (!p) return null;
+  const eg = p.eg && p.eg.gold ? p.eg.gold[String(karat)] : null;
+  if (eg) {
+    const v = side === 'buy' ? eg.buy : eg.sell;
+    if (v > 0) return v;
+  }
+  const row = p.gold ? p.gold[String(karat)] : null;
   if (!row) return null;
   const v = row.mid || row.ask;
   return v > 0 ? v : null;
+}
+// سعر جرام الفضة بالعيار (999/925/800) — نفس منطق الدهب: buy = المحل بيشتري منك، sell = بيبيعلك
+function savingsSilverGram(purity, side) {
+  const p = savingsPrice();
+  const pur = String(purity || 925);
+  const eg = p && p.eg && p.eg.silver ? p.eg.silver[pur] : null;
+  if (eg) {
+    const v = side === 'buy' ? eg.buy : eg.sell;
+    if (v > 0) return v;
+  }
+  const fine = savingsSilverFine(side);
+  if (!fine) return null;
+  return Math.round(fine * (Number(pur) / 999) * 100) / 100;
 }
 function savingsBtcBar(size, side) {
   const p = savingsPrice();
@@ -1581,14 +1600,12 @@ function savingsHoldValueP(h, basis) {
   }
   if (h.kind === 'other') return Math.round(Number(h.amountP) || 0);
   if (h.kind === 'gold') {
-    // الجرامات بتتقيّم بسعر السوق (نفس سعر حاسبة الشراء)، مش بسعر BTC — BTC للسبايك بس.
-    const g = savingsMarketGram(h.karat);
+    // اللي هيقبضه لو باع للمحل — BTC للسبايك بس
+    const g = savingsMarketGram(h.karat, 'buy');
     return g ? Math.round(h.grams * toPiasters(g)) : null;
   }
-  const sf = savingsSilverFine(basis);
-  if (!sf) return null;
-  const f = (Number(h.purity) || 925) / 1000;
-  return Math.round(h.grams * f * toPiasters(sf));
+  const sg = savingsSilverGram(h.purity || 925, 'buy');
+  return sg ? Math.round(h.grams * toPiasters(sg)) : null;
 }
 function savingsTotals(fam) {
   const s = savingsOf(fam);
@@ -1622,6 +1639,43 @@ function savingsTotals(fam) {
   };
 }
 
+// ------------------------------ أسعار محلات مصر (iSagha) ------------------------------
+// iSagha (آي صاغة) بتنشر لكل عيار رقمين: «شراء» = المحل بيشتري منك (اللي هتقبضه لو بعت)،
+// و«بيع» = المحل بيبيعلك (اللي هتدفعه لو اشتريت). وبنفس الطريقة للفضة 999 و925.
+const SAGHA_URL = 'https://market.isagha.com/';
+function saghaParse(html) {
+  const out = { gold: {}, silver: {}, asOf: '' };
+  const st = html.match(/data-testid="board-status"[\s\S]{0,240}?>([^<]{2,40})</);
+  if (st) out.asOf = st[1].replace(/\s+/g, ' ').trim();
+  const tbody = name => {
+    const i = html.indexOf('data-testid="' + name + '"');
+    if (i < 0) return '';
+    const j = html.indexOf('</tbody>', i);
+    return html.slice(i, j < 0 ? html.length : j);
+  };
+  const read = (block, unit) => {
+    const row = block.split('<tr').find(r => r.indexOf('data-unit="' + unit + '"') >= 0);
+    if (!row) return null;
+    const b = row.match(/data-testid="board-buy"[\s\S]{0,400}?data-testid="price-figure"[^>]*>([\d.,]+)</);
+    const sl = row.match(/data-testid="board-sell"[\s\S]{0,400}?data-testid="price-figure"[^>]*>([\d.,]+)</);
+    if (!b || !sl) return null;
+    const buy = Number(b[1].replace(/,/g, '')), sell = Number(sl[1].replace(/,/g, ''));
+    return (buy > 0 && sell > 0) ? { buy, sell } : null;
+  };
+  const gold = tbody('board-gold'), silver = tbody('board-silver');
+  ['24', '21', '18'].forEach(k => { const r = read(gold, k); if (r) out.gold[k] = r; });
+  ['999', '925', '800'].forEach(k => { const r = read(silver, k); if (r) out.silver[k] = r; });
+  return out;
+}
+async function fetchSaghaPrice() {
+  const res = await withNetTimeout(fetch(SAGHA_URL + '?_=' + Date.now(), { cache: 'no-store' }), 15000);
+  if (!res || !res.ok) throw new Error('HTTP ' + (res ? res.status : 'timeout'));
+  const p = saghaParse(await res.text());
+  const g21 = p.gold['21'];
+  if (!g21 || !(g21.buy > 0) || !(g21.sell > g21.buy)) throw new Error('رد غير متوقع');
+  return p;
+}
+
 // ------------------------------ السعر ------------------------------
 async function fetchSavingsPrice(force) {
   if (!sb) return false;
@@ -1634,12 +1688,22 @@ async function fetchSavingsPrice(force) {
     const d = await res.json();
     const g21 = d && d.goldPerGram && d.goldPerGram['21'];
     if (!d || !d.ok || !g21 || !(g21.ask > 0)) throw new Error('رد غير متوقع');
-    state.savingsPrice = {
+    const next = {
       source: d.source || 'LivePriceofGold', sourceUrl: d.sourceUrl || '',
       quotedAt: d.quotedAt || null, fetchedAt: Date.now(), manual: false,
       gold: d.goldPerGram, silver: d.silverPerGram,
       btc: d.btc || null, btcSource: d.btcSource || 'Bullion Trading Center (BTC)', btcSourceUrl: d.btcSourceUrl || ''
     };
+    // أسعار محلات مصر (iSagha): بيع وشرا لكل عيار + الفضة. لو وقعت، بنكمّل بالأسعار العالمية.
+    try {
+      const eg = await fetchSaghaPrice();
+      next.eg = { gold: eg.gold, silver: eg.silver, asOf: eg.asOf, fetchedAt: Date.now(), source: 'iSagha', sourceUrl: SAGHA_URL };
+    } catch (e) {
+      console.warn('[sagha]', e);
+      const prevEg = (savingsPrice() || {}).eg;
+      if (prevEg) next.eg = prevEg;
+    }
+    state.savingsPrice = next;
     saveCache(); render(false); return true;
   } catch (e) {
     console.warn('[savings price]', e);
@@ -2041,11 +2105,11 @@ function savingsAdviceCard(fam, t) {
           return `<div class="li"><span class="sp">سبيكة ${sizeLbl(size)} جرام · ${fmtExact(oneP)}</span><b>${inPlan ? num(inPlan.n, 0) + ' في الخطة' : 'متاحة'}</b></div>`;
         }).join('')
         : '';
-      const g24m = savingsMarketGram('24');
-      const g21 = savingsMarketGram('21');
-      const g18 = savingsMarketGram('18');
+      const g24m = savingsMarketGram('24', 'sell');
+      const g21 = savingsMarketGram('21', 'sell');
+      const g18 = savingsMarketGram('18', 'sell');
       const gramRow = (label, v, note) => v
-        ? `<div class="li"><span class="sp">جرامات عيار ${label} بسعر السوق</span><b>${num(cashP / toPiasters(v))} جرام${note ? ' <span class="mut">' + note + '</span>' : ''}</b></div>`
+        ? `<div class="li"><span class="sp">جرامات عيار ${label} بسعر الشرا من المحل</span><b>${num(cashP / toPiasters(v))} جرام${note ? ' <span class="mut">' + note + '</span>' : ''}</b></div>`
         : '';
       // حاسبة: كل مقاس متاح له عدد، والمجموع والباقي بيتحسبوا مع بعض
       const pick = state.savPick || {};
@@ -2068,7 +2132,7 @@ function savingsAdviceCard(fam, t) {
         </div>`;
       }
       bars = `<div class="mut" style="margin-bottom:6px">${head}</div>` + rows +
-        `<div class="mut" style="margin-top:8px">الجرامات بسعر السوق</div>` +
+        `<div class="mut" style="margin-top:8px">الجرامات بسعر الشرا من المحل</div>` +
         gramRow('٢٤', g24m) +
         gramRow('٢١', g21) +
         gramRow('١٨', g18) +
@@ -2143,12 +2207,16 @@ function vSavings(fam, items) {
     h += `<div class="alert-banner danger">لسه مجبتش السعر. دوس «حدّث»، ولو المصدر واقف اكتب السعر بإيدك تحت.</div>`;
   } else {
     if (priceOld) h += `<div class="alert-banner">⚠️ السعر قديم — آخر تحديث ${savingsAgo(p.fetchedAt)}. المصدر مش متاح دلوقتي.</div>`;
-    const row = (label, v) => `<div class="li"><span class="sp">${label}</span><b>${v == null ? 'مش متاح' : fmtExact(toPiasters(v)) + ' / جرام'}</b></div>`;
-    h += row('ذهب عيار 24 — سعر السوق', savingsMarketGram('24')) +
-      row('ذهب عيار 21 — سعر السوق', savingsMarketGram('21')) +
-      row('ذهب عيار 18 — سعر السوق', savingsMarketGram('18')) +
-      row('فضة 999 — سعر السوق', savingsSilverFine('mid')) +
-      `<div class="mut" style="margin-top:8px">المصدر: ${esc(p.source)}${p.sourceUrl ? '<br>' + esc(p.sourceUrl) : ''}<br>وقت السعر عند المصدر: ${esc(savingsQuotedText(p))} · قريته ${esc(savingsAgo(p.fetchedAt))}</div>`;
+    const pair = (label, buy, sell) => `<div class="li"><span class="sp">${label}</span><span style="text-align:left;line-height:1.5"><b>${sell == null ? '—' : fmtExact(toPiasters(sell))}</b> <span class="mut">لو اشتريت</span><br><b>${buy == null ? '—' : fmtExact(toPiasters(buy))}</b> <span class="mut">لو بعت</span></span></div>`;
+    const srcName = p.eg ? 'iSagha — أسعار الصاغة في مصر' : p.source;
+    const srcUrl = p.eg ? SAGHA_URL : (p.sourceUrl || '');
+    const srcTime = p.eg && p.eg.asOf ? p.eg.asOf : savingsQuotedText(p);
+    h += pair('ذهب عيار 24', savingsMarketGram('24', 'buy'), savingsMarketGram('24', 'sell')) +
+      pair('ذهب عيار 21', savingsMarketGram('21', 'buy'), savingsMarketGram('21', 'sell')) +
+      pair('ذهب عيار 18', savingsMarketGram('18', 'buy'), savingsMarketGram('18', 'sell')) +
+      pair('فضة 999', savingsSilverGram(999, 'buy'), savingsSilverGram(999, 'sell')) +
+      pair('فضة 925', savingsSilverGram(925, 'buy'), savingsSilverGram(925, 'sell')) +
+      `<div class="mut" style="margin-top:8px">المصدر: ${esc(srcName)}${srcUrl ? '<br>' + esc(srcUrl) : ''}<br>وقت السعر عند المصدر: ${esc(srcTime)} · قريته ${esc(savingsAgo(p.fetchedAt))}</div>`;
   }
   // حاسبة البيع: يختار السبيكة والعدد ويشوف اللي هيقبضه (BTC Buys)
   const btcSell = p && p.btc;
@@ -2183,8 +2251,8 @@ function vSavings(fam, items) {
   else h += s.holdings.map(x => {
     const val = savingsHoldValueP(x, 'bid');
     let title = '', sub = '';
-    if (x.kind === 'gold') { title = 'ذهب عيار ' + esc(String(x.karat)); sub = num(x.grams) + ' جرام · سعر السوق'; }
-    else if (x.kind === 'silver') { title = 'فضة عيار ' + esc(String(x.purity || 925)); sub = num(x.grams) + ' جرام · سعر السوق'; }
+    if (x.kind === 'gold') { title = 'ذهب عيار ' + esc(String(x.karat)); sub = num(x.grams) + ' جرام · سعر المحل لو بعت'; }
+    else if (x.kind === 'silver') { title = 'فضة عيار ' + esc(String(x.purity || 925)); sub = num(x.grams) + ' جرام · سعر المحل لو بعت'; }
     else if (x.kind === 'currency') {
       const per = savingsCurrencyEgp(x.code);
       title = esc(x.code) + ' — ' + esc(x.label || '');
