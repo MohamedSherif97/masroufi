@@ -1645,13 +1645,14 @@ function savingsTotals(fam) {
 const SAGHA_URL = 'https://market.isagha.com/';
 function saghaParse(html) {
   const out = { gold: {}, silver: {}, asOf: '' };
-  const st = html.match(/data-testid="board-status"[\s\S]{0,240}?>([^<]{2,40})</);
+  const clean = String(html).replace(/<!--[\s\S]*?-->/g, '');
+  const st = clean.match(/data-testid="board-status"[^>]*>([^<]{2,60})</);
   if (st) out.asOf = st[1].replace(/\s+/g, ' ').trim();
   const tbody = name => {
-    const i = html.indexOf('data-testid="' + name + '"');
+    const i = clean.indexOf('data-testid="' + name + '"');
     if (i < 0) return '';
-    const j = html.indexOf('</tbody>', i);
-    return html.slice(i, j < 0 ? html.length : j);
+    const j = clean.indexOf('</tbody>', i);
+    return clean.slice(i, j < 0 ? clean.length : j);
   };
   const read = (block, unit) => {
     const row = block.split('<tr').find(r => r.indexOf('data-unit="' + unit + '"') >= 0);
