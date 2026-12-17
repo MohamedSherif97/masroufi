@@ -2,7 +2,7 @@
 <html lang="ar" dir="rtl">
 <head>
 <meta charset="utf-8">
-<title>مصروفي – متابعة مصروفات العيلة</title>
+<title>مصروفي – متابعة مصروفات العائلة</title>
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="theme-color" content="#4F46E5">
 <meta name="mobile-web-app-capable" content="yes">
@@ -436,7 +436,7 @@ const defaultLocalState = () => ({
 
 let state = defaultLocalState();
 let setupDraftMembers = [];
-let setupDraftFam = '';   // اسم العيلة المكتوب بيفضل موجود لما تضيف فرد
+let setupDraftFam = '';   // اسم العائلة المكتوب بيفضل موجود لما تضيف فرد
 let editingMemberId = null;
 let tab = 'sum', planSub = 'budgets', moreSub = 'reports', reportMode = 'period', authMode = 'login';
 let pi = 0, ty = 'out', editId = null, recEditId = null, recConfirmId = null, smartAnswer = null, rtChannel = null;
@@ -492,7 +492,7 @@ function loadCache() {
 }
 function saveCache() {
   try {
-    // بنحفظ صورة من العيلة بعد كل سحب ناجح عشان التطبيق يفتح أوفلاين على آخر حاجة معروفة.
+    // بنحفظ صورة من العائلة بعد كل سحب ناجح عشان التطبيق يفتح أوفلاين على آخر حاجة معروفة.
     // cloudUser بيتحفظ مختصر (id + إيميل + الاسم) — من غيره الفتحة الباردة من غير نت مش عارفة مين صاحب البيانات.
     const u = state.cloudUser;
     const snapshot = { ...state, cloudUser: (u && u.id) ? { id: u.id, email: u.email || '', user_metadata: u.user_metadata || {} } : null };
@@ -500,8 +500,8 @@ function saveCache() {
   } catch (_) {}
 }
 
-// ===== مفيش نت ≠ السيرفر قال مفيش عيلة =====
-// ده كان سبب المشكلة: سحب فاشل كان بيتقري كأنه "مفيش عيلة"، فيطلع شاشة البداية.
+// ===== مفيش نت ≠ السيرفر قال مفيش عائلة =====
+// ده كان سبب المشكلة: سحب فاشل كان بيتقري كأنه "مفيش عائلة"، فيطلع شاشة البداية.
 function isNetworkError(err) {
   if (!err) return false;
   if (err.name === 'AuthRetryableFetchError') return true;
@@ -593,7 +593,7 @@ async function syncFromSupabase() {
     if (memRes && memRes.error) return syncFailed(memRes.error);
     const myMem = memRes && memRes.data;
     if (!myMem) {
-      // الحالة الوحيدة اللي فيها شاشة البداية: السيرفر ردّ رد سليم وقال مفيش عيلة
+      // الحالة الوحيدة اللي فيها شاشة البداية: السيرفر ردّ رد سليم وقال مفيش عائلة
       state.cloudFamily = null; saveCache(); render(false); return true;
     }
 
@@ -625,7 +625,7 @@ async function syncFromSupabase() {
     const prevAlert = prevSav.alert || null;
     state.cloudFamily = {
       id: fid,
-      name: fRes.data?.name || 'عيلتي',
+      name: fRes.data?.name || 'عائلةتي',
       inviteCode: fRes.data?.invite_code || '',
       members: (mRes.data || []).map(m => ({ id: m.id, userId: m.user_id, name: m.display_name, role: m.role, archived: m.status === 'archived' })),
       cats: (cRes.data || []).map(c => ({
@@ -659,7 +659,7 @@ async function syncFromSupabase() {
     if (prevZakat) state.cloudFamily.savings.zakat = prevZakat;
     if (prevAlert) state.cloudFamily.savings.alert = prevAlert;
 
-    saveCache();          // ← صورة العيلة بتتحفظ هنا، عشان الفتحة الجاية من غير نت
+    saveCache();          // ← صورة العائلة بتتحفظ هنا، عشان الفتحة الجاية من غير نت
     try { await savingsTick(); } catch (_) {}
     subscribeRealtime(fid);
     render(false);
@@ -1416,7 +1416,7 @@ let setupMode = 'choose';   // choose | new | join | waiting
 function vOfflineEmpty() {
   return `<div class="card" style="max-width:520px;margin:14px auto">
     <h2>📴 مفيش نت</h2>
-    <p class="mut">التطبيق مش قادر يوصل للسيرفر، ولسه مفيش بيانات محفوظة على الموبايل. أول ما النت يرجع هتلاقي عيلتك زي ما هي.</p>
+    <p class="mut">التطبيق مش قادر يوصل للسيرفر، ولسه مفيش بيانات محفوظة على الموبايل. أول ما النت يرجع هتلاقي عائلتك زي ما هي.</p>
     <button type="button" class="go ac" id="retryNetBtn" style="width:100%">جرّب تاني</button>
   </div>`;
 }
@@ -1426,10 +1426,10 @@ function setupNewFamilyForm(defaultOwnerName) {
     <label for="setup-owner">اسمك إنت</label>
     <input id="setup-owner" value="${esc(defaultOwnerName)}" placeholder="مثلاً: محمد">
 
-    <label for="setup-fam">اسم العيلة أو البيت</label>
-    <input id="setup-fam" placeholder="مثلاً: بيتنا أو عيلة محمد" value="${esc(setupDraftFam)}">
+    <label for="setup-fam">اسم العائلة أو البيت</label>
+    <input id="setup-fam" placeholder="مثلاً: بيتنا أو عائلة محمد" value="${esc(setupDraftFam)}">
 
-    <label>أفراد العيلة التانيين (اختياري)</label>
+    <label>أفراد العائلة التانيين (اختياري)</label>
     <div>
       ${!setupDraftMembers.length ? `<span class="mut">لسه مضفتش أفراد تانيين</span>` : setupDraftMembers.map((m, i) => `
         <span class="chip">${esc(m)}<button type="button" class="x" data-del-draft="${i}">✕</button></span>
@@ -1449,8 +1449,8 @@ function vFirstSetup(isCloudMode) {
 
   if (!isCloudMode) {
     return `<div class="card" style="max-width:520px;margin:14px auto">
-      <h2>👋 أهلاً بك في مصروفي — يلا نجهز عيلتك</h2>
-      <p class="mut">قبل ما تبدأ، قولنا اسمك وأسماء أفراد عيلتك (وتقدر تعدلهم أو تضيف وتلغي أي حد بعدين من الإعدادات).</p>
+      <h2>👋 أهلاً بك في مصروفي — يلا نجهز عائلتك</h2>
+      <p class="mut">قبل ما تبدأ، قولنا اسمك وأسماء أفراد عائلتك (وتقدر تعدلهم أو تضيف وتلغي أي حد بعدين من الإعدادات).</p>
       ${setupNewFamilyForm('')}
       <button type="button" class="btn-sec" id="goCloudBtn" style="width:100%;margin-top:10px">أو ادخل بحساب السحابة (Supabase)</button>
     </div>`;
@@ -1459,7 +1459,7 @@ function vFirstSetup(isCloudMode) {
   if (setupMode === 'waiting') {
     return `<div class="card" style="max-width:520px;margin:14px auto">
       <h2>⏳ طلبك اتبعت</h2>
-      <p class="mut">طلبك اتبعت، استنى موافقة صاحب العيلة. أول ما يقبل، حدّث الصفحة وهتلاقي عيلتك جاهزة.</p>
+      <p class="mut">طلبك اتبعت، استنى موافقة صاحب العائلة. أول ما يقبل، حدّث الصفحة وهتلاقي عائلتك جاهزة.</p>
       <button type="button" class="btn-sec" id="setupBackBtn" style="width:100%">رجوع</button>
       ${logoutLine}
     </div>`;
@@ -1467,19 +1467,19 @@ function vFirstSetup(isCloudMode) {
 
   if (setupMode === 'join') {
     return `<div class="card" style="max-width:520px;margin:14px auto">
-      <h2>🔗 عندي كود دعوة من عيلة</h2>
-      <p class="mut">اكتب كود الدعوة اللي صاحب العيلة بعتهولك، وهو هيوافق على طلبك.</p>
+      <h2>🔗 عندي كود دعوة من عائلة</h2>
+      <p class="mut">اكتب كود الدعوة اللي صاحب العائلة بعتهولك، وهو هيوافق على طلبك.</p>
       <label for="ob-code">كود الدعوة</label>
       <div class="add"><input id="ob-code" placeholder="كود الدعوة"><button type="button" id="obJoinFamBtn">ابعت طلب</button></div>
-      <button type="button" class="btn-sec" id="setupNewModeBtn" style="width:100%;margin-top:10px">أو ابدأ عيلة جديدة</button>
+      <button type="button" class="btn-sec" id="setupNewModeBtn" style="width:100%;margin-top:10px">أو ابدأ عائلة جديدة</button>
       ${logoutLine}
     </div>`;
   }
 
   if (setupMode === 'new') {
     return `<div class="card" style="max-width:520px;margin:14px auto">
-      <h2>🏠 عيلة جديدة</h2>
-      <p class="mut">قولنا اسمك واسم البيت وأفراد عيلتك (وتقدر تعدلهم أو تضيف وتلغي أي حد بعدين من الإعدادات).</p>
+      <h2>🏠 عائلة جديدة</h2>
+      <p class="mut">قولنا اسمك واسم البيت وأفراد عائلتك (وتقدر تعدلهم أو تضيف وتلغي أي حد بعدين من الإعدادات).</p>
       ${setupNewFamilyForm(defaultOwnerName)}
       <button type="button" class="btn-sec" id="setupBackBtn" style="width:100%;margin-top:10px">رجوع للاختيار</button>
       ${logoutLine}
@@ -1488,10 +1488,10 @@ function vFirstSetup(isCloudMode) {
 
   return `<div class="card" style="max-width:520px;margin:14px auto">
     <h2>👋 أهلاً بك في مصروفي</h2>
-    <p class="mut">عايز تبدأ عيلة جديدة، ولا معاك كود دعوة من عيلتك؟</p>
+    <p class="mut">عايز تبدأ عائلة جديدة، ولا معاك كود دعوة من عائلتك؟</p>
     <div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:6px">
-      <button type="button" class="go ac" id="setupNewModeBtn" style="flex:1;min-width:170px">🏠 عيلة جديدة</button>
-      <button type="button" class="btn-sec" id="setupJoinModeBtn" style="flex:1;min-width:170px">🔗 عندي كود دعوة من عيلة</button>
+      <button type="button" class="go ac" id="setupNewModeBtn" style="flex:1;min-width:170px">🏠 عائلة جديدة</button>
+      <button type="button" class="btn-sec" id="setupJoinModeBtn" style="flex:1;min-width:170px">🔗 عندي كود دعوة من عائلة</button>
     </div>
     ${logoutLine}
   </div>`;
@@ -1517,7 +1517,7 @@ function swReadyHint() {
 }
 
 // الالتزامات الجاية: المتكرر المستحق + الأقساط اللي عليك، ومقارنتها بالمرتب
-// علامة «دفعته» للالتزامات — بتتحفظ على الجهاز لكل عيلة، وبترجع تظهر لما شهرها اللي بعده يبدأ
+// علامة «دفعته» للالتزامات — بتتحفظ على الجهاز لكل عائلة، وبترجع تظهر لما شهرها اللي بعده يبدأ
 function paidOblKey(fam) { return 'masroufi_paid_' + (fam && fam.id ? fam.id : 'local'); }
 function paidOblStore(fam) {
   try { return JSON.parse(localStorage.getItem(paidOblKey(fam)) || '{}') || {}; } catch (_) { return {}; }
@@ -3131,29 +3131,30 @@ function vSubCard(fam) {
     ${!active ? '<div class="alert-banner danger" style="margin-top:8px">التجربة خلصت — تقدر تقرأ بياناتك وتصدّرها، بس مش هتقدر تضيف أو تعدّل لحد ما تشترك.</div>' : ''}
     <div class="mut" style="margin:10px 0 4px;font-weight:700">ادفع على أي رقم من دول</div>
     ${pay('إنستا باي', '01211464380')}${pay('فودافون كاش', '01211464380')}${pay('أورنج كاش', '01211464380')}
-    <div class="mut" style="margin:10px 0 4px;font-weight:700">طريقة التفعيل</div>
+    <div class="mut" style="margin:10px 0 4px;font-weight:700">طريقة التفعائلة</div>
     <div class="mut" style="line-height:1.8">١) حوّل المبلغ على أي رقم من اللي فوق.<br>٢) دوس «طلب اشتراك» وابعت صورة التحويل على واتساب.<br>٣) هنفعّلك، أو هبعتلك كود تدخله هنا.</div>
     <button type="button" class="go" id="reqSubBtn" style="margin-top:10px">📩 طلب اشتراك</button>
-    <div class="add" style="margin-top:10px"><input id="actCodeInp" placeholder="كود التفعيل" dir="ltr"><button type="button" id="actCodeBtn">فعّل</button></div>
+    <div class="add" style="margin-top:10px"><input id="actCodeInp" placeholder="كود التفعائلة" dir="ltr"><button type="button" id="actCodeBtn">فعّل</button></div>
   </div>`;
 }
 function vAdminCard() {
   return `<div class="card"><h2>🛠️ الإدارة</h2>
-    <div class="stat-mini" style="margin-bottom:8px"><small>العيل</small><b id="admFams" style="font-size:24px">—</b></div>
+    <div class="stat-mini" style="margin-bottom:8px"><small>العائلات</small><b id="admFams" style="font-size:24px">—</b></div>
     <div class="stats-strip" style="grid-template-columns:1fr 1fr">
       <div class="stat-mini"><small>المستخدمين</small><b id="admUsers">—</b></div>
-      <div class="stat-mini"><small>عيل مشتركة</small><b id="admSubs">—</b></div>
+      <div class="stat-mini"><small>عائلات مشتركة</small><b id="admSubs">—</b></div>
     </div>
     <div class="mut" style="margin:12px 0 4px;font-weight:700">طلبات الاشتراك</div>
     <div id="admReqs"><div class="mut">…</div></div>
     <div class="add" style="margin-top:12px"><input id="admUid" placeholder="رقم المستخدم" dir="ltr"><button type="button" id="admGenCode">كود</button></div>
     <div id="admCodeOut" class="mut" style="margin-top:6px"></div>
+    <button type="button" class="btn-sec" id="contactUsBtn" style="width:100%;margin-top:12px">💬 تواصل معنا على واتساب</button>
   </div>`;
 }
 async function fillAdminCard() {
   const uEl = document.getElementById('admUsers'); if (!uEl || !sb) return;
   try {
-    // العدّاد بيعد الحسابات الحقيقية بس — عيلات الاختبار مستثناة من الدالة نفسها
+    // العدّاد بيعد الحسابات الحقيقية بس — عائلةات الاختبار مستثناة من الدالة نفسها
     const [stats, reqs] = await Promise.all([
       sb.rpc('app_admin_stats'),
       sb.from('subscription_requests').select('id,user_id,user_name,family_id,created_at').eq('status', 'pending').order('created_at', { ascending: true })
@@ -3170,7 +3171,7 @@ async function fillAdminCard() {
   } catch (e) { console.warn('[adm]', e); }
 }
 async function activateUser(fid, reqId) {
-  if (!sb || !fid) { toast('مفيش عيلة مربوطة بالطلب', 'err'); return; }
+  if (!sb || !fid) { toast('مفيش عائلة مربوطة بالطلب', 'err'); return; }
   const until = new Date(Date.now() + 30 * 86400000).toISOString();
   const up = await sb.from('family_subscriptions').upsert({ family_id: fid, status: 'subscribed', paid_until: until, updated_at: new Date().toISOString() }, { onConflict: 'family_id' });
   if (up && up.error) { toast('مش قادر أفعّل: ' + (up.error.message || ''), 'err'); return; }
@@ -3190,7 +3191,7 @@ async function makeCode(uid) {
 function vMore(fam, p, P, items) {
   let h = `<div class="subtabs">
     <button type="button" class="${moreSub === 'reports' ? 'on' : ''}" data-msub="reports">📈 التقارير والبحث</button>
-    <button type="button" class="${moreSub === 'fam' ? 'on' : ''}" data-msub="fam">👪 العيلة والحساب</button>
+    <button type="button" class="${moreSub === 'fam' ? 'on' : ''}" data-msub="fam">👪 العائلة والحساب</button>
     <button type="button" class="${moreSub === 'set' ? 'on' : ''}" data-msub="set">⚙️ الإعدادات</button>
     ${state.isAdmin ? `<button type="button" class="${moreSub === 'admin' ? 'on' : ''}" data-msub="admin">🛠️ الإدارة</button>` : ''}
   </div>`;
@@ -3200,7 +3201,7 @@ function vMore(fam, p, P, items) {
       ? `<button type="button" class="btn-sec" id="logoutTopBtn">تسجيل الخروج</button>`
       : `<button type="button" class="btn-sec" id="goCloudTopBtn">دخول بحسابك</button>`
   }</div><button type="button" class="btn-sec" id="contactUsBtn" style="width:100%;margin-top:8px">💬 تواصل معنا على واتساب</button></div>`;
-  // كارت الاشتراك لكل عضو في العيلة — أي حد يطلب أو يفعّل، التفعيل بيغطي العيلة كلها
+  // كارت الاشتراك لكل عضو في العائلة — أي حد يطلب أو يفعّل، التفعائلة بيغطي العائلة كلها
   if (state.isAdmin && moreSub === 'admin') return h + vAdminCard();
   if (state.mode === 'cloud') h += vSubCard(fam);
 
@@ -3244,11 +3245,11 @@ function vMore(fam, p, P, items) {
   if (moreSub === 'fam') {
     const owner = isOwner(), pendingInvs = fam.invitations.filter(i => i.status === 'pending');
     return h + `<div class="card"><h2>👤 الحساب والوضع الحالي</h2>
-      <p class="mut">المستخدم: <b>${esc(activeUser().name)}</b> · العيلة: <b>${esc(fam.name)}</b> · الوضع: <b>${state.mode === 'cloud' ? 'متزامن مع عيلتك' : 'شغّال على الموبايل'}</b></p>
+      <p class="mut">المستخدم: <b>${esc(activeUser().name)}</b> · العائلة: <b>${esc(fam.name)}</b> · الوضع: <b>${state.mode === 'cloud' ? 'متزامن مع عائلتك' : 'شغّال على الموبايل'}</b></p>
       <div style="display:flex;gap:8px;flex-wrap:wrap">
         ${state.mode === 'cloud' ? `<button type="button" class="btn-sec" id="logoutBtn">تسجيل الخروج</button>` : `<button type="button" class="btn-sec" id="goCloudBtn">دخول بحسابك</button>`}
       </div></div>
-      <div class="card"><h2>🔗 كود دعوة العيلة: ${esc(fam.inviteCode)}</h2><button type="button" class="btn-sec" id="copyInvBtn">انسخ الكود</button></div>
+      <div class="card"><h2>🔗 كود دعوة العائلة: ${esc(fam.inviteCode)}</h2><button type="button" class="btn-sec" id="copyInvBtn">انسخ الكود</button></div>
       ${owner ? `<div class="card"><h2>🔔 طلبات الانضمام (${pendingInvs.length})</h2>${!pendingInvs.length ? `<div class="mut">مفيش طلبات مستنية موافقتك دلوقتي.</div>` : pendingInvs.map(inv => `<div class="li"><span class="sp"><b>${esc(inv.name)}</b></span><button type="button" class="btn-ok" data-inv-ok="${esc(inv.id)}">اقبل</button><button type="button" class="btn-no" data-inv-no="${esc(inv.id)}">ارفض</button></div>`).join('')}</div>` : ''}`;
   }
 
@@ -3287,13 +3288,13 @@ function vMore(fam, p, P, items) {
     <div class="add" style="margin-top:0"><input id="yellowThr" type="text" inputmode="decimal" data-money placeholder="الحد الأصفر (مثلاً 500)" value="${thP ? esc(num(fromPiasters(thP))) : ''}"><button type="button" id="saveYellowThr">احفظ</button></div>
     <div class="li" style="padding:6px 0 0;border:0"><span class="mut" style="font-size:12px">${thP ? 'أصفر تحت ' + fmt(thP) : 'الأصفر مقفول'}</span>${thP ? '<button type="button" id="clearYellowThr" style="background:none;border:0;padding:0;font:inherit;font-size:12px;color:var(--mut);text-decoration:underline;cursor:pointer">شيله</button>' : ''}</div>
   </div>`;
-  h += `<div class="card"><h2>🏠 اسم العيلة</h2>
+  h += `<div class="card"><h2>🏠 اسم العائلة</h2>
     <div class="li"><span class="sp mut">الاسم الحالي</span><b>${esc(fam.name)}</b></div>
     <div class="add" style="margin-top:8px"><input id="famNameEdit" value="${esc(fam.name)}" placeholder="اكتب الاسم الجديد"><button type="button" id="saveFamNameBtn">احفظ الاسم</button></div>
     <div class="mut" style="margin-top:6px">الاسم ده اللي بيظهر في أول الشاشة الرئيسية.</div>
   </div>`;
 
-  h += `<div class="card"><h2>👨‍👩‍👧 أفراد العيلة (تعديل / حذف / إضافة)</h2>
+  h += `<div class="card"><h2>👨‍👩‍👧 أفراد العائلة (تعديل / حذف / إضافة)</h2>
     ${fam.members.map(m => editingMemberId === m.id ? `
       <div class="add" style="margin-top:6px"><input id="editMemInp" value="${esc(m.name)}"><button type="button" data-save-mem="${esc(m.id)}">حفظ</button><button type="button" class="btn-sec" id="cancelEditMemBtn">إلغاء</button></div>
     ` : `
@@ -3304,7 +3305,7 @@ function vMore(fam, p, P, items) {
         ${owner && m.role !== 'owner' ? `<button type="button" class="x" data-toggle-mem="${esc(m.id)}" title="${m.archived ? 'استعادة' : 'حذف / أرشفة'}">${m.archived ? '↺' : '✕'}</button>` : ''}
       </div>
     `).join('')}
-    ${owner ? `<div class="add"><input id="nm" placeholder="ضيف فرد جديد في العيلة"><button type="button" data-am>إضافة</button></div>` : ''}
+    ${owner ? `<div class="add"><input id="nm" placeholder="ضيف فرد جديد في العائلة"><button type="button" data-am>إضافة</button></div>` : ''}
   </div>`;
 
   activeCats.forEach(c => {
@@ -3363,7 +3364,7 @@ function renderInner(preserveInput) {
     $('#view').innerHTML = vAuth(); return;
   }
   if (needsSetup) {
-    // مفيش نت ومفيش أي حاجة متخزنة: نقولها صريح بدل ما نعرض شاشة "عيلة جديدة" كأن الحساب ضاع
+    // مفيش نت ومفيش أي حاجة متخزنة: نقولها صريح بدل ما نعرض شاشة "عائلة جديدة" كأن الحساب ضاع
     if (state.mode === 'cloud' && !state.cloudFamily && !state.online && setupMode === 'choose') { $('#view').innerHTML = vOfflineEmpty(); return; }
     $('#view').innerHTML = vFirstSetup(state.mode === 'cloud'); return;
   }
@@ -3964,7 +3965,7 @@ async function queryVoiceAI(transcript, draft) {
     if (!Array.isArray(payload?.items) || !payload.items.length || payload.items.length > 8)
       return {rows:null,error:'رد خدمة التحليل مفيهوش قائمة حركات صالحة.'};
     const fam = activeFamily();
-    if (fam.id !== draft.familyId) return {rows:null,error:'العيلة اتغيرت أثناء التحليل.'};
+    if (fam.id !== draft.familyId) return {rows:null,error:'العائلة اتغيرت أثناء التحليل.'};
     const sentenceDate = spokenDate(transcript);
     const fallbackDate = sentenceDate === undefined ? today() : sentenceDate;
     const localSegments = splitSpokenSegments(transcript, fam).filter(part => part.amount > 0);
@@ -4005,7 +4006,7 @@ const LOCAL_VOICE_STATUS = 'التقسيم ده من قواعد التطبيق �
 function localVoiceFallbackReason(transcript) {
   if (!transcript) return 'صيغة الجملة مش مناسبة للتحليل الآلي.';
   if (!VOICE_AI_ENABLED) return 'خدمة التحليل الآلي متوقفة.';
-  if (state.mode !== 'cloud' || !state.cloudFamily?.id) return 'التطبيق مش متصل بعيلة سحابية.';
+  if (state.mode !== 'cloud' || !state.cloudFamily?.id) return 'التطبيق مش متصل بعائلة سحابية.';
   if (!state.cloudUser?.id) return 'جلسة الدخول مش موجودة.';
   if (!state.online || navigator.onLine === false) return 'الاتصال بالإنترنت غير متاح.';
   return 'تعذر بدء خدمة التحليل.';
@@ -4289,7 +4290,7 @@ async function saveTx() {
   if (!(amountP > 0)) { toast('اكتب مبلغ صح أكبر من صفر', 'err'); return; }
   const date = $('#f-date').value || today(), note = $('#f-note').value.trim();
   const memObj = fam.members.find(m => m.id === $('#f-mem').value) || fam.members[0];
-  if (!memObj) { toast('ضيف فرد عيلة الأول من الإعدادات', 'err'); return; }
+  if (!memObj) { toast('ضيف فرد عائلة الأول من الإعدادات', 'err'); return; }
   const catObj = fam.cats.find(c => c.id === $('#f-cat').value);
   const catOverride = $('#f-cat').value===VOICE_ONE_OFF ? editVoiceNames?.category || '' : '';
   const subOverride = $('#f-sub').value===VOICE_ONE_OFF ? editVoiceNames?.item || '' : '';
@@ -4379,7 +4380,7 @@ async function saveTx() {
     }
     $('#sheet').classList.remove('show'); await syncFromSupabase();
     if (ty === 'in' && srcName === 'جمعية') savingsGam3eyaMove(fam, amountP, date);
-    { const ar = ty === 'in' ? carryArithmetic(date) : null; toast(ar || 'اتسجلت واتبعتت للعيلة تمام', 'ok'); }
+    { const ar = ty === 'in' ? carryArithmetic(date) : null; toast(ar || 'اتسجلت واتبعتت للعائلة تمام', 'ok'); }
     announceBudgetAlerts(); return;
   }
 
@@ -4495,7 +4496,7 @@ document.addEventListener('click', async e => {
     // تواصل معنا: واتساب على رقم محمد برسالة جاهزة فيها اسم الحساب
     const f = activeFamily();
     const u = activeUser();
-    const msg = 'أهلاً محمد، أنا ' + ((u && u.name) || '') + (f && f.name ? ' — عيلة: ' + f.name : '') + ' — محتاج مساعدة في مصروفي.';
+    const msg = 'أهلاً محمد، أنا ' + ((u && u.name) || '') + (f && f.name ? ' — عائلة: ' + f.name : '') + ' — محتاج مساعدة في مصروفي.';
     window.open('https://wa.me/201211464380?text=' + encodeURIComponent(msg), '_blank');
   }
   else if (b.id === 'logoutBtn' || b.id === 'logoutTopBtn') { if (sb) await sb.auth.signOut(); state.cloudUser = null; state.cloudFamily = null; setupMode = 'choose'; authMode = 'login'; saveCache(); render(false); }
@@ -4505,7 +4506,7 @@ document.addEventListener('click', async e => {
   else if (b.id === 'setupAddMemBtn') {
     const v = $('#setup-mem-inp').value.trim();
     const famNow = $('#setup-fam'); if (famNow) setupDraftFam = famNow.value;
-    if (v && !setupDraftMembers.includes(v)) { setupDraftMembers.push(v); render(false); toast('«' + v + '» اتضافت للعيلة', 'ok'); }
+    if (v && !setupDraftMembers.includes(v)) { setupDraftMembers.push(v); render(false); toast('«' + v + '» اتضافت للعائلة', 'ok'); }
     else render(false);
   }
   else if (d.delDraft !== undefined) { setupDraftMembers.splice(+d.delDraft, 1); render(false); }
@@ -4514,7 +4515,7 @@ document.addEventListener('click', async e => {
     setupDraftFam = $('#setup-fam').value;
     const famName = setupDraftFam.trim();
     if (!ownerName) { toast('اكتب اسمك الأول', 'err'); $('#setup-owner').focus(); return; }
-    if (!famName) { toast('اكتب اسم العيلة الأول', 'err'); $('#setup-fam').focus(); return; }
+    if (!famName) { toast('اكتب اسم العائلة الأول', 'err'); $('#setup-fam').focus(); return; }
     if (state.mode === 'cloud' && sb) {
       const { data: sess } = await sb.auth.getSession();
       if (!sess || !sess.session) {
@@ -4594,16 +4595,16 @@ document.addEventListener('click', async e => {
     if (error) {
       console.error('[join]', error.message);
       const m = error.message || '';
-      toast(/already/i.test(m) ? 'انت عضو في العيلة دي بالفعل'
+      toast(/already/i.test(m) ? 'انت عضو في العائلة دي بالفعل'
         : /code|invite|كود|not found|no rows/i.test(m) ? 'الكود مش صح أو مش موجود — اتأكد منه وجرب تاني'
-        : /pending|waiting/i.test(m) ? 'طلبك لسه مستني موافقة صاحب العيلة'
+        : /pending|waiting/i.test(m) ? 'طلبك لسه مستني موافقة صاحب العائلة'
         : /network|fetch|timeout/i.test(m) ? 'النت مش واصل — جرب تاني لما الشبكة ترجع'
         : m, 'err');
       return;
     }
     setupMode = 'waiting';
     render(false);
-    toast('طلبك اتبعت، استنى موافقة صاحب العيلة', 'ok');
+    toast('طلبك اتبعت، استنى موافقة صاحب العائلة', 'ok');
   }
   else if (b.id === 'saveYellowThr') {
     const v = numVal('#yellowThr');
@@ -4624,9 +4625,9 @@ document.addEventListener('click', async e => {
   }
   else if (b.id === 'saveFamNameBtn') {
     const v = $('#famNameEdit').value.trim(); if (!v) return;
-    if (state.mode === 'cloud' && sb) { fam.name = v; saveCache(); render(false); await cloudWriteThenSync({ table: 'families', op: 'update', payload: { name: v }, match: [['id', fam.id]] }, 'اتعدل اسم العيلة على الموبايل وهيتـرفع لما النت يرجع'); }
+    if (state.mode === 'cloud' && sb) { fam.name = v; saveCache(); render(false); await cloudWriteThenSync({ table: 'families', op: 'update', payload: { name: v }, match: [['id', fam.id]] }, 'اتعدل اسم العائلة على الموبايل وهيتـرفع لما النت يرجع'); }
     else { fam.name = v; saveCache(); render(false); }
-    toast('اتعدل اسم العيلة', 'ok');
+    toast('اتعدل اسم العائلة', 'ok');
   }
   else if (d.editMem) { editingMemberId = d.editMem; render(false); }
   else if (b.id === 'cancelEditMemBtn') { editingMemberId = null; render(false); }
@@ -4664,7 +4665,7 @@ document.addEventListener('click', async e => {
       else m.archived = !m.archived;
       saveCache(); render(false);
     }
-    toast(wasArchived ? 'رجع للقائمة' : (used ? 'اتأرشف عشان سجلاته القديمة متضيعش' : 'اتمسح من العيلة'), 'ok');
+    toast(wasArchived ? 'رجع للقائمة' : (used ? 'اتأرشف عشان سجلاته القديمة متضيعش' : 'اتمسح من العائلة'), 'ok');
   }
   else if (d.am !== undefined) {
     const v = $('#nm').value.trim();
@@ -4751,7 +4752,7 @@ document.addEventListener('click', async e => {
     const durN = parseInt((($('#r-dur-n') && $('#r-dur-n').value) || '').trim(), 10);
     if (!title) { toast('اكتب اسم المصروف المتكرر', 'err'); return; }
     if (!(amountP > 0)) { toast('اكتب مبلغ صح أكبر من صفر', 'err'); return; }
-    if (!memObj) { toast('ضيف فرد عيلة الأول من الإعدادات', 'err'); return; }
+    if (!memObj) { toast('ضيف فرد عائلة الأول من الإعدادات', 'err'); return; }
     if (durKind !== 'open' && durKind !== 'keep' && !(durN > 0)) { toast('اكتب عدد صح للمدة، أو اختار «لحد ما أنا أقول»', 'err'); return; }
     const recEditing = (fam.recurring || []).find(r => r.id === recEditId) || null;
     if (!due && durKind !== 'open' && !(recEditing && recEditing.nextDueDate)) { toast('من غير تاريخ ثابت، اختار مدة «لحد ما أنا أقول» أو أضف تاريخًا', 'err'); return; }
