@@ -2051,20 +2051,24 @@ function savingsAdviceCard(fam, t) {
       const gramRow = (label, v, note) => v
         ? `<div class="li"><span class="sp">جرامات عيار ${label} بسعر الشراء</span><b>${num(cashP / toPiasters(v))} جرام${note ? ' <span class="mut">' + note + '</span>' : ''}</b></div>`
         : '';
-      // حاسبة: يختار المقاس والعدد ويشوف التكلفة والباقي
+      // حاسبة: كل مقاس متاح له عدد، والمجموع والباقي بيتحسبوا مع بعض
       const pick = state.savPick || {};
-      const pickSize = affordable.includes(Number(pick.size)) ? Number(pick.size) : (affordable[0] || null);
-      const pickQty = Math.max(0, Math.floor(Number(pick.qty) || 0));
+      const pickRows = affordable.map(size => {
+        const oneP = priceOf(size);
+        const q = Math.max(0, Math.floor(Number(pick[String(size)]) || 0));
+        return `<div class="li" style="gap:8px"><span class="sp">سبيكة ${sizeLbl(size)} جرام · ${fmtExact(oneP)}</span>
+          <input type="number" min="0" step="1" inputmode="numeric" data-pick="${size}" value="${q}" style="max-width:76px;text-align:center"></div>`;
+      }).join('');
+      const pickTotalP = affordable.reduce((a, size) => a + (Math.max(0, Math.floor(Number(pick[String(size)]) || 0)) * priceOf(size)), 0);
+      const pickLeftP = cashP - pickTotalP;
+      const pickCount = affordable.reduce((a, size) => a + Math.max(0, Math.floor(Number(pick[String(size)]) || 0)), 0);
       let calc = '';
-      if (pickSize) {
-        const oneP = priceOf(pickSize);
-        const totalP = oneP * pickQty;
+      if (affordable.length) {
         calc = `<div style="margin-top:10px;padding-top:8px;border-top:1px solid var(--line)">
-          <div class="mut" style="margin-bottom:6px">احسب اللي عايز تشتريه</div>
-          <div class="row"><select id="sav-pick-size">${affordable.map(size => `<option value="${size}"${size === pickSize ? ' selected' : ''}>سبيكة ${sizeLbl(size)} جم — ${fmtExact(priceOf(size))}</option>`).join('')}</select>
-          <input id="sav-pick-qty" type="number" min="0" step="1" inputmode="numeric" value="${pickQty}" style="max-width:90px"></div>
-          <div class="li" style="padding:6px 0 0"><span class="sp">الإجمالي</span><b>${fmtExact(totalP)}</b></div>
-          <div class="li" style="padding:2px 0 0"><span class="sp">الباقي من سيولتك</span><b style="color:${cashP - totalP < 0 ? 'var(--r)' : 'var(--g)'}">${cashP - totalP < 0 ? 'مش كفاية بـ ' + fmtExact(totalP - cashP) : fmt(cashP - totalP)}</b></div>
+          <div class="mut" style="margin-bottom:6px">احسب اللي عايز تشتريه — حدّد العدد جنب أي مقاس</div>
+          ${pickRows}
+          <div class="li" style="padding:8px 0 0"><span class="sp">الإجمالي (${num(pickCount, 0)} سبيكة)</span><b>${fmtExact(pickTotalP)}</b></div>
+          <div class="li" style="padding:2px 0 0"><span class="sp">الباقي من سيولتك</span><b style="color:${pickLeftP < 0 ? 'var(--r)' : 'var(--g)'}">${pickLeftP < 0 ? 'ناقص ' + fmtExact(-pickLeftP) : fmt(pickLeftP)}</b></div>
         </div>`;
       }
       bars = `<div class="mut" style="margin-bottom:6px">${head}</div>` + rows +
@@ -2467,8 +2471,13 @@ function bindDynamicInputs() {
   if ($('#sav-name')) $('#sav-name').oninput = refreshAssetHint;
   if ($('#sav-sell-size')) $('#sav-sell-size').onchange = e => { state.savSellPick = { size: Number(e.target.value), qty: (state.savSellPick || {}).qty || 0 }; render(false); };
   if ($('#sav-sell-qty')) $('#sav-sell-qty').onchange = e => { state.savSellPick = { size: (state.savSellPick || {}).size || 0, qty: Number(e.target.value) || 0 }; render(false); };
-  if ($('#sav-pick-size')) $('#sav-pick-size').onchange = e => { state.savPick = { size: Number(e.target.value), qty: (state.savPick || {}).qty || 0 }; render(false); };
-  if ($('#sav-pick-qty')) $('#sav-pick-qty').onchange = e => { state.savPick = { size: (state.savPick || {}).size || 0, qty: Number(e.target.value) || 0 }; render(false); };
+  document.querySelectorAll('[data-pick]').forEach(inp => {
+    inp.onchange = e => {
+      const k = e.target.getAttribute('data-pick');
+      state.savPick = Object.assign({}, state.savPick || {}, { [k]: Math.max(0, Math.floor(Number(e.target.value) || 0)) });
+      render(false);
+    };
+  });
   const fq = $('#flt-q');
   if (fq) { fq.oninput = e => { filters.q = e.target.value; const pos = fq.selectionStart; render(false); const nf = $('#flt-q'); if (nf) { nf.focus(); nf.setSelectionRange(pos, pos); } }; }
   if ($('#flt-type')) $('#flt-type').onchange = e => { filters.type = e.target.value; render(false); };
