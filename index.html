@@ -3090,7 +3090,7 @@ function vMore(fam, p, P, items) {
     state.mode === 'cloud'
       ? `<button type="button" class="btn-sec" id="logoutTopBtn">تسجيل الخروج</button>`
       : `<button type="button" class="btn-sec" id="goCloudTopBtn">دخول بحسابك</button>`
-  }</div></div>`;
+  }</div><button type="button" class="btn-sec" id="contactUsBtn" style="width:100%;margin-top:8px">💬 تواصل معنا على واتساب</button></div>`;
 
   if (moreSub === 'reports') {
     const repItems = reportMode === 'period' ? items : fam.tx.filter(t => !t.deletedAt);
@@ -4319,6 +4319,13 @@ document.addEventListener('click', async e => {
       state.cloudUser = null;
       saveCache(); render(false);
     }
+  }
+  else if (b.id === 'contactUsBtn') {
+    // تواصل معنا: واتساب على رقم محمد برسالة جاهزة فيها اسم الحساب
+    const f = activeFamily();
+    const u = activeUser();
+    const msg = 'أهلاً محمد، أنا ' + ((u && u.name) || '') + (f && f.name ? ' — عيلة: ' + f.name : '') + ' — محتاج مساعدة في مصروفي.';
+    window.open('https://wa.me/201211464380?text=' + encodeURIComponent(msg), '_blank');
   }
   else if (b.id === 'logoutBtn' || b.id === 'logoutTopBtn') { if (sb) await sb.auth.signOut(); state.cloudUser = null; state.cloudFamily = null; setupMode = 'choose'; authMode = 'login'; saveCache(); render(false); }
   else if (b.id === 'setupNewModeBtn') { setupMode = 'new'; render(false); }
