@@ -1204,9 +1204,10 @@ async function importApply() {
     id: t.id, family_id: fam.id, type: t.type, amount_piasters: t.amountP,
     category_id: catIds.has(t.catId) ? t.catId : null, subcategory_id: t.subId || null,
     category_name_override: t.catOverride || null, subcategory_name_override: t.subOverride || null,
-    member_id: memIds.has(t.memId) ? t.memId : null, tx_date: t.date, note: t.note || null,
+    member_id: memIds.has(t.memId) ? t.memId : (fam.members[0] && fam.members[0].id),
+    tx_date: t.date, note: t.note || null,
     is_salary: !!t.sal, starts_new_period: !!t.startsPeriod, income_source: t.src || null,
-    idempotency_key: t.idempotencyKey || null, created_by: uid, updated_by: uid
+    idempotency_key: t.idempotencyKey || uuid(), created_by: uid, updated_by: uid
   } }));
   plan.debts.forEach(d => jobs.push({ table: 'debts', payload: {
     id: d.id, family_id: fam.id, direction: d.direction, person_name: d.person,
@@ -1232,8 +1233,12 @@ async function importApply() {
   const added = jobs.length;
   state.importPlan = null;
   if (!added) { render(false); toast('مفيش حاجة جديدة — كل اللي في الملف موجود عندك', 'ok'); return; }
+  let failed = 0;
   if (state.mode === 'cloud' && sb) {
-    for (const j of jobs) { await cloudWriteThenSync({ table: j.table, op: 'insert', payload: j.payload }, 'اتحفظ على الموبايل وهيتـرفع لما النت يرجع'); }
+    for (const j of jobs) {
+      const r = await sb.from(j.table).insert(j.payload);
+      if (r && r.error) { failed++; console.warn('[import]', j.table, r.error.message); }
+    }
     try { await syncFromSupabase(); } catch (_) {}
   } else {
     plan.tx.forEach(t => fam.tx.push(t));
@@ -1244,7 +1249,8 @@ async function importApply() {
     saveCache();
   }
   render(false);
-  toast(`اتضاف ${num(added, 0)} سجل — ومفيش حاجة قديمة اتلمست`, 'ok');
+  const doneN = added - failed;
+  toast(failed ? `اتضاف ${num(doneN, 0)} سجل · ${num(failed, 0)} مش اترفع` : `اتضاف ${num(doneN, 0)} سجل — ومفيش حاجة قديمة اتلمست`, failed ? 'err' : 'ok');
 }
 function donut(cats, totP) {
   if (cats.length === 1) {
@@ -2905,7 +2911,9 @@ function vMore(fam, p, P, items) {
     ${incomeSources(fam).map(sr => `<div class="li"><span class="sp">${esc(sr)}</span>${BUILTIN_SOURCES.includes(sr) ? '<span class="mut">ثابت</span>' : `<button type="button" class="x" data-hide-src="${esc(sr)}">✕</button>`}</div>`).join('')}
   </div>`;
   h += `<div class="card"><h2>🏠 اسم العيلة</h2>
-    <div class="add" style="margin-top:0"><input id="famNameEdit" value="${esc(fam.name)}" placeholder="اسم العيلة"><button type="button" id="saveFamNameBtn">حفظ</button></div>
+    <div class="li"><span class="sp mut">الاسم الحالي</span><b>${esc(fam.name)}</b></div>
+    <div class="add" style="margin-top:8px"><input id="famNameEdit" value="${esc(fam.name)}" placeholder="اكتب الاسم الجديد"><button type="button" id="saveFamNameBtn">حفظ</button></div>
+    <div class="mut" style="margin-top:6px">الاسم ده اللي بيظهر في أول الشاشة الرئيسية.</div>
   </div>`;
 
   h += `<div class="card"><h2>👨‍👩‍👧 أفراد العيلة (تعديل / حذف / إضافة)</h2>
