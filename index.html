@@ -87,7 +87,10 @@ header{display:flex;align-items:center;justify-content:space-between;gap:10px;ma
 .brand{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
 h1{font-size:21px;margin:0;font-weight:800;display:flex;align-items:center;gap:7px}
 .brand-mark{width:24px;height:24px;flex:none;display:block}
-.hdr-actions{display:flex;align-items:center;gap:8px;flex:1;justify-content:flex-end;min-width:210px}
+.hdr-actions{display:flex;align-items:center;gap:8px;justify-content:flex-end;min-width:210px}
+#netBtn{order:2;margin-inline-start:auto}
+.hdr-actions{order:3;flex:1 1 100%;min-width:0}
+#per{flex:1 1 auto;min-width:0;max-width:100%}
 select,input{
   font:inherit;color:var(--tx);background:var(--card);border:1px solid var(--line);
   border-radius:12px;padding:10px 12px;width:100%;outline:none;transition:border-color .15s;
@@ -148,7 +151,10 @@ h2{font-size:15px;margin:0 0 12px;font-weight:800;display:flex;align-items:cente
 .bar i{display:block;height:100%;border-radius:6px;background:linear-gradient(90deg,var(--ac),var(--ac2))}
 .bar.ok i{background:var(--g)}.bar.warn i{background:var(--w)}.bar.danger i{background:var(--r)}
 .subtabs{display:flex;gap:6px;overflow-x:auto;padding-bottom:6px;margin-bottom:12px}
-.subtabs button{border:1px solid var(--line);background:var(--card);color:var(--mut);font:inherit;font-size:13px;font-weight:700;padding:8px 14px;border-radius:12px;cursor:pointer;white-space:nowrap}
+.subtabs button{border:1px solid var(--line);background:var(--card);color:var(--mut);font:inherit;font-size:12.5px;font-weight:700;padding:8px 10px;border-radius:12px;cursor:pointer;white-space:nowrap;flex:none}
+.subtabs{-webkit-overflow-scrolling:touch;scrollbar-width:thin}
+.subtabs::-webkit-scrollbar{height:3px}
+.subtabs::-webkit-scrollbar-thumb{background:var(--line);border-radius:3px}
 .subtabs button.on{background:var(--ac);color:#fff;border-color:var(--ac)}
 .filters{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-bottom:12px}
 .filters .full{grid-column:1 / -1}
@@ -223,6 +229,7 @@ nav button.has-alert .ndot{display:block;background:var(--r)}
 .tbl th{color:var(--mut);font-weight:700}
 @media print{
   nav,#fab,.hdr-actions,#netBtn,.subtabs,.btn-sec,.btn-ok,.btn-no,.x{display:none!important}
+.x.sure{width:auto;min-width:52px;padding:0 8px;font-size:12px;font-weight:700;border-radius:8px}
   body{background:#fff;color:#000;padding:0}
   .card{box-shadow:none;border:1px solid #ddd}
 }
@@ -239,7 +246,7 @@ nav button.has-alert .ndot{display:block;background:var(--r)}
       <button id="installBtn" class="install-btn" type="button" title="ثبّت التطبيق على الموبايل">⬇️ ثبّت التطبيق</button>
       <button id="themeBtn" class="icon-btn" type="button" title="تغيير الشكل (فاتح / غامق)" aria-label="تغيير الشكل">🌓</button>
     </div>
-    <button id="netBtn" type="button" class="sync-pill">● online</button>
+    <button id="netBtn" type="button" class="sync-pill">متصل</button>
   </header>
   <main id="view"></main>
 </div>
@@ -273,8 +280,8 @@ nav button.has-alert .ndot{display:block;background:var(--r)}
     <button type="button" class="btn-sec" id="voiceTypeBtn" style="margin-top:8px" hidden>اكتب جملة</button>
     <section id="voicePrivacy" hidden aria-labelledby="voicePrivacyLabel">
       <label id="voicePrivacyLabel" for="voiceDraftText">اكتب المصروف في جملة</label>
-      <textarea id="voiceDraftText" dir="auto" maxlength="420" spellcheck="false" autocomplete="off"></textarea>
-      <div class="row"><button type="button" class="go" id="voiceAiSend">قسّم المصروف</button><button type="button" class="btn-sec" id="voiceAiLocal">كمّل على الجهاز</button></div>
+      <textarea id="voiceDraftText" dir="auto" maxlength="420" spellcheck="false" autocomplete="off" placeholder="مثال: دفعت ١٢٠ جنيه بنزين امبارح"></textarea>
+      <div class="row"><button type="button" class="go" id="voiceAiSend">حلّل الجملة</button><button type="button" class="btn-sec" id="voiceAiLocal">أكتبها بنفسي</button></div>
       <p id="voiceAiStatus" class="mut" role="status" style="margin:6px 0 0" hidden></p>
     </section>
 
@@ -304,7 +311,7 @@ nav button.has-alert .ndot{display:block;background:var(--r)}
 
     <label for="f-mem" id="f-mem-label">مين اللي صرف</label>
     <select id="f-mem"></select>
-    <label for="f-date">التاريخ</label>
+    <label for="f-date">التاريخ (يوم/شهر/سنة)</label>
     <input id="f-date" type="date">
     <label for="f-note">ملاحظة (اختياري)</label>
     <input id="f-note" maxlength="120" placeholder="مثلاً: فاتورة الكهربا">
@@ -814,9 +821,11 @@ async function recConfirmAction(mode) {
   const fam = activeFamily();
   const r = (fam.recurring || []).find(x => x.id === recConfirmId);
   if (!r) { recConfirmId = null; render(false); return; }
-  const date = r.nextDueDate || today();
-  const next = advanceDueDate(date, r.freq);
-  const reachedEnd = !!(r.endsOn && next > r.endsOn);
+  const wasDated = !!r.nextDueDate;
+  if (!wasDated && mode === 'skip') { recConfirmId = null; render(false); toast('مفيش ميعاد ثابت لتخطيه', 'err'); return; }
+  const date = wasDated ? r.nextDueDate : today();
+  const next = wasDated ? advanceDueDate(date, r.freq) : null;
+  const reachedEnd = !!(wasDated && r.endsOn && next > r.endsOn);
   let amountP = r.amountP, updAmount = false;
   if (mode === 'pay') {
     amountP = toPiasters(numVal('#rc-amt'));
@@ -831,17 +840,18 @@ async function recConfirmAction(mode) {
     state.recSkips = state.recSkips || {};
     state.recSkips[r.id] = date;
   }
-  r.nextDueDate = next;
+  r.nextDueDate = wasDated ? next : null;
   if (reachedEnd) r.active = false;
   recConfirmId = null;
   saveCache(); render(false);
   const ar = mode === 'pay' ? carryArithmetic(date) : null;
+  const perNote = mode === 'pay' ? periodNoteFor(fam, date) : '';
   toast(ar || (mode === 'pay'
-    ? (reachedEnd ? 'اتسجلت الحركة · دي كانت آخر مرة، المتكرر اوقف لوحده' : 'اتسجلت الحركة · الميعاد الجاي ' + dl(next))
+    ? (wasDated ? (reachedEnd ? 'اتسجلت الحركة · دي كانت آخر مرة، المتكرر اوقف لوحده' : 'اتسجلت الحركة · الميعاد الجاي ' + dl(next)) : 'اتسجلت الحركة بتاريخ اليوم، من غير ميعاد ثابت') + perNote
     : 'اتخطى الشهر ده — مفيش حركة اتسجلت · الميعاد الجاي ' + dl(next)), 'ok');
   announceBudgetAlerts();
   if (state.mode === 'cloud' && sb) {
-    const recPatch = { next_due_date: next };
+    const recPatch = { next_due_date: wasDated ? next : null };
     if (reachedEnd) recPatch.is_active = false;
     if (updAmount) recPatch.amount_piasters = amountP;
     const txPayload = mode === 'pay' ? { id: txId, family_id: fam.id, type: 'out', amount_piasters: amountP, category_id: r.catId || null, subcategory_id: r.subId || null, member_id: r.memId || null, tx_date: date, note: r.title, is_salary: false, starts_new_period: false, idempotency_key: idem, created_by: state.cloudUser.id, updated_by: state.cloudUser.id } : null;
@@ -925,32 +935,45 @@ async function writeRecurring(op, payload, match, queuedMsg) {
   toast('مشكلة في حفظ المتكرر: ' + ((res.error && res.error.message) || res.error), 'err');
   return false;
 }
-// تنبيه نظام مرة واحدة لكل ميعاد، وأيضًا شارة على تاب التخطيط
+// تنبيه النظام قبل الموعد بيومين، مع شارة التخطيط عند الاستحقاق
+const REC_REMINDER_DAYS = 2;
+function recurringForReminder(fam) {
+  const cutoff = addDaysUTC(today(), REC_REMINDER_DAYS);
+  return (fam.recurring || []).filter(r => r && r.active !== false && r.nextDueDate && r.nextDueDate <= cutoff);
+}
+// لو الحركة راحت فترة خلصت، لازم نقول للمستخدم بالاسم بدل ما يفتكرها في الشهر الحالي
+function periodNoteFor(fam, date) {
+  const ps = periods(fam);
+  const hit = ps.find(pp => date >= pp.f && date <= pp.t);
+  if (!hit || hit.open || hit.t === '9999-12-31') return '';
+  return ' — اتسجلت في فترة ' + hit.l + ' اللي خلصت، مش في الشهر الحالي';
+}
 function checkRecurringReminders() {
   const fam = activeFamily();
   if (!fam) return [];
-  const due = dueRecurring(fam);
+  const due = recurringForReminder(fam);
   if (!state.recNotified) state.recNotified = {};
   const fresh = due.filter(r => state.recNotified[r.id] !== r.nextDueDate);
   if (!fresh.length) return [];
+  if (!('Notification' in window) || Notification.permission !== 'granted') return fresh;
   fresh.forEach(r => { state.recNotified[r.id] = r.nextDueDate; });
   saveCache();
-  if ('Notification' in window && Notification.permission === 'granted') {
-    fresh.forEach(r => {
-      try {
-        new Notification('مصروفي — ' + r.title, {
-          body: `${fmtExact(r.amountP)} · ${r.catName} · معاده ${dl(r.nextDueDate)} — افتح التطبيق وأكّده`,
-          tag: 'rec-' + r.id + '-' + r.nextDueDate
-        });
-      } catch (_) {}
-    });
-  }
+  fresh.forEach(r => {
+    const left = Math.round((Date.parse(r.nextDueDate + 'T00:00:00Z') - Date.parse(today() + 'T00:00:00Z')) / 86400000);
+    const when = left > 1 ? `ميعاده بعد ${left} يوم` : left === 1 ? 'ميعاده بكرة' : left === 0 ? 'ميعاده النهاردة' : `متأخر ${Math.abs(left)} يوم`;
+    try {
+      new Notification('مصروفي — ' + r.title, {
+        body: `${fmtExact(r.amountP)} · ${r.catName} · ${when} · افتح التطبيق وأكّده`,
+        tag: 'rec-' + r.id + '-' + r.nextDueDate
+      });
+    } catch (_) {}
+  });
   return fresh;
 }
 function askNotificationPermission() {
   if (!('Notification' in window)) return;
   if (Notification.permission !== 'default') return;
-  try { Notification.requestPermission().catch(() => {}); } catch (_) {}
+  try { Notification.requestPermission().then(result => { if (result === 'granted') checkRecurringReminders(); }).catch(() => {}); } catch (_) {}
 }
 // سلسلة الفترات: عجز أي فترة بيتحصّل من أول دخل في الفترة اللي بعدها، مرة واحدة بس.
 // كل ده محسوب من الحركات نفسها (مش مخزّن)، فمستحيل يتخصم مرتين بعد reload أو بعد رفع الطابور.
@@ -1170,6 +1193,7 @@ function vLock() {
     <div class="add" style="margin-top:0"><input id="pinInp" type="password" inputmode="numeric" maxlength="6" autocomplete="off" placeholder="••••"><button type="button" id="pinUnlockBtn">افتح</button></div>
     <div id="pinErr" class="mut" style="margin-top:8px"></div>
     <button type="button" class="btn-sec" id="pinForgotBtn" style="width:100%;margin-top:10px">نسيت الرقم؟</button>
+    <div id="pinForgotWrap" hidden><button type="button" class="btn-sec" id="pinRecoverBtn" style="width:100%;margin-top:8px">افتح بحسابي (هيسجّل خروج ويدخل تاني)</button></div>
   </div>`;
 }
 function backupPayload(fam) {
@@ -1245,7 +1269,7 @@ async function importApply() {
     id: r.id, family_id: fam.id, title: r.title, type: 'out', amount_piasters: r.amountP,
     category_id: catIds.has(r.catId) ? r.catId : null, subcategory_id: r.subId || null,
     member_id: memIds.has(r.memId) ? r.memId : null, frequency: r.freq || 'monthly',
-    next_due_date: r.nextDueDate, is_active: r.active !== false, requires_confirmation: true,
+    next_due_date: r.nextDueDate || null, is_active: r.active !== false, requires_confirmation: true,
     created_by: uid
   } }));
   plan.goals.forEach(g => jobs.push({ table: 'savings_goals', payload: {
@@ -1608,7 +1632,7 @@ function vSum(fam, p, P, items) {
   const ratio = incP > 0 ? Math.min(999, Math.round((outP / incP) * 100)) : (outP > 0 ? 100 : 0);
 
   let h = swReadyHint() + `<div class="card hero">
-    <small>${netP >= 0 ? 'وفرت من المرتب' : 'استلفت / عجز'} · ${esc(fam.name)}</small>
+    <small>${netP >= 0 ? 'اللي فضل من المرتب' : 'استلفت / عجز'} · ${esc(fam.name)}</small>
     <div class="big ${heroMoneyState(netP)}">${netP < 0 ? '−' + fmtExact(Math.abs(netP)) : fmtExact(netP)}</div>
     ${carryP > 0 ? `<div class="hero-carry">${fmtExactNum(incP)} − ${fmtExactNum(carryP)} عليك من اللي فات${outP > 0 ? ' − ' + fmtExactNum(outP) + ' مصروف' : ''} = ${netP < 0 ? '−' + fmtExactNum(Math.abs(netP)) : fmtExactNum(netP)} ج.م</div>` : ''}
     <div class="row" style="margin-top:12px">
@@ -1623,7 +1647,7 @@ function vSum(fam, p, P, items) {
   computeBudgetAlerts(fam, items).forEach(a => {
     h += `<div class="alert-banner ${a.level === 'danger' ? 'danger' : ''}">⚠️ ${esc(a.text)}</div>`;
   });
-  const dueRec = (fam.recurring || []).filter(r => r.active !== false && r.nextDueDate <= today());
+  const dueRec = (fam.recurring || []).filter(r => r.active !== false && r.nextDueDate && r.nextDueDate <= today());
   if (dueRec.length) h += `<div class="alert-banner">🔔 عندك ${dueRec.length} حاجات متكررة معادها جه ومستنية تأكيدك في «التخطيط».</div>`;
   h += vCommitments(fam, p, P, items);
 
@@ -1647,7 +1671,7 @@ function vSum(fam, p, P, items) {
 
   h += `<div class="stats-strip">
     <div class="stat-mini"><small>بتصرف في اليوم تقريباً</small><b>${fmt(dailyAvgP)}</b></div>
-    <div class="stat-mini"><small>توقع مصروف الشهر</small><b>${fmt(projectedP)}</b></div>
+    ${elapsedDays >= 3 ? `<div class="stat-mini"><small>لو كملت بنفس المعدل (تقدير)</small><b>~${fmt(projectedP)}</b></div>` : ''}
     <div class="stat-mini"><small>مقارنة بالمرة اللي فاتت</small><b>${esc(cmpTxt)}</b></div>
   </div>`;
 
@@ -2260,7 +2284,7 @@ async function fetchSavingsPrice(force) {
       source: d.source || 'LivePriceofGold', sourceUrl: d.sourceUrl || '',
       quotedAt: d.quotedAt || null, fetchedAt: Date.now(), manual: false,
       gold: d.goldPerGram, silver: d.silverPerGram,
-      btc: d.btc || null, btcSource: d.btcSource || 'Bullion Trading Center (BTC)', btcSourceUrl: d.btcSourceUrl || ''
+      btc: d.btc || null, btcSource: d.btcSource || 'مركز تجارة السبائك (BTC)', btcSourceUrl: d.btcSourceUrl || ''
     };
     // أسعار محلات مصر (iSagha): بيع وشرا لكل عيار + الفضة. لو وقعت، بنكمّل بالأسعار العالمية.
     try {
@@ -2721,7 +2745,7 @@ function savingsAdviceCard(fam, t) {
         gramRow('٢١', g21) +
         gramRow('١٨', g18) +
         calc +
-        `<div class="mut" style="margin-top:6px">أسعار السبائك من BTC${(savingsPrice() || {}).btc && savingsPrice().btc.readAt ? ' · قرأتها ' + esc(savingsAgo(new Date(savingsPrice().btc.readAt).getTime())) : ''}</div>`;
+        `<div class="mut" style="margin-top:6px">أسعار السبائك من مركز تجارة السبائك (BTC)${(savingsPrice() || {}).btc && savingsPrice().btc.readAt ? ' · قرأتها ' + esc(savingsAgo(new Date(savingsPrice().btc.readAt).getTime())) : ''}</div>`;
     } else {
       bars = `<div class="alert-banner">لسه مجبتش أسعار السبائك من BTC. دوس «حدّث» في كارت السعر — مش هحسبلك سبايك بأرقام مخترعة.</div>`;
     }
@@ -2767,7 +2791,8 @@ function vSavings(fam, items) {
 
   const frozenP = t.goldP + t.silverP;
   let h = `<div class="card hero">
-    <small>إجمالي المدخرات</small>
+    <small>فلوسك المحوّشة</small>
+    <div style="font-size:11.5px;opacity:.85;margin-top:2px">اللي بتحوّشه بنفسك، مش اللي فضل في الشهر</div>
     <div class="big" style="color:#7CF7B0">${fmtExact(t.totalP)}</div>
     <div style="display:flex;gap:8px;margin-top:12px">
       <div style="flex:1;background:rgba(255,255,255,.16);border-radius:14px;padding:9px 8px;text-align:center">
@@ -2821,7 +2846,7 @@ function vSavings(fam, items) {
       const btcAgeMs = btcSell.readAt ? (Date.now() - new Date(btcSell.readAt).getTime()) : Infinity;
       const btcOld = btcAgeMs > 30 * 60000;
       h += `<div class="card"><h2>💵 حاسبة البيع — اللي هتقبضه لو بعت</h2>
-        <div class="mut" style="margin-bottom:8px">أسعار BTC Buys: السعر اللي BTC بتشتري بيه منك، بنفس قراءة السعر اللي فوق.</div>
+        <div class="mut" style="margin-bottom:8px">مركز تجارة السبائك (BTC) — السعر اللي بيشتري بيه منك، بنفس قراءة السعر اللي فوق.</div>
         <div class="row"><select id="sav-sell-size">${sellSizes.map(sz => `<option value="${sz}"${sz === size ? ' selected' : ''}>سبيكة ${sizeLbl(sz)} جرام — ${fmtExact(toPiasters(b[String(sz)].buy))}</option>`).join('')}</select>
         <input id="sav-sell-qty" type="number" min="0" step="1" inputmode="numeric" value="${qty}" style="max-width:90px"></div>
         <div class="li" style="padding:8px 0 0"><span class="sp">الإجمالي اللي هتقبضه</span><b style="color:var(--g)">${fmtExact(totalP)}</b></div>
@@ -2937,21 +2962,22 @@ function vPlan(fam, items) {
     if (recEditing && recEditing.endsOn) durOpts.push(['keep', 'سيبها زي ما هي (آخر مرة ' + dl(recEditing.endsOn) + ')']);
     durOpts.push(['open', 'لحد ما أنا أقول'], ['year', 'سنة (١٢ مرة)'], ['months', 'عدد شهور'], ['times', 'عدد مرات']);
     const durSel = (recEditing && recEditing.endsOn) ? 'keep' : 'open';
-    h += `<div class="card"><h2>${recEditing ? '✏️ عدّل المتكرر' : '🔁 ضيف مصروف بيتكرر'}</h2><div class="grid" style="gap:8px"><input id="r-title" placeholder="مثلاً: الإيجار أو باقة النت" value="${esc(recEditing ? recEditing.title : '')}"><div class="row"><input id="r-amt" type="text" inputmode="decimal" data-money placeholder="المبلغ (ج.م)" value="${recEditing ? num(fromPiasters(recEditing.amountP)) : ''}"><select id="r-freq">${['monthly', 'weekly', 'yearly'].map(f => `<option value="${f}"${(recEditing ? recEditing.freq : 'monthly') === f ? ' selected' : ''}>${recFreqLabel(f)}</option>`).join('')}</select></div><div class="row"><select id="r-cat">${activeCats.map(c => `<option value="${esc(c.id)}"${c.id === rCatId ? ' selected' : ''}>${esc(c.name)}</option>`).join('')}</select><select id="r-sub">${rSubs.map(s => `<option value="${esc(s)}"${s === rSub ? ' selected' : ''}>${esc(s)}</option>`).join('')}</select></div><div class="row"><select id="r-mem">${activeMems.map(m => `<option value="${esc(m.id)}"${m.id === rMem ? ' selected' : ''}>${esc(m.name)}</option>`).join('')}</select><input id="r-due" type="date" value="${recEditing ? recEditing.nextDueDate : today()}"></div><div class="row"><select id="r-dur">${durOpts.map(o => `<option value="${o[0]}"${o[0] === durSel ? ' selected' : ''}>${esc(o[1])}</option>`).join('')}</select><input id="r-dur-n" type="number" min="1" placeholder="العدد" style="display:none"></div></div><button type="button" class="go" id="addRecBtn" style="margin-top:10px">${recEditing ? 'حفظ التعديل' : 'إضافة'}</button>${recEditing ? '<button type="button" class="btn-sec" id="cancelRecEdit" style="margin-top:8px;width:100%">إلغاء التعديل</button>' : ''}</div>`;
+    h += `<div class="card"><h2>${recEditing ? '✏️ عدّل المتكرر' : '🔁 ضيف مصروف بيتكرر'}</h2><div class="grid" style="gap:8px"><input id="r-title" placeholder="مثلاً: الإيجار أو باقة النت" value="${esc(recEditing ? recEditing.title : '')}"><div class="row"><input id="r-amt" type="text" inputmode="decimal" data-money placeholder="المبلغ (ج.م)" value="${recEditing ? num(fromPiasters(recEditing.amountP)) : ''}"><select id="r-freq">${['monthly', 'weekly', 'yearly'].map(f => `<option value="${f}"${(recEditing ? recEditing.freq : 'monthly') === f ? ' selected' : ''}>${recFreqLabel(f)}</option>`).join('')}</select></div><div class="row"><select id="r-cat">${activeCats.map(c => `<option value="${esc(c.id)}"${c.id === rCatId ? ' selected' : ''}>${esc(c.name)}</option>`).join('')}</select><select id="r-sub">${rSubs.map(s => `<option value="${esc(s)}"${s === rSub ? ' selected' : ''}>${esc(s)}</option>`).join('')}</select></div><div class="row"><select id="r-mem">${activeMems.map(m => `<option value="${esc(m.id)}"${m.id === rMem ? ' selected' : ''}>${esc(m.name)}</option>`).join('')}</select><label class="mut" style="display:flex;align-items:center;gap:6px;flex:1">موعد ثابت (اختياري)<input id="r-due" type="date" value="${recEditing ? (recEditing.nextDueDate || '') : ''}"></label></div><div class="row"><select id="r-dur">${durOpts.map(o => `<option value="${o[0]}"${o[0] === durSel ? ' selected' : ''}>${esc(o[1])}</option>`).join('')}</select><input id="r-dur-n" type="number" min="1" placeholder="العدد" style="display:none"></div></div><div class="note" style="margin-top:8px">بالتاريخ الثابت هنبعت تذكير قبله بيومين. من غير تاريخ ثابت، سجّله وقت ما يحصل وهيتسجل بتاريخ اليوم من غير إشعار.</div><button type="button" class="go" id="addRecBtn" style="margin-top:10px">${recEditing ? 'حفظ التعديل' : 'إضافة'}</button>${recEditing ? '<button type="button" class="btn-sec" id="cancelRecEdit" style="margin-top:8px;width:100%">إلغاء التعديل</button>' : ''}</div>`;
     const recRow = (r) => {
-      const st = r.active === false ? '<b>متوقف</b>' : (r.nextDueDate <= today() ? `<span class="rec-due">مستني تأكيدك — معاده ${dl(r.nextDueDate)}</span>` : 'المعاد الجاي: ' + dl(r.nextDueDate));
+      const st = r.active === false ? '<b>متوقف</b>' : !r.nextDueDate ? '<span class="mut">من غير موعد ثابت، سجّله وقت ما يحصل</span>' : (r.nextDueDate <= today() ? `<span class="rec-due">مستني تأكيدك — معاده ${dl(r.nextDueDate)}</span>` : 'المعاد الجاي: ' + dl(r.nextDueDate) + ' · تذكير قبله بيومين');
       const endTxt = r.endsOn ? ` · آخر مرة: ${dl(r.endsOn)}` : '';
       const skipTxt = (state.recSkips && state.recSkips[r.id]) ? ` · اتخطى ${dl(state.recSkips[r.id])}` : '';
+      const dateAct = r.nextDueDate ? `<button type="button" class="btn-sec" data-clear-rec-date="${esc(r.id)}">إزالة التاريخ</button>` : '';
       const acts = r.active === false
         ? `<button type="button" class="btn-sec" data-resume-rec="${esc(r.id)}">▶️ شغّله تاني</button>`
         : `<button type="button" class="btn-ok" data-confirm-rec="${esc(r.id)}">أكّد وسجّل</button><button type="button" class="btn-sec" data-pause-rec="${esc(r.id)}">⏸️ إيقاف</button>`;
-      return `<div class="tx" style="flex-wrap:wrap;align-items:flex-start"><div class="sp"><div style="font-weight:700">${esc(r.title)} · ${fmtExact(r.amountP)}</div><div class="mut">${esc(r.catName)} · ${esc(r.subName || 'أخرى')} · ${esc(r.memName)} · ${st}${endTxt}${skipTxt}</div></div><div style="display:flex;gap:6px;flex-wrap:wrap;justify-content:flex-end;width:100%;margin-top:6px">${acts}<button type="button" class="btn-sec" data-edit-rec="${esc(r.id)}">✏️ تعديل</button><button type="button" class="btn-sec" data-end-rec="${esc(r.id)}">⏹ إنهاء</button></div></div>`;
+      return `<div class="tx" style="flex-wrap:wrap;align-items:flex-start"><div class="sp"><div style="font-weight:700">${esc(r.title)} · ${fmtExact(r.amountP)}</div><div class="mut">${esc(r.catName)} · ${esc(r.subName || 'أخرى')} · ${esc(r.memName)} · ${st}${endTxt}${skipTxt}</div></div><div style="display:flex;gap:6px;flex-wrap:wrap;justify-content:flex-end;width:100%;margin-top:6px">${acts}${dateAct}<button type="button" class="btn-sec" data-edit-rec="${esc(r.id)}">✏️ تعديل</button><button type="button" class="btn-sec" data-end-rec="${esc(r.id)}">⏹ إنهاء</button></div></div>`;
     };
     const liveRec = (fam.recurring || []).filter(r => r.active !== false);
     const stoppedRec = (fam.recurring || []).filter(r => r.active === false);
     const rcT = (fam.recurring || []).find(r => r.id === recConfirmId) || null;
     if (rcT) {
-      h += `<div class="card" style="border:2px solid var(--ac)"><h2>دفعت «${esc(rcT.title)}»؟</h2><div class="mut" style="margin-bottom:8px">المتكرر متسجل بـ${fmtExact(rcT.amountP)} · معاده ${dl(rcT.nextDueDate)}</div><div class="grid" style="gap:8px"><input id="rc-amt" type="text" inputmode="decimal" data-money value="${num(fromPiasters(rcT.amountP))}"><label class="mut" style="display:flex;align-items:center;gap:8px"><input type="checkbox" id="rc-upd" style="width:auto"> حدّث المبلغ للمرات الجاية</label></div><button type="button" class="go" id="rc-yes" style="margin-top:10px">تمام، سجّل</button><button type="button" class="btn-sec" id="rc-skip" style="margin-top:8px;width:100%">تخطي الشهر ده</button><button type="button" class="btn-sec" id="rc-cancel" style="margin-top:8px;width:100%">إلغاء</button></div>`;
+      h += `<div class="card" style="border:2px solid var(--ac)"><h2>دفعت «${esc(rcT.title)}»؟</h2><div class="mut" style="margin-bottom:8px">المتكرر متسجل بـ${fmtExact(rcT.amountP)} · ${rcT.nextDueDate ? 'معاده ' + dl(rcT.nextDueDate) : 'من غير موعد ثابت، هيتسجل بتاريخ اليوم'}</div><div class="grid" style="gap:8px"><input id="rc-amt" type="text" inputmode="decimal" data-money value="${num(fromPiasters(rcT.amountP))}"><label class="mut" style="display:flex;align-items:center;gap:8px"><input type="checkbox" id="rc-upd" style="width:auto"> حدّث المبلغ للمرات الجاية</label></div><button type="button" class="go" id="rc-yes" style="margin-top:10px">تمام، سجّل</button>${rcT.nextDueDate ? '<button type="button" class="btn-sec" id="rc-skip" style="margin-top:8px;width:100%">تخطي الشهر ده</button>' : ''}<button type="button" class="btn-sec" id="rc-cancel" style="margin-top:8px;width:100%">إلغاء</button></div>`;
     }
     h += `<div class="card"><h2>📅 مصاريف بتتكرر (لازم تأكيدك)</h2>${!liveRec.length ? `<div class="empty">مفيش مصاريف متكررة شغالة.</div>` : liveRec.map(recRow).join('')}${stoppedRec.length ? `<div class="mut" style="margin:14px 0 2px;font-weight:700">متوقفة (مش بتولّد حركات)</div>${stoppedRec.map(recRow).join('')}` : ''}</div>`;
   } else if (planSub === 'debts') {
@@ -2982,7 +3008,7 @@ function vMore(fam, p, P, items) {
   h += `<div class="card"><div class="li" style="padding:0"><h2 class="sp" style="margin:0">👤 الحساب</h2>${
     state.mode === 'cloud'
       ? `<button type="button" class="btn-sec" id="logoutTopBtn">تسجيل الخروج</button>`
-      : `<button type="button" class="btn-sec" id="goCloudTopBtn">دخول بحساب السحابة</button>`
+      : `<button type="button" class="btn-sec" id="goCloudTopBtn">دخول بحسابك</button>`
   }</div></div>`;
 
   if (moreSub === 'reports') {
@@ -3008,9 +3034,9 @@ function vMore(fam, p, P, items) {
   if (moreSub === 'fam') {
     const owner = isOwner(), pendingInvs = fam.invitations.filter(i => i.status === 'pending');
     return h + `<div class="card"><h2>👤 الحساب والوضع الحالي</h2>
-      <p class="mut">المستخدم: <b>${esc(activeUser().name)}</b> · العيلة: <b>${esc(fam.name)}</b> · الوضع: <b>${state.mode === 'cloud' ? 'متصل بالسحابة (Supabase)' : 'محلي أوفلاين'}</b></p>
+      <p class="mut">المستخدم: <b>${esc(activeUser().name)}</b> · العيلة: <b>${esc(fam.name)}</b> · الوضع: <b>${state.mode === 'cloud' ? 'متزامن مع عيلتك' : 'شغّال على الموبايل'}</b></p>
       <div style="display:flex;gap:8px;flex-wrap:wrap">
-        ${state.mode === 'cloud' ? `<button type="button" class="btn-sec" id="logoutBtn">تسجيل الخروج</button>` : `<button type="button" class="btn-sec" id="goCloudBtn">دخول بحساب السحابة (Supabase)</button>`}
+        ${state.mode === 'cloud' ? `<button type="button" class="btn-sec" id="logoutBtn">تسجيل الخروج</button>` : `<button type="button" class="btn-sec" id="goCloudBtn">دخول بحسابك</button>`}
       </div></div>
       <div class="card"><h2>🔗 كود دعوة العيلة: ${esc(fam.inviteCode)}</h2><button type="button" class="btn-sec" id="copyInvBtn">انسخ الكود</button></div>
       ${owner ? `<div class="card"><h2>🔔 طلبات الانضمام (${pendingInvs.length})</h2>${!pendingInvs.length ? `<div class="mut">مفيش طلبات مستنية موافقتك دلوقتي.</div>` : pendingInvs.map(inv => `<div class="li"><span class="sp"><b>${esc(inv.name)}</b></span><button type="button" class="btn-ok" data-inv-ok="${esc(inv.id)}">اقبل</button><button type="button" class="btn-no" data-inv-no="${esc(inv.id)}">ارفض</button></div>`).join('')}</div>` : ''}`;
@@ -3021,7 +3047,8 @@ function vMore(fam, p, P, items) {
   const pc = pinCfg();
   h += `<div class="card"><h2>🔒 قفل التطبيق</h2>
     <div class="mut">${pc ? 'مقفول برقم سري — بيتطلب كل ما تفتح التطبيق.' : 'مفيش قفل. حدّد رقم من ٤ لـ٦ أرقام عشان محدش يفتح التطبيق غيرك.'}</div>
-    <div class="add" style="margin-top:8px"><input id="pinNewInp" type="password" inputmode="numeric" maxlength="6" autocomplete="off" placeholder="${pc ? 'رقم جديد' : 'الرقم السري (٤–٦ أرقام)'}"><button type="button" id="pinSaveBtn">${pc ? 'غيّر' : 'حفظ'}</button></div>
+    <div class="add" style="margin-top:8px"><input id="pinNewInp" type="password" inputmode="numeric" maxlength="6" autocomplete="off" placeholder="${pc ? 'رقم جديد (٤–٦ أرقام)' : 'الرقم السري (٤–٦ أرقام)'}"><input id="pinConfirmInp" type="password" inputmode="numeric" maxlength="6" autocomplete="off" placeholder="كرّر الرقم"><button type="button" id="pinSaveBtn">${pc ? 'غيّر' : 'حفظ'}</button></div>
+    <div class="mut" style="margin-top:8px;line-height:1.7">⚠️ الرقم ده قفل شاشة بس — مش بيشفّر بياناتك، ومفيش طريقة تسترجعه من جوه التطبيق لو نسيته. لو نسيته: سجّل خروج وادخل تاني بحسابك، بياناتك هتفضل زي ما هي على السحابة. في الوضع اللي من غير حساب، الرقم مش بيتشال غير بمسح بيانات الموقع.</div>
     ${pc ? '<div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:8px"><button type="button" class="btn-sec" id="pinLockNowBtn">اقفل دلوقتي</button><button type="button" class="btn-sec" id="pinClearBtn">شيل القفل</button></div>' : ''}
   </div>`;
   h += `<div class="card"><h2>💾 نسخة احتياطية</h2>
@@ -3123,7 +3150,7 @@ function renderInner(preserveInput) {
   const qLen = state.syncQueue.length;
   nb.className = 'sync-pill' + (state.online ? '' : ' offline');
   // حالة الاتصال بس: online / offline — بتتغير من أحداث النت الحقيقية ومن أي طلب بيفشل
-  nb.textContent = state.online ? '● online' : '● offline';
+  nb.textContent = state.online ? 'متصل' : 'مش متصل';
 
   if (needsAuth) {
     if (!state.online && !state.cloudUser) { $('#view').innerHTML = vOfflineEmpty(); return; }
@@ -3662,13 +3689,16 @@ async function queryVoiceAI(transcript, draft) {
     if (draft.abort.signal.aborted) return {rows:null,error:'تم إلغاء طلب التحليل.'};
     if (!session?.access_token) return {rows:null,error:'جلسة الدخول غير متاحة.'};
     if (session.user?.id !== draft.userId) return {rows:null,error:'جلسة الدخول اتغيرت أثناء التحليل.'};
-    const categories = draft.catalog.map(c => ({label:c.label, items:c.pairs.map(i => i.label)}));
+    const categories = draft.catalog.slice(0, 6).map(c => ({label:c.label, items:c.pairs.map(i => i.label)}));
     const result = await fetch(SUPABASE_URL + '/functions/v1/parse-voice-v2', {
       method:'POST', signal:draft.abort.signal, cache:'no-store', redirect:'error',
       headers:{authorization:'Bearer ' + session.access_token, apikey:SUPABASE_KEY, 'content-type':'application/json'},
       body:JSON.stringify({transcript, categories}),
     });
-    if (!result.ok) return {rows:null,error:'خدمة التحليل رجعت HTTP ' + result.status + '.'};
+    if (result.status === 503 || result.status === 504) return {rows:null,error:'خدمة التحليل مش متاحة دلوقتي، جرّب تاني بعد شوية أو أكتبها بنفسك.'};
+    if (result.status === 400 || result.status === 422) return {rows:null,error:'خدمة التحليل مش قادرة تفهم الجملة دي دلوقتي، جرّب صيغة تانية أو أكتبها بنفسك.'};
+    if (result.status === 401 || result.status === 403) return {rows:null,error:'جلسة الدخول محتاجة تحديث، سجّل خروج وادخل تاني، أو أكتبها بنفسك.'};
+    if (!result.ok) return {rows:null,error:'خدمة التحليل مش شغالة دلوقتي، جرّب تاني أو أكتبها بنفسك.'};
     let payload;
     try { payload = await result.json(); }
     catch (_) { return {rows:null,error:'رد خدمة التحليل مش JSON صالح.'}; }
@@ -4345,8 +4375,11 @@ document.addEventListener('click', async e => {
   else if (b.id === 'backupCsvBtn') exportCSV(fam.tx.filter(t => !t.deletedAt));
   else if (b.id === 'pinSaveBtn') {
     const v = ($('#pinNewInp') && $('#pinNewInp').value || '').trim();
+    const v2 = ($('#pinConfirmInp') && $('#pinConfirmInp').value || '').trim();
     if (!/^\d{4,6}$/.test(v)) { toast('الرقم لازم يكون من ٤ لـ٦ أرقام', 'err'); return; }
-    await pinSet(v); render(false); toast('اتحفظ الرقم — التطبيق بقى مقفول بيه', 'ok');
+    if (!v2) { toast('كرّر الرقم في الخانة التانية عشان نتأكد', 'err'); return; }
+    if (v !== v2) { toast('الرقمين مش زي بعض — اكتبهم تاني', 'err'); return; }
+    await pinSet(v); render(false); toast('اتحفظ الرقم — التطبيق بقى مقفول بيه. لو نسيته: سجّل خروج وادخل تاني', 'ok');
   }
   else if (b.id === 'pinClearBtn') { pinClear(); render(false); toast('اتشال القفل', 'ok'); }
   else if (b.id === 'pinLockNowBtn') { pinSession = false; render(false); }
@@ -4363,7 +4396,13 @@ document.addEventListener('click', async e => {
   }
   else if (b.id === 'pinForgotBtn') {
     const err = $('#pinErr');
-    if (err) err.innerHTML = 'الرقم ده قفل شاشة بس، وبياناتك مش متشفرة بيه. لو نسيته: في وضع السحابة اعمل خروج وادخل تاني بحسابك، وفي الوضع المحلي الرقم مش بيتشال غير بمسح بيانات الموقع.';
+    if (err) err.innerHTML = 'الرقم ده قفل شاشة بس، وبياناتك مش متشفرة بيه ومش هتضيع. اضغط «افتح بحسابي» تحت: هنسجّل خروج من الحساب وتدخل تاني، والقفل بيتشال.' ;
+    const wrap = $('#pinForgotWrap'); if (wrap) wrap.hidden = false;
+  }
+  else if (b.id === 'pinRecoverBtn') {
+    if (sb) await sb.auth.signOut();
+    pinClear(); state.cloudUser = null; state.cloudFamily = null; setupMode = 'choose'; authMode = 'login';
+    saveCache(); render(false); toast('اتشال القفل — ادخل بحسابك تاني', 'ok');
   }
   else if (b.id === 'copyInvBtn') { if (navigator.clipboard) navigator.clipboard.writeText(fam.inviteCode).catch(() => {}); toast('اتنسخ الكود: ' + fam.inviteCode, 'ok'); }
   else if (d.invOk || d.invNo) {
@@ -4378,7 +4417,7 @@ document.addEventListener('click', async e => {
   else if (d.ty && !voiceHold) { clearVoiceDraft(); setTy(d.ty); }
   else if (d.edit) { const item = fam.tx.find(x => x.id === d.edit); if (item) openSheet(item); }
   else if (d.del) {
-    if (!b.dataset.sure) { b.dataset.sure = '1'; b.classList.add('danger'); b.textContent = 'متأكد؟'; setTimeout(() => { b.dataset.sure = ''; b.classList.remove('danger'); b.textContent = '✕'; }, 2500); return; }
+    if (!b.dataset.sure) { b.dataset.sure = '1'; b.classList.add('danger'); b.classList.add('sure'); b.textContent = 'متأكد؟'; setTimeout(() => { b.dataset.sure = ''; b.classList.remove('danger'); b.classList.remove('sure'); b.textContent = '✕'; }, 3500); return; }
     if (state.mode === 'cloud' && sb) { fam.tx = fam.tx.filter(t => t.id !== d.del); saveCache(); render(false); await cloudWriteThenSync({ table: 'transactions', op: 'update', payload: { deleted_at: new Date().toISOString() }, match: [['id', d.del]] }, 'اتمسحت على الموبايل وهتتمسح من السحابة لما النت يرجع'); }
     else { fam.tx = fam.tx.filter(t => t.id !== d.del); saveCache(); render(false); }
     toast('اتمسحت الحركة', 'ok');
@@ -4392,7 +4431,7 @@ document.addEventListener('click', async e => {
     const subObj = (catObj && Array.isArray(catObj.subList)) ? catObj.subList.find(s => s.name === subName && s.id) : null;
     const subId = subObj ? subObj.id : null;
     const memId = $('#r-mem').value, memObj = fam.members.find(m => m.id === memId);
-    const due = $('#r-due').value || today();
+    const due = $('#r-due').value || null;
     const durKind = ($('#r-dur') && $('#r-dur').value) || 'open';
     const durN = parseInt((($('#r-dur-n') && $('#r-dur-n').value) || '').trim(), 10);
     if (!title) { toast('اكتب اسم المصروف المتكرر', 'err'); return; }
@@ -4400,23 +4439,51 @@ document.addEventListener('click', async e => {
     if (!memObj) { toast('ضيف فرد عيلة الأول من الإعدادات', 'err'); return; }
     if (durKind !== 'open' && durKind !== 'keep' && !(durN > 0)) { toast('اكتب عدد صح للمدة، أو اختار «لحد ما أنا أقول»', 'err'); return; }
     const recEditing = (fam.recurring || []).find(r => r.id === recEditId) || null;
-    const endsOn = durKind === 'keep' ? (recEditing ? recEditing.endsOn : null)
+    if (!due && durKind !== 'open' && !(recEditing && recEditing.nextDueDate)) { toast('من غير تاريخ ثابت، اختار مدة «لحد ما أنا أقول» أو أضف تاريخًا', 'err'); return; }
+    const endsOn = !due ? null : durKind === 'keep' ? (recEditing ? recEditing.endsOn : null)
       : durKind === 'open' ? null : recEndsOn(due, freq, durKind, durN);
     if (recEditing) {
+      const oldDueDate = recEditing.nextDueDate;
       Object.assign(recEditing, { title, amountP, freq, catId, catName: catObj ? catObj.name : 'أخرى', subId, subName, memId, memName: memObj.name, nextDueDate: due, endsOn });
+      if (!due && state.recNotified) delete state.recNotified[recEditing.id];
       recEditId = null; saveCache(); render(false);
-      toast('اتحفظ تعديل المتكرر', 'ok');
+      toast(due ? 'اتحفظ تعديل المتكرر وميعاده ' + dl(due) : 'اتحفظ تعديل المتكرر من غير موعد ثابت', 'ok');
+      if (due) askNotificationPermission();
       await writeRecurring('update', { title, amount_piasters: amountP, category_id: catId || null, subcategory_id: subId, member_id: memId, frequency: freq, next_due_date: due, ends_on: endsOn }, [['id', recEditing.id]], 'التعديل اتحفظ على الموبايل وهيتـرفع لما النت يرجع');
+      if (due && oldDueDate !== due) checkRecurringReminders();
       return;
     }
     const rec = { id: uuid(), title, amountP, catId, catName: catObj ? catObj.name : 'أخرى', subId, subName, memId, memName: memObj.name, freq, nextDueDate: due, endsOn, active: true };
     fam.recurring.push(rec); saveCache(); render(false);
-    toast('اتضاف — هنفكّرك في ' + dl(due), 'ok');
-    askNotificationPermission();
-    await writeRecurring('insert', { id: rec.id, family_id: fam.id, title, type: 'out', amount_piasters: amountP, category_id: catId || null, subcategory_id: subId, member_id: memId, frequency: freq, next_due_date: due, requires_confirmation: true, is_active: true, created_by: state.cloudUser.id, ends_on: endsOn }, null, 'اتحفظ على الموبايل وهيتـرفع لما النت يرجع');
+    toast(due ? 'اتضاف — هنبعتلك تذكير قبل الموعد بيومين' : 'اتضاف من غير موعد ثابت — سجّله وقت ما يحصل، بتاريخ اليوم ومن غير إشعار', 'ok');
+    if (due) askNotificationPermission();
+    const queueBefore = (state.syncQueue || []).length;
+    const writeOk = await writeRecurring('insert', { id: rec.id, family_id: fam.id, title, type: 'out', amount_piasters: amountP, category_id: catId || null, subcategory_id: subId, member_id: memId, frequency: freq, next_due_date: due, requires_confirmation: true, is_active: true, created_by: state.cloudUser.id, ends_on: endsOn }, null, 'اتحفظ على الموبايل وهيتـرفع لما النت يرجع');
+    if (!writeOk && state.mode === 'cloud' && sb && (state.syncQueue || []).length === queueBefore) {
+      fam.recurring = fam.recurring.filter(x => x.id !== rec.id); saveCache(); render(false);
+    }
+    if (due) checkRecurringReminders();
   }
   else if (b.id === 'cancelRecEdit') { recEditId = null; render(false); }
   else if (d.editRec) { recEditId = d.editRec; render(false); scrollTo(0, 0); }
+  else if (d.clearRecDate) {
+    const r = (fam.recurring || []).find(x => x.id === d.clearRecDate); if (!r || !r.nextDueDate) return;
+    const oldDate = r.nextDueDate, oldEnds = r.endsOn, oldNotified = state.recNotified && state.recNotified[r.id];
+    r.nextDueDate = null; r.endsOn = null;
+    if (state.recNotified) delete state.recNotified[r.id];
+    if (recEditId === r.id) recEditId = null;
+    saveCache(); render(false);
+    toast('اتشال التاريخ الثابت. الحركة الجاية هتتسجل بتاريخ العملية ومن غير إشعار.', 'ok');
+    if (state.mode === 'cloud' && sb) {
+      const queueBefore = (state.syncQueue || []).length;
+      const ok = await writeRecurring('update', { next_due_date: null, ends_on: null }, [['id', r.id], ['family_id', fam.id]], 'إزالة التاريخ اتحفظت على الموبايل وهتترفع لما النت يرجع');
+      if (!ok && (state.syncQueue || []).length === queueBefore) {
+        r.nextDueDate = oldDate; r.endsOn = oldEnds;
+        if (oldNotified) { state.recNotified = state.recNotified || {}; state.recNotified[r.id] = oldNotified; }
+        saveCache(); render(false);
+      }
+    }
+  }
   else if (d.pauseRec) {
     const r = (fam.recurring || []).find(x => x.id === d.pauseRec); if (!r) return;
     r.active = false; saveCache(); render(false);
@@ -4737,6 +4804,7 @@ function afterBoot() {
   try { announceBudgetAlerts(); } catch (e) { console.error('[alerts]', e); }
   try { checkRecurringReminders(); } catch (e) { console.error('[recurring]', e); }
   document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') { render(false); checkRecurringReminders(); } });
+  if (!window.__recurringReminderInterval) window.__recurringReminderInterval = setInterval(() => { try { checkRecurringReminders(); } catch (e) { console.error('[recurring]', e); } }, 60 * 60 * 1000);
   bindVoiceHold();
 }
 
@@ -4811,4 +4879,5 @@ function ownerNameOf(fam) {
 </script>
 </body>
 </html>
+
 
