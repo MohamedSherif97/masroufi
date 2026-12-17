@@ -20,13 +20,34 @@
 // في <head> لوحده عشان أي خطأ بعد كده ميمنعوش.
 if ('serviceWorker' in navigator) {
   try {
-    navigator.serviceWorker.register('./sw.js').then(function (reg) { try { reg.update(); } catch (_) {} }).catch(function () {});
-    // لما نسخة جديدة تاخد السيطرة، بنعمل reload واحد بس عشان الصفحة تشتغل بالكود الجديد
-    var hadSW = !!navigator.serviceWorker.controller, swReloaded = false;
+    navigator.serviceWorker.register('./sw.js').then(function (reg) {
+      try { reg.update(); } catch (_) {}
+      // نسخة جديدة جاهزة؟ بنعرض «في تحديث — اضغط للتحديث» بدل ما نعمل reload قسري
+      function offer(worker) {
+        if (!worker) return;
+        worker.addEventListener('statechange', function () {
+          if (worker.state === 'installed' && navigator.serviceWorker.controller) {
+            try { window.__swUpdateReady = true; if (typeof window.onSwUpdateReady === 'function') window.onSwUpdateReady(); } catch (_) {}
+          }
+        });
+      }
+      if (reg.waiting && navigator.serviceWorker.controller) {
+        try { window.__swUpdateReady = true; if (typeof window.onSwUpdateReady === 'function') window.onSwUpdateReady(); } catch (_) {}
+      }
+      reg.addEventListener('updatefound', function () { offer(reg.installing); });
+    }).catch(function () {});
+    // المستخدم داس «حدّث»: بنقول للنسخة الجديدة تاخد السيطرة، والـcontrollerchange بيعمل reload مرة واحدة
+    var swReloading = false;
     navigator.serviceWorker.addEventListener('controllerchange', function () {
-      if (!hadSW || swReloaded) return;
-      swReloaded = true; location.reload();
+      if (swReloading) return;
+      swReloading = true; location.reload();
     });
+    window.__swApplyUpdate = function () {
+      return navigator.serviceWorker.getRegistration().then(function (reg) {
+        if (reg && reg.waiting) { reg.waiting.postMessage('SKIP_WAITING'); return true; }
+        location.reload(); return false;
+      }).catch(function () { location.reload(); return false; });
+    };
   } catch (e) {}
 }
 
@@ -616,6 +637,15 @@ function isWriteAction(b, d) {
   for (let i = 0; i < WRITE_DATA_KEYS.length; i++) if (d && d[WRITE_DATA_KEYS[i]] !== undefined) return true;
   return false;
 }
+// بانر «في تحديث» — بديل الـreload القسري: النسخة الجديدة بتستنى المستخدم يدوس
+function swUpdateBanner() {
+  if (!window.__swUpdateReady) return '';
+  return `<div class="card" style="border-right:4px solid #16a34a;background:#eafaf0;color:#0a6b3d;font-weight:700;line-height:1.7;margin-bottom:10px;display:flex;justify-content:space-between;align-items:center;gap:10px">
+    <span>🔄 فيه نسخة جديدة من مصروفي جاهزة.</span>
+    <button type="button" id="swUpdateBtn" class="go" style="flex:0 0 auto;padding:8px 16px;margin:0">حدّث</button>
+  </div>`;
+}
+window.onSwUpdateReady = function () { try { render(false); } catch (_) {} };
 function readOnlyBanner() {
   if (!readOnlyNow()) return '';
   return `<div class="card" style="border-right:4px solid var(--w);background:var(--ws);color:#7a5b00;font-weight:700;line-height:1.7;margin-bottom:10px">
@@ -3564,7 +3594,7 @@ function renderInner(preserveInput) {
   if (planBtn) planBtn.classList.toggle('has-rec', showApp && (dueRecurring(activeFamily()).length > 0 || recurringSoon(activeFamily()).length > 0));
 
   if (preserveInput && document.activeElement && document.activeElement.closest('#view')) return;
-  $('#view').innerHTML = readOnlyBanner() + (voiceItems && voiceItems.length && activeFamily().id === voiceFamilyId ? voiceCardHtml() : '') + (tab === 'sum' ? vSum(fam, p, P, items) : tab === 'log' ? vLog(fam, items) : tab === 'plan' ? vPlan(fam, items) : vMore(fam, p, P, items));
+  $('#view').innerHTML = swUpdateBanner() + readOnlyBanner() + (voiceItems && voiceItems.length && activeFamily().id === voiceFamilyId ? voiceCardHtml() : '') + (tab === 'sum' ? vSum(fam, p, P, items) : tab === 'log' ? vLog(fam, items) : tab === 'plan' ? vPlan(fam, items) : vMore(fam, p, P, items));
   bindDynamicInputs();
 }
 
@@ -4638,6 +4668,7 @@ document.addEventListener('toggle', e => {
 document.addEventListener('click', async e => {
   const b = e.target.closest('button'); if (!b) return;
   const d = b.dataset, fam = activeFamily();
+  if (b.id === 'swUpdateBtn') { if (typeof window.__swApplyUpdate === 'function') await window.__swApplyUpdate(); return; }
   // وضع القراءة بس: بنمنع الكتابة قبل ما تحصل، والرسالة بتقول السبب
   if (readOnlyNow() && isWriteAction(b, d)) { toast(READONLY_MSG, 'err'); return; }
   if (d.t === 'sav') { tab = 'plan'; planSub = 'savings'; render(false); scrollTo(0, 0); savingsOpen(); }

@@ -1,11 +1,15 @@
-const CACHE_NAME = 'masroufi-cache-v109';
+const CACHE_NAME = 'masroufi-cache-v110';
 const ASSETS = ['./index.html', './manifest.json', './supabase.min.js', './icon-192.png', './icon-512.png', './icon-512-maskable.png', './apple-touch-icon-180.png', './favicon-32.png'];
 // لو الشبكة علّقت (نت ضعيف أو سيرفر نايم) منستناش أكتر من كده وبنفتح من الكاش
 const SHELL_TIMEOUT = 4000;
 
 // بناخد السيطرة على طول، والتحميل المسبق للأصول بيكمل في الخلفية — أول فتح مش بيستنى الـ8 ملفات
+// مش بناخد السيطرة لوحدنا: بنستنى المستخدم يدوس «حدّث» (رسالة SKIP_WAITING) —
+// عشان مفيش reload قسري يقفل التاب، وفي نفس الوقت يعرف إن فيه نسخة جديدة
+self.addEventListener('message', event => {
+  if (event.data === 'SKIP_WAITING') self.skipWaiting();
+});
 self.addEventListener('install', event => {
-  self.skipWaiting();
   event.waitUntil(
     caches.open(CACHE_NAME)
       .then(cache => Promise.all(ASSETS.map(a => cache.add(a).catch(() => {}))))
