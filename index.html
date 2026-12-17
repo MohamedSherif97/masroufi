@@ -4191,7 +4191,11 @@ document.addEventListener('click', async e => {
     if (error) {
       console.error('[join]', error.message);
       const m = error.message || '';
-      toast(/code|invite|كود/i.test(m) ? 'الكود مش صح أو مش موجود — اتأكد منه وجرب تاني' : m, 'err');
+      toast(/already/i.test(m) ? 'انت عضو في العيلة دي بالفعل'
+        : /code|invite|كود|not found|no rows/i.test(m) ? 'الكود مش صح أو مش موجود — اتأكد منه وجرب تاني'
+        : /pending|waiting/i.test(m) ? 'طلبك لسه مستني موافقة صاحب العيلة'
+        : /network|fetch|timeout/i.test(m) ? 'النت مش واصل — جرب تاني لما الشبكة ترجع'
+        : m, 'err');
       return;
     }
     setupMode = 'waiting';
