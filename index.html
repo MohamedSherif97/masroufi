@@ -3698,7 +3698,8 @@ async function queryVoiceAI(transcript, draft) {
     });
     if (result.status === 503 || result.status === 504) return {rows:null,error:'خدمة التحليل مش متاحة دلوقتي، جرّب تاني بعد شوية أو أكتبها بنفسك.'};
     if (result.status === 400 || result.status === 422) return {rows:null,error:'خدمة التحليل مش قادرة تفهم الجملة دي دلوقتي، جرّب صيغة تانية أو أكتبها بنفسك.'};
-    if (result.status === 401 || result.status === 403) return {rows:null,error:'جلسة الدخول محتاجة تحديث، سجّل خروج وادخل تاني، أو أكتبها بنفسك.'};
+    if (result.status === 401) return {rows:null,error:'جلسة الدخول محتاجة تحديث، سجّل خروج وادخل تاني، أو أكتبها بنفسك.'};
+    if (result.status === 403) return {rows:null,error:'خدمة التحليل مش متاحة من النسخة دي من التطبيق، أكتبها بنفسك دلوقتي.'};
     if (!result.ok) return {rows:null,error:'خدمة التحليل مش شغالة دلوقتي، جرّب تاني أو أكتبها بنفسك.'};
     let payload;
     try { payload = await result.json(); }
