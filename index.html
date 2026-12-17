@@ -2067,19 +2067,19 @@ function vSavings(fam, items) {
   const frozenP = t.goldP + t.silverP;
   let h = `<div class="card hero">
     <small>إجمالي المدخرات</small>
-    <div class="big">${fmtExact(t.totalP)}</div>
+    <div class="big" style="color:#7CF7B0">${fmtExact(t.totalP)}</div>
     <div style="display:flex;gap:8px;margin-top:12px">
       <div style="flex:1;background:rgba(255,255,255,.16);border-radius:14px;padding:9px 8px;text-align:center">
         <div style="font-size:11.5px;opacity:.9">مجمّد</div>
-        <div style="font-weight:800;font-size:16px;margin-top:2px">${fmtExact(frozenP)}</div>
+        <div style="font-weight:800;font-size:16px;margin-top:2px;color:#7CF7B0">${fmtExact(frozenP)}</div>
       </div>
       <div style="flex:1;background:rgba(255,255,255,.16);border-radius:14px;padding:9px 8px;text-align:center">
         <div style="font-size:11.5px;opacity:.9">سيولة${t.fxP ? ' (كاش + عملات)' : ''}</div>
-        <div style="font-weight:800;font-size:16px;margin-top:2px">${fmtExact(t.cashP + t.fxP)}</div>
+        <div style="font-weight:800;font-size:16px;margin-top:2px;color:#7CF7B0">${fmtExact(t.cashP + t.fxP)}</div>
       </div>
       ${t.otherP ? `<div style="flex:1;background:rgba(255,255,255,.16);border-radius:14px;padding:9px 8px;text-align:center">
         <div style="font-size:11.5px;opacity:.9">أصول تانية</div>
-        <div style="font-weight:800;font-size:16px;margin-top:2px">${fmtExact(t.otherP)}</div>
+        <div style="font-weight:800;font-size:16px;margin-top:2px;color:#7CF7B0">${fmtExact(t.otherP)}</div>
       </div>` : ''}
     </div>
     ${t.unpriced ? `<div class="mut" style="margin-top:8px;color:#fff;opacity:.9">⚠️ ${t.unpriced} حيازة من غير سعر — مش محسوبة فوق.</div>` : ''}
