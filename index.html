@@ -1818,11 +1818,12 @@ const SAVINGS_MOVE_LABEL = {
   init: 'بداية المدخرات', manual: 'تعديل السيولة', loan_out: 'استلاف من المدخرات',
   loan_repay: 'رد استلاف من المرتب', sweep: 'الشهر ده وفرت من القبض',
   debt_out: 'دين خارجي على حد تاني', debt_repay: 'رد دين خارجي من المرتب',
-  debt_pay: 'دفعة في دين عليّا', debt_collect: 'تحصيل فلوس سلّفتها'
+  debt_pay: 'دفعة في دين عليّا', debt_collect: 'تحصيل فلوس سلّفتها',
+  debt_lent: 'فلوس سلّفتها لحد', debt_borrowed: 'فلوس استلفتها'
 };
 // الحركات اللي بتغيّر السيولة بس. الديون الخارجية بتتسجل جانبها ومش بتلمس المدخرات.
 // دفعات الدين بتحرّك الكاش في الاتجاهين، وبتتسجل هنا كتحويل — مش مصروف.
-const SAVINGS_CASH_KINDS = ['init', 'manual', 'loan_out', 'loan_repay', 'sweep', 'debt_pay', 'debt_collect'];
+const SAVINGS_CASH_KINDS = ['init', 'manual', 'loan_out', 'loan_repay', 'sweep', 'debt_pay', 'debt_collect', 'debt_lent', 'debt_borrowed'];
 // آراء منشورة عن سوق الذهب والفضة (مصادر حقيقية بتاريخها ولينكها).
 // مفيش توصية من عندنا: بنعرض اللي المصادر قالته، والخلاصة بتتحسب من عددهم.
 const SAVINGS_VIEWS = [
@@ -4736,6 +4737,12 @@ document.addEventListener('click', async e => {
     const due = $('#d-due').value || today();
     if (!person) { toast('اكتب اسم الشخص', 'err'); return; }
     if (!(totalP > 0)) { toast('اكتب مبلغ صح أكبر من صفر', 'err'); return; }
+    // السلف مش مصروف: تسليف = كاش ينزل، استلاف = كاش يزيد. المصروف العادي بيفضل على wallet لوحده.
+    await savingsAddMove(fam, {
+      kind: dir === 'lent' ? 'debt_lent' : 'debt_borrowed',
+      amountP: dir === 'lent' ? -totalP : totalP,
+      note: (dir === 'lent' ? 'سلّفت: ' : 'استلفت من: ') + person
+    });
     if (state.mode === 'cloud' && sb) { const newDebtId = uuid(); fam.debts.push({ id: newDebtId, direction: dir, person, totalP, paidP: 0, date: today(), dueDate: due }); saveCache(); render(false); await cloudWriteThenSync({ table: 'debts', op: 'insert', payload: { id: newDebtId, family_id: fam.id, direction: dir, person_name: person, total_piasters: totalP, debt_date: today(), due_date: due, created_by: state.cloudUser.id, updated_by: state.cloudUser.id } }, 'اتحفظ على الموبايل وهيتـرفع لما النت يرجع'); }
     else { fam.debts.push({ id: uuid(), direction: dir, person, totalP, paidP: 0, date: today(), dueDate: due }); saveCache(); render(false); }
   }
