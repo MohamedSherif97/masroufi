@@ -2289,7 +2289,9 @@ function savingsZakatCalc(fam, t) {
   const zakatP = reached ? Math.round(baseP * 0.025) : 0;
   // الحول بيتحسب من تاريخ بلوغ النصاب اللي بيسجله هو — مش من تاريخ شراء أي حيازة.
   // الدفعة الأخيرة («دفعت الزكاة») بتبدأ حول جديد من تاريخها لو هي الأحدث.
-  let hawlStart = cfg.nisabFrom;
+  // لو كل الحيازات لها تاريخ شراء، الحول يبدأ من آخر شراء — من غير ما نسأله.
+  const hawlFromOwned = !cfg.nisabFrom && missingOwned === 0 && !!latestOwned;
+  let hawlStart = cfg.nisabFrom || (hawlFromOwned ? latestOwned : null);
   if (hawlStart && cfg.paidAt && cfg.paidAt > hawlStart) hawlStart = cfg.paidAt;
   let hawlEnd = null, daysLeft = null;
   if (hawlStart) {
@@ -2300,7 +2302,7 @@ function savingsZakatCalc(fam, t) {
   // نصاب كل عيار بالجرام = ٨٥ جم دهب خالص ÷ نسبة العيار
   const nisabG = {};
   ['24', '22', '21', '18'].forEach(k => { nisabG[k] = Math.round((ZAKAT_GOLD_NISAB_G * 24 / Number(k)) * 100) / 100; });
-  return { cfg, p24, pAg, goldP, silverP: t.silverP, cashP, otherP: t.otherP, baseP, nisabGoldP, nisabSilverP, nisabP, reached, zakatP, hawlStart, hawlEnd, daysLeft, byKarat, jewelP, jewelG, nisabG, needsNisab: reached && !cfg.nisabFrom };
+  return { cfg, p24, pAg, goldP, silverP: t.silverP, cashP, otherP: t.otherP, baseP, nisabGoldP, nisabSilverP, nisabP, reached, zakatP, hawlStart, hawlEnd, daysLeft, byKarat, jewelP, jewelG, nisabG, hawlFromOwned, missingOwned, needsNisab: reached && !hawlStart };
 }
 function savingsZakatCard(fam, t) {
   const z = savingsZakatCalc(fam, t);
@@ -2319,6 +2321,7 @@ function savingsZakatCard(fam, t) {
   let h = `<div class="card"><h2>🕌 الزكاة</h2>
     ${due ? `<div style="color:var(--g);font-size:28px;font-weight:800;margin:2px 0">${fmtExact(z.zakatP)}</div><div class="mut" style="margin-bottom:6px">الزكاة المفروضة</div>` : `<div style="font-weight:700;font-size:15px">${line}</div>`}`;
   if (due) h += `<button type="button" class="btn-sec" id="savZakatPaid" style="width:100%;margin-top:8px">دفعت الزكاة</button>`;
+  if (z.hawlFromOwned) h += `<div class="mut" style="margin-top:6px">الحول محسوب من آخر شراء في حيازاتك: ${dl(z.hawlStart)} — لو ده مش صح، حدّد التاريخ بإيدك.</div>`;
   if (z.needsNisab) {
     h += `<button type="button" class="btn-sec" id="zakatNisabBtn" style="width:100%;margin-top:8px">${state.zakatNisabOpen ? 'إخفاء' : 'حدّد التاريخ'}</button>`;
     if (state.zakatNisabOpen) {
@@ -2689,6 +2692,9 @@ async function savingsAddHolding(kind) {
     label: row.label || '', code: row.code || '', qty: row.qty || 0, amountP: row.amount_piasters || 0,
     createdAt: Date.now()
   });
+  // تاريخ الشراء (اختياري) — بيستخدم في حساب حول الزكاة بدل ما نسأله
+  const boughtOn = ($('#sav-bought') && $('#sav-bought').value) ? $('#sav-bought').value : null;
+  if (boughtOn && (kind === 'gold' || kind === 'silver')) savingsSetOwnedSince(fam, row.id, boughtOn);
   state.savAddOpen = false;
   saveCache(); render(false);
   if (state.mode === 'cloud' && sb && state.cloudFamily) {
@@ -3169,6 +3175,7 @@ function vSavings(fam, items) {
     <div id="sav-match-hint" class="mut" style="display:none"></div>
     <div id="sav-other-row" style="display:none"><input id="sav-other-val" type="text" inputmode="decimal" data-money placeholder="القيمة بالجنيه (يدوي)"></div>
     <input id="sav-label" maxlength="40" placeholder="وصف (اختياري) — مثلاً سبيكة ٥ جرام">
+    <div id="sav-bought-row"><input id="sav-bought" type="date" max="${today()}" aria-label="تاريخ الشراء (للزكاة)"></div>
     <select id="sav-purpose"><option value="ادخار">ادخار</option><option value="استثمار">استثمار</option><option value="تجارة">تجارة</option><option value="زينة">زينة</option></select>
   </div>
   <div class="row" style="margin-top:10px"><button type="button" class="go" id="savAddHolding">إضافة للمدخرات</button><button type="button" class="btn-sec" id="savAddCancel" style="flex:0 0 auto">إلغاء</button></div></div></details>`;
@@ -3555,6 +3562,8 @@ function bindDynamicInputs() {
     if (goldRow) goldRow.style.display = (v === 'gold' || v === 'silver') ? '' : 'none';
     if (purity) purity.style.display = v === 'silver' ? '' : 'none';
     if (assetRow) assetRow.style.display = v === 'asset' ? '' : 'none';
+    const boughtRow = $('#sav-bought-row');
+    if (boughtRow) boughtRow.style.display = (v === 'gold' || v === 'silver') ? '' : 'none';
     if (labelInp) labelInp.style.display = v === 'asset' ? 'none' : '';
     refreshAssetHint();
   };
