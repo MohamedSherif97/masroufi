@@ -1647,6 +1647,35 @@ async function savingsEnsureInit(fam) {
   // صف بداية بصفر: منه بنعرف من امتى نبدأ نحوّل فوايض الفترات
   await savingsAddMove(fam, { kind: 'init', amountP: 0, note: 'بداية تتبع المدخرات' });
 }
+// «قبض جمعية»: دخل من نوع جمعية + ينزل السيولة على طول (مش من فلوس الشهر)
+async function savingsAddGam3eya() {
+  const fam = activeFamily();
+  if (!fam) return;
+  const amt = numVal('#sav-gam-amt');
+  if (!(amt > 0)) { toast('اكتب مبلغ الجمعية', 'err'); return; }
+  const amountP = toPiasters(amt);
+  const note = (($('#sav-gam-note') || {}).value || '').trim();
+  const date = today();
+  const mem = fam.members[0] || {};
+  const idem = uuid();
+  fam.tx.push({
+    id: uuid(), idempotencyKey: idem, type: 'in', amountP, mem: mem.name || '—', date,
+    note: note || 'قبض جمعية', ts: Date.now(), syncStatus: 'synced', sal: false, startsPeriod: false, src: 'جمعية'
+  });
+  if (state.mode === 'cloud' && sb && state.cloudFamily && state.cloudUser) {
+    const row = {
+      family_id: fam.id, type: 'in', amount_piasters: amountP, member_id: mem.id || null,
+      tx_date: date, note: note || 'قبض جمعية', is_salary: false, starts_new_period: false,
+      income_source: 'جمعية', idempotency_key: idem,
+      created_by: state.cloudUser.id, updated_by: state.cloudUser.id
+    };
+    await runCloudWrite({ table: 'transactions', op: 'insert', payload: row });
+  }
+  await savingsAddMove(fam, { kind: 'sweep', amountP, date, note: 'قبض جمعية' });
+  saveCache(); render(false);
+  toast('اتسجلت جمعية ' + fmt(amountP) + ' ونزلت على السيولة', 'ok');
+}
+
 async function savingsSetManualPrice() {
   const g21 = numVal('#sav-manual-gold');
   const s925 = numVal('#sav-manual-silver');
@@ -1760,7 +1789,8 @@ function savingsWalletP(fam) {
   const open = P.find(x => x.open) || P[0];
   if (!open) return 0;
   const items = itemsInPeriod(fam, open);
-  const incP = items.filter(t => t.type === 'in').reduce((a, t) => a + (t.amountP || 0), 0);
+  // دخل الجمعية بيتحوّل للسيولة على طول، فمش جزء من فلوس الشهر المتاحة (عشان مايتحسبش مرتين)
+  const incP = items.filter(t => t.type === 'in' && t.src !== 'جمعية').reduce((a, t) => a + (t.amountP || 0), 0);
   const outP = items.filter(t => t.type === 'out').reduce((a, t) => a + (t.amountP || 0), 0);
   // السداد في الفترة دي بيطلع من الفلوس اللي معاه برضه
   const s = savingsOf(fam);
@@ -2139,6 +2169,12 @@ function vSavings(fam, items) {
   </div>`;
 
   const walletP = savingsWalletP(fam);
+  h += `<div class="card"><h2>🎉 قبضت جمعية؟</h2>
+    <div class="mut" style="margin-bottom:8px">الفلوس بتتحسب دخل من نوع «جمعية» — منفصل عن المرتب في التقارير — وبتنزل على السيولة في المدخرات على طول.</div>
+    <div class="row"><input id="sav-gam-amt" type="text" inputmode="decimal" data-money placeholder="المبلغ اللي قبضته"><input id="sav-gam-note" maxlength="40" placeholder="ملاحظة (اختياري)"></div>
+    <button type="button" class="go" id="sav-gam-add" style="margin-top:8px">سجّل قبض الجمعية</button>
+  </div>`;
+
   h += `<div class="card"><h2>🤝 الاستلاف — أوتوماتيك</h2>
     <div class="li"><span class="sp">الفلوس اللي معاك دلوقتي</span><b style="color:${walletP < 0 ? 'var(--r)' : 'var(--g)'}">${walletP < 0 ? '−' + fmtExact(Math.abs(walletP)) : fmtExact(walletP)}</b></div>
     <div class="li"><span class="sp">متسلف من المدخرات</span><b>${fmtExact(t.loanP)}</b></div>
@@ -3450,6 +3486,7 @@ document.addEventListener('click', async e => {
       await cloudWriteThenSync({ op: 'rpc', rpcName: 'approve_family_invitation', rpcArgs: { p_invitation_id: d.invOk || d.invNo, p_approve: !!d.invOk } }, 'اتحفظ على الموبايل وهيتـرفع لما النت يرجع');
     }
   }
+  else if (b.id === 'sav-gam-add') { await savingsAddGam3eya(); }
   else if (b.id === 'flt-toggle') { state.logFilterOpen = !state.logFilterOpen; render(false); }
   else if (b.id === 'flt-clear') { filters = { q: '', type: 'all', mem: 'all', cat: 'all', sort: 'newest', from: '', to: '', min: '', max: '' }; render(false); }
   else if (d.ty && !voiceHold) { clearVoiceDraft(); setTy(d.ty); }
