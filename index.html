@@ -2264,7 +2264,7 @@ function vSavings(fam, items) {
   h += `<div class="card"><h2>🪙 اللي بتملكه</h2>`;
   const egP = savingsPrice() && savingsPrice().eg;
   if (!egP) h += `<div class="mut" style="margin-bottom:6px">مفيش قراءة ناجحة من أسعار المحلات — الأرقام دي من السوق العالمي.</div>`;
-  else if (savingsEgAgeMs() > SAVINGS_EG_STALE_MS) h += `<div class="mut" style="margin-bottom:6px">⚠️ أسعار المحلات من ${esc(savingsAgo(egP.fetchedAt))} — آخر قراءة ناجحة.</div>`;
+  else if (savingsEgAgeMs() > SAVINGS_EG_STALE_MS) h += `<div class="mut" style="margin-bottom:6px">⚠️ أسعار المحلات — آخر قراءة ناجحة ${esc(savingsAgo(egP.fetchedAt))}.</div>`;
   if (!s.holdings.length) h += `<div class="empty">لسه مضفتش ذهب ولا فضة.</div>`;
   else h += s.holdings.map(x => {
     const val = savingsHoldValueP(x, 'bid');
