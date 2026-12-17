@@ -1488,10 +1488,16 @@ function commitmentsCalc(fam, p) {
     debt.push({ key: k, title: 'قسط ' + (d.person || ''), date: d.dueDate || '', amountP: rem, catId: instCat ? instCat.id : null, catName: instCat ? instCat.name : null, subId: null, memId: null, hidden: paidOblHidden(fam, k, d.dueDate) });
   });
   const rows = rec.concat(debt).sort((a, b) => String(a.date || '9999').localeCompare(String(b.date || '9999')));
-  const recP = rec.reduce((a, r) => a + r.amountP, 0);
-  const debtP = debt.reduce((a, r) => a + r.amountP, 0);
+  // المدفوع مابيتحسبش ضمن «مطلوب منك» — اللي اتدفع خلاص مش مطلوب تاني
+  const recP = rec.filter(r => !r.hidden).reduce((a, r) => a + r.amountP, 0);
+  const debtP = debt.filter(r => !r.hidden).reduce((a, r) => a + r.amountP, 0);
   // المدفوع الشهر ده من العلامات نفسها — مش من الصفوف، لأن الصف بيسيب الكارت بعد ما يتدفع
-  const paid = paidOblList(fam).filter(o => o.cycle === today().slice(0, 7));
+  const cyc = today().slice(0, 7);
+  const paid = paidOblList(fam).filter(o => o.cycle === cyc && (Number(o.amountP) || 0) > 0);
+  // علامات قديمة (قبل التحديث) مفيهاش مبلغ — بنكمّلها من الصف المخفي نفسه
+  rows.filter(r => r.hidden && !paid.some(o => o.key === r.key)).forEach(r => {
+    paid.push({ key: r.key, title: r.title, amountP: r.amountP, catName: r.catName || null, cycle: cyc, legacy: true });
+  });
   const paidP = paid.reduce((a, o) => a + (Number(o.amountP) || 0), 0);
   return { rows, rec, debt, recP, debtP, totalP: recP + debtP, paidP, paid };
 }
