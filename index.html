@@ -1692,7 +1692,7 @@ function savingsZakatCard(fam, t) {
     const g = z.byKarat[k], nis = z.nisabG[k];
     if (!nis) return;
     const above = g >= nis;
-    h += `<div class="li"><span class="sp">عيار ${k}: ${num(g, 2)} جم / النصاب ${num(nis, 2)} جم</span><b style="color:${above ? 'var(--g)' : 'var(--r)'}">${above ? 'فوق النصاب ✓' : 'تحت'}</b></div>`;
+    h += `<div class="li"><span class="sp">عيار ${k}: ${num(g, 2)} جم / نصاب العيار ${num(nis, 2)} جم</span><b class="${above ? '' : 'mut'}"${above ? ' style="color:var(--g)"' : ''}>${above ? 'فوق ✓' : 'تحت'}</b></div>`;
   });
   if (z.jewelG > 0) h += `<div class="li"><span class="sp">زينة معتادة مستثناة</span><b>${num(z.jewelG, 2)} جم · ${fmtExact(z.jewelP)}</b></div>`;
   h += `<div class="li"><span class="sp">الأموال اللي عليها زكاة</span><b>${fmtExact(z.baseP)}</b></div>`;
