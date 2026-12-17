@@ -1673,51 +1673,52 @@ function savingsZakatCalc(fam, t) {
 }
 function savingsZakatCard(fam, t) {
   const z = savingsZakatCalc(fam, t);
-  // الحول بيبدأ أول يوم الأموال توصل النصاب (بيتسجل وبيتعرض تاريخه)
+  // الحول بيبدأ أول يوم الأموال توصل النصاب (بيتسجل ويتعرض جوه «ليه؟»)
   if (z.reached && !z.cfg.hawlStart) {
     savingsSetZakat(fam, { hawlStart: today() });
     const z2 = savingsZakatCalc(fam, t);
     z.cfg = z2.cfg; z.hawlEnd = z2.hawlEnd; z.daysLeft = z2.daysLeft;
   }
   const due = z.reached && z.daysLeft != null && z.daysLeft <= 0;
+  const line = due
+    ? 'الزكاة المفروضة: ' + fmtExact(z.zakatP)
+    : (z.reached ? 'الحول لسه ما تمّ — فاضل ' + num(z.daysLeft, 0) + ' يوم' : 'مفيش زكاة — لسه تحت النصاب');
   const b = (key, label) => {
     const on = z.cfg.basis === key;
     return `<button type="button" class="btn-sec" data-zakat-basis="${key}" style="flex:1;padding:7px 6px;font-size:12.5px${on ? ';border-color:var(--g);color:var(--g);font-weight:800' : ''}">${label}${on ? ' ✓' : ''}</button>`;
   };
-  let h = `<div class="card"><h2>🕌 الزكاة</h2>`;
-  if (due) h += `<div class="alert-banner">حان وقت الزكاة — ${fmtExact(z.zakatP)}</div>`;
-  // الوزن بالعيار مقابل نصاب نفس العيار
-  const karatKeys = Object.keys(z.byKarat).filter(k => /^\d+$/.test(k)).sort((a, b) => Number(b) - Number(a));
+  const jw = z.cfg.includeJewellery;
+  let h = `<div class="card"><h2>🕌 الزكاة</h2>
+    <div style="font-weight:700;font-size:15px">${line}</div>`;
+  if (due) h += `<button type="button" class="btn-sec" id="savZakatPaid" style="width:100%;margin-top:8px">دفعت الزكاة</button>`;
+  // كل التفاصيل ورا «ليه؟» — مش على الشاشة
+  let d = '';
+  const karatKeys = Object.keys(z.byKarat).filter(k => /^[0-9]+$/.test(k)).sort((a, b2) => Number(b2) - Number(a));
   karatKeys.forEach(k => {
     const g = z.byKarat[k], nis = z.nisabG[k];
     if (!nis) return;
     const above = g >= nis;
-    h += `<div class="li"><span class="sp">عيار ${k}: ${num(g, 2)} جم / نصاب العيار ${num(nis, 2)} جم</span><b class="${above ? '' : 'mut'}"${above ? ' style="color:var(--g)"' : ''}>${above ? 'فوق ✓' : 'تحت'}</b></div>`;
+    d += `<div class="li"><span class="sp">عيار ${k}: ${num(g, 2)} جم / نصاب العيار ${num(nis, 2)} جم</span><b class="${above ? '' : 'mut'}"${above ? ' style="color:var(--g)"' : ''}>${above ? 'فوق ✓' : 'تحت'}</b></div>`;
   });
-  if (z.jewelG > 0) h += `<div class="li"><span class="sp">زينة معتادة مستثناة</span><b>${num(z.jewelG, 2)} جم · ${fmtExact(z.jewelP)}</b></div>`;
-  h += `<div class="li"><span class="sp">الأموال اللي عليها زكاة</span><b>${fmtExact(z.baseP)}</b></div>`;
-  h += `<div class="li"><span class="sp">النصاب (${z.cfg.basis === 'silver' ? '٥٩٥ جم فضة' : '٨٥ جم دهب خالص'})</span><b>${z.nisabP == null ? 'مش متاح' : fmtExact(z.nisabP)}</b></div>`;
+  if (z.jewelG > 0) d += `<div class="li"><span class="sp">زينة معتادة مستثناة</span><b>${num(z.jewelG, 2)} جم · ${fmtExact(z.jewelP)}</b></div>`;
+  d += `<div class="li"><span class="sp">الأموال اللي عليها زكاة</span><b>${fmtExact(z.baseP)}</b></div>`;
+  d += `<div class="li"><span class="sp">النصاب (${z.cfg.basis === 'silver' ? '٥٩٥ جم فضة' : '٨٥ جم دهب خالص'})</span><b>${z.nisabP == null ? 'مش متاح' : fmtExact(z.nisabP)}</b></div>`;
   if (z.reached) {
-    h += `<div class="li"><span class="sp">الزكاة 2.5%</span><b style="color:var(--g)">${fmtExact(z.zakatP)}</b></div>`;
-    if (z.hawlEnd) h += `<div class="li"><span class="sp">الحول خلاصه ${dl(z.hawlEnd)}</span><b>${z.daysLeft > 0 ? 'فاضل ' + num(z.daysLeft, 0) + ' يوم' : 'خلص — استحقت'}</b></div>`;
-    if (due) h += `<button type="button" class="btn-sec" id="savZakatPaid" style="width:100%;margin-top:8px">دفعت الزكاة</button>`;
-  } else {
-    h += `<div class="mut">لسه تحت النصاب — مفيش زكاة.</div>`;
+    d += `<div class="li"><span class="sp">الزكاة 2.5%</span><b style="color:var(--g)">${fmtExact(z.zakatP)}</b></div>`;
+    if (z.hawlEnd) d += `<div class="li"><span class="sp">الحول خلاصه ${dl(z.hawlEnd)}</span><b>${z.daysLeft > 0 ? 'فاضل ' + num(z.daysLeft, 0) + ' يوم' : 'خلص — استحقت'}</b></div>`;
   }
-  h += `<div class="row" style="margin-top:8px;gap:6px">${b('gold', 'نصاب الدهب')}${b('silver', 'نصاب الفضة')}</div>`;
-  const jw = z.cfg.includeJewellery;
-  h += `<button type="button" class="btn-sec" data-zakat-jewel="1" style="width:100%;margin-top:6px;padding:7px 6px;font-size:12.5px${jw ? ';border-color:var(--g);color:var(--g);font-weight:800' : ''}">الزينة المعتادة: ${jw ? 'داخلة معاك ✓' : 'مستثناة ✓'}</button>
+  d += `<div class="row" style="margin-top:8px;gap:6px">${b('gold', 'نصاب الدهب')}${b('silver', 'نصاب الفضة')}</div>`;
+  d += `<button type="button" class="btn-sec" data-zakat-jewel="1" style="width:100%;margin-top:6px;padding:7px 6px;font-size:12.5px${jw ? ';border-color:var(--g);color:var(--g);font-weight:800' : ''}">الزينة المعتادة: ${jw ? 'داخلة معاك ✓' : 'مستثناة ✓'}</button>
     <div class="mut" style="margin-top:4px">${jw ? 'الزينة بتحسبها معاك' : 'الزينة المعتادة مستثناة (دار الإفتاء وبيت الزكاة في مصر)'}</div>`;
-  h += `<details style="margin-top:8px"><summary class="mut">ليه؟</summary>
-    <div class="mut" style="line-height:1.7">
+  d += `<div class="mut" style="line-height:1.7;margin-top:8px">
       الدهب ${fmtExact(z.goldP)} · الفضة ${fmtExact(z.silverP)} · كاش وعملات ${fmtExact(z.cashP)}${z.otherP ? ' · أصول تانية ' + fmtExact(z.otherP) + ' (مش بتتحسب)' : ''}.
       <br>النصاب بالدهب: ٨٥ جم × ${z.p24 ? fmtExact(toPiasters(z.p24)) : '—'} = ${z.nisabGoldP == null ? '—' : fmtExact(z.nisabGoldP)} · بالنصاب بالفضة: ٥٩٥ جم × ${z.pAg ? fmtExact(toPiasters(z.pAg)) : '—'} = ${z.nisabSilverP == null ? '—' : fmtExact(z.nisabSilverP)}.
       <br>الحول سنة هجرية (٣٥٤ يوم) من أول يوم توصل النصاب${z.cfg.paidAt ? ' · آخر مرة دفعت: ' + dl(z.cfg.paidAt) : ''}.
       <br>الوزن المحسوب دهب خالص (عيار ٢٤) من غير فصوص ولا مصنعية.
       <br>سطر العيار = وزنك من العيار ده مقابل نصاب نفس العيار، والحكم النهائي من إجمالي المال مقابل النصاب.
       <br>افتراض التطبيق: اللي مالوش قصد متحدد بيتحسب ادخار، والفضة على نصاب الدهب لو اخترت نصاب الدهب.
-    </div></details>`;
-  h += `</div>`;
+    </div>`;
+  h += `<details style="margin-top:8px"><summary class="mut">ليه؟</summary><div style="margin-top:6px">${d}</div></details></div>`;
   return h;
 }
 // ------------------------------ تنبيه السعر ------------------------------
