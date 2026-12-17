@@ -1569,6 +1569,71 @@ function savingsMarketGram(karat, side) {
   const v = row.mid || row.ask;
   return v > 0 ? v : null;
 }
+// ------------------------------ الزكاة ------------------------------
+const ZAKAT_GOLD_NISAB_G = 85;     // ٨٥ جرام دهب خالص
+const ZAKAT_SILVER_NISAB_G = 595;  // ٥٩٥ جرام فضة
+const ZAKAT_HAWL_DAYS = 354;       // سنة هجرية
+function savingsZakatCfg(fam) {
+  const s = savingsOf(fam);
+  const z = (s.zakat && typeof s.zakat === 'object') ? s.zakat : {};
+  return { basis: z.basis === 'silver' ? 'silver' : 'gold', hawlStart: z.hawlStart || null, paidAt: z.paidAt || null };
+}
+function savingsSetZakat(fam, patch) {
+  const s = savingsOf(fam);
+  s.zakat = Object.assign(savingsZakatCfg(fam), patch || {});
+  saveCache();
+  return s.zakat;
+}
+function savingsZakatCalc(fam, t) {
+  const cfg = savingsZakatCfg(fam);
+  const p24 = savingsMarketGram('24', 'buy');
+  const pAg = savingsSilverGram(999, 'buy');
+  const cashP = t.cashP + t.fxP;             // الكاش + العملات
+  const baseP = t.goldP + t.silverP + cashP; // اللي عليه زكاة
+  const nisabGoldP = p24 ? Math.round(ZAKAT_GOLD_NISAB_G * toPiasters(p24)) : null;
+  const nisabSilverP = pAg ? Math.round(ZAKAT_SILVER_NISAB_G * toPiasters(pAg)) : null;
+  const nisabP = cfg.basis === 'silver' ? nisabSilverP : nisabGoldP;
+  const reached = nisabP != null && baseP >= nisabP;
+  const zakatP = reached ? Math.round(baseP * 0.025) : 0;
+  let hawlEnd = null, daysLeft = null;
+  if (cfg.hawlStart) {
+    const end = new Date(new Date(cfg.hawlStart + 'T00:00:00').getTime() + ZAKAT_HAWL_DAYS * 86400000);
+    hawlEnd = savingsLocalDate(end.getTime());
+    daysLeft = Math.ceil((end.getTime() - Date.now()) / 86400000);
+  }
+  return { cfg, p24, pAg, goldP: t.goldP, silverP: t.silverP, cashP, otherP: t.otherP, baseP, nisabGoldP, nisabSilverP, nisabP, reached, zakatP, hawlEnd, daysLeft };
+}
+function savingsZakatCard(fam, t) {
+  const z = savingsZakatCalc(fam, t);
+  // الحول بيبدأ أول يوم الأموال توصل النصاب (بيتسجل وبيتعرض تاريخه)
+  if (z.reached && !z.cfg.hawlStart) {
+    savingsSetZakat(fam, { hawlStart: today() });
+    const z2 = savingsZakatCalc(fam, t);
+    z.cfg = z2.cfg; z.hawlEnd = z2.hawlEnd; z.daysLeft = z2.daysLeft;
+  }
+  const due = z.reached && z.daysLeft != null && z.daysLeft <= 0;
+  const b = (key, label) => `<button type="button" class="${z.cfg.basis === key ? 'go' : 'btn-sec'}" data-zakat-basis="${key}" style="flex:1;padding:7px 6px;font-size:12.5px">${label}</button>`;
+  let h = `<div class="card"><h2>🕌 الزكاة</h2>`;
+  if (due) h += `<div class="alert-banner">حان وقت الزكاة — ${fmtExact(z.zakatP)}</div>`;
+  h += `<div class="li"><span class="sp">الأموال اللي عليها زكاة</span><b>${fmtExact(z.baseP)}</b></div>`;
+  h += `<div class="li"><span class="sp">النصاب (${z.cfg.basis === 'silver' ? '٥٩٥ جم فضة' : '٨٥ جم دهب خالص'})</span><b>${z.nisabP == null ? 'مش متاح' : fmtExact(z.nisabP)}</b></div>`;
+  if (z.reached) {
+    h += `<div class="li"><span class="sp">الزكاة 2.5%</span><b style="color:var(--g)">${fmtExact(z.zakatP)}</b></div>`;
+    if (z.hawlEnd) h += `<div class="li"><span class="sp">الحول خلاصه ${dl(z.hawlEnd)}</span><b>${z.daysLeft > 0 ? 'فاضل ' + num(z.daysLeft, 0) + ' يوم' : 'خلص — استحقت'}</b></div>`;
+    if (due) h += `<button type="button" class="btn-sec" id="savZakatPaid" style="width:100%;margin-top:8px">دفعت الزكاة</button>`;
+  } else {
+    h += `<div class="mut">لسه تحت النصاب — مفيش زكاة.</div>`;
+  }
+  h += `<div class="row" style="margin-top:8px;gap:6px">${b('gold', 'نصاب الدهب')}${b('silver', 'نصاب الفضة')}</div>`;
+  h += `<details style="margin-top:8px"><summary class="mut">ليه؟</summary>
+    <div class="mut" style="line-height:1.7">
+      الدهب ${fmtExact(z.goldP)} · الفضة ${fmtExact(z.silverP)} · كاش وعملات ${fmtExact(z.cashP)}${z.otherP ? ' · أصول تانية ' + fmtExact(z.otherP) + ' (مش بتتحسب)' : ''}.
+      <br>النصاب بالدهب: ٨٥ جم × ${z.p24 ? fmtExact(toPiasters(z.p24)) : '—'} = ${z.nisabGoldP == null ? '—' : fmtExact(z.nisabGoldP)} · بالنصاب بالفضة: ٥٩٥ جم × ${z.pAg ? fmtExact(toPiasters(z.pAg)) : '—'} = ${z.nisabSilverP == null ? '—' : fmtExact(z.nisabSilverP)}.
+      <br>الحول سنة هجرية (٣٥٤ يوم) من أول يوم توصل النصاب${z.cfg.paidAt ? ' · آخر مرة دفعت: ' + dl(z.cfg.paidAt) : ''}.
+    </div></details>`;
+  h += `</div>`;
+  return h;
+}
 // سعر جرام الفضة بالعيار (999/925/800) — نفس منطق الدهب: buy = المحل بيشتري منك، sell = بيبيعلك
 function savingsSilverGram(purity, side) {
   const p = savingsPrice();
@@ -1973,7 +2038,9 @@ async function loadSavings(fid) {
       console.warn('[savings]', (hRes && hRes.error) || (mRes && mRes.error));
       return null;
     }
+    const prevZ = (activeFamily() && activeFamily().savings && activeFamily().savings.zakat) || null;
     return {
+      zakat: prevZ || undefined,
       holdings: (hRes.data || []).map(x => ({
         id: x.id, kind: x.kind, karat: x.karat, purity: x.purity,
         grams: Number(x.grams) || 0, label: x.label || '',
@@ -2298,6 +2365,8 @@ function vSavings(fam, items) {
     <div class="li"><span class="sp">المتاح دلوقتي</span><b>${fmtExact(t.cashP)}</b></div>
     <div class="row" style="margin-top:8px"><input id="sav-cash" type="text" inputmode="decimal" data-money placeholder="الرصيد اللي في البنك"><button type="button" id="savCashSet">ظبط</button></div>
       </div>`;
+
+  h += savingsZakatCard(fam, t);
 
   const walletP = savingsWalletP(fam);
   h += `<div class="card"><h2>🤝 الاستلاف — أوتوماتيك</h2>
@@ -3733,6 +3802,8 @@ document.addEventListener('click', async e => {
     else { await savingsSetCash(toPiasters(v)); toast('السيولة اتظبطت', 'ok'); }
   }
   else if (b.id === 'savManualPrice') { await savingsSetManualPrice(); }
+  else if (d.zakatBasis) { savingsSetZakat(fam, { basis: d.zakatBasis === 'silver' ? 'silver' : 'gold' }); render(false); }
+  else if (b.id === 'savZakatPaid') { savingsSetZakat(fam, { hawlStart: today(), paidAt: today() }); render(false); toast('اتسجلت — الحول الجديد بدأ من النهارده', 'ok'); }
   else if (b.id === 'addDebtBtn') {
     const person = $('#d-person').value.trim(), totalP = toPiasters(numVal('#d-amt'));
     if (!person || !(totalP > 0)) return;
