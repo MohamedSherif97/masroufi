@@ -3698,7 +3698,8 @@ async function queryVoiceAI(transcript, draft) {
       const segmentAmountP = matchingSegments.length === 1 ? toPiasters(matchingSegments[0].amount) : 0;
       const amountP = noteAmountP > 0 ? noteAmountP : segmentAmountP > 0 ? segmentAmountP : row.amountP;
       const ownDate = spokenDate(note);
-      const date = ownDate === undefined ? fallbackDate : ownDate;
+      const segmentDate = matchingSegments.length === 1 ? spokenDate(matchingSegments[0].note) : undefined;
+      const date = ownDate !== undefined ? ownDate : segmentDate !== undefined ? segmentDate : fallbackDate;
       rows.push({...mapped, amountP, note, seg:note, date, confident:row.confident && !!row.department && !!row.item});
     }
     return {rows,error:''};
