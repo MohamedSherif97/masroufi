@@ -955,6 +955,16 @@ function periodNoteFor(fam, date) {
   if (!hit || hit.open || hit.t === '9999-12-31') return '';
   return ' — اتسجلت في فترة ' + hit.l + ' اللي خلصت، مش في الشهر الحالي';
 }
+// الإشعار بره التطبيق مش مضمون (صلاحية مرفوضة أو التطبيق مقفول)،
+// فبنعرض التنبيه جوّه التطبيق كمان: بانر في الملخص + بادج على تاب التخطيط.
+function notifPermissionBlocked() {
+  return !('Notification' in window) || Notification.permission !== 'granted';
+}
+function recurringSoon(fam) {
+  if (!fam) return [];
+  const cutoff = addDaysUTC(today(), REC_REMINDER_DAYS);
+  return (fam.recurring || []).filter(r => r && r.active !== false && r.nextDueDate && r.nextDueDate <= cutoff);
+}
 function checkRecurringReminders() {
   const fam = activeFamily();
   if (!fam) return [];
@@ -1656,6 +1666,11 @@ function vSum(fam, p, P, items) {
   });
   const dueRec = (fam.recurring || []).filter(r => r.active !== false && r.nextDueDate && r.nextDueDate <= today());
   if (dueRec.length) h += `<div class="alert-banner">🔔 عندك ${dueRec.length} حاجات متكررة معادها جه ومستنية تأكيدك في «التخطيط».</div>`;
+  const soonRec = recurringSoon(fam).filter(r => r.nextDueDate > today());
+  if (soonRec.length) {
+    const names = soonRec.slice(0, 3).map(r => '«' + esc(r.title) + '» ' + dl(r.nextDueDate)).join(' · ');
+    h += `<div class="alert-banner">⏰ قرب ميعاد: ${names}${soonRec.length > 3 ? ' وغيرها' : ''}.${notifPermissionBlocked() ? ' الإشعارات مقفولة على الموبايل، فالتنبيه بيظهر هنا جوّه التطبيق — افتح «التخطيط» ← «المتكرر».' : ' هنبعتلك إشعار قبل الميعاد بيومين.'}</div>`;
+  }
   h += vCommitments(fam, p, P, items);
 
   if (!outs.length) return h + `<div class="card empty">لسه مفيش مصروفات في الفترة دي.<br>دوس على <b>+</b> تحت وسجّل أول مصروف أو مرتب 👇</div>`;
@@ -3177,7 +3192,7 @@ function renderInner(preserveInput) {
   document.querySelectorAll('nav [data-t]').forEach(b => b.classList.toggle('on', b.dataset.t === tab || (b.dataset.t === 'sav' && tab === 'plan' && planSub === 'savings')));
   const planBtn = document.querySelector('nav [data-t="plan"]');
   if (planBtn) planBtn.classList.toggle('has-alert', showApp && currentBudgetAlerts().length > 0);
-  if (planBtn) planBtn.classList.toggle('has-rec', showApp && dueRecurring(activeFamily()).length > 0);
+  if (planBtn) planBtn.classList.toggle('has-rec', showApp && (dueRecurring(activeFamily()).length > 0 || recurringSoon(activeFamily()).length > 0));
 
   if (preserveInput && document.activeElement && document.activeElement.closest('#view')) return;
   $('#view').innerHTML = (voiceItems && voiceItems.length && activeFamily().id === voiceFamilyId ? voiceCardHtml() : '') + (tab === 'sum' ? vSum(fam, p, P, items) : tab === 'log' ? vLog(fam, items) : tab === 'plan' ? vPlan(fam, items) : vMore(fam, p, P, items));
@@ -3597,12 +3612,23 @@ function applyLegacySpokenEntry(transcript) {
 }
 
 // Keep this app's identifiers, custom labels and family details on-device.
+// السيرفر بيقبل ستة أقسام بالظبط بالبنود دي. أي قسم أو بند برّاها بيرجع 400،
+// فبنبعت اللي السيرفر فاهمه بس — «فواتير» و«مواصلات الشغل» مش منهم.
+const VOICE_SERVER_CATALOG = new Map([
+  ['البيت', ['فواتير', 'صيانة', 'أكل وشرب', 'إيجار', 'أخرى']],
+  ['المواصلات', ['بنزين', 'صيانة العربية', 'أخرى']],
+  ['التعليم', ['مصاريف مدارس', 'دروس', 'أخرى']],
+  ['الصحة', ['دكتور', 'أدوية', 'أخرى']],
+  ['الترفيه', ['خروجات', 'اشتراكات', 'أخرى']],
+  ['أخرى', ['متفرقات']],
+]);
 function buildVoiceCatalog(fam) {
-  return [...VOICE_AI_LABELS].flatMap(([label, items]) => {
+  return [...VOICE_AI_LABELS].filter(([label]) => VOICE_SERVER_CATALOG.has(label)).flatMap(([label, items]) => {
     const matching = (fam.cats || []).filter(c => !c.archived && normAr(c.name) === normAr(label));
     if (matching.length !== 1) return [];
     const cat = matching[0];
-    const pairs = items.flatMap(item => {
+    const allowed = VOICE_SERVER_CATALOG.get(label) || [];
+    const pairs = items.filter(item => allowed.includes(item)).flatMap(item => {
       const matchingSubs = (cat.subs || []).filter(v => normAr(v) === normAr(item));
       return matchingSubs.length === 1 ? [{label:item, local:matchingSubs[0]}] : [];
     });
@@ -3704,7 +3730,8 @@ async function queryVoiceAI(transcript, draft) {
       body:JSON.stringify({transcript, categories}),
     });
     if (result.status === 503 || result.status === 504) return {rows:null,error:'خدمة التحليل مش متاحة دلوقتي، جرّب تاني بعد شوية أو أكتبها بنفسك.'};
-    if (result.status === 400 || result.status === 422) return {rows:null,error:'خدمة التحليل مش قادرة تفهم الجملة دي دلوقتي، جرّب صيغة تانية أو أكتبها بنفسك.'};
+    if (result.status === 400) return {rows:null,error:'خدمة التحليل رفضت الطلب ده — مش مشكلة في جملتك. جرّب تاني بعد شوية أو أكتبها بنفسك.'};
+    if (result.status === 422) return {rows:null,error:'خدمة التحليل ملقيتش مصروف في الجملة دي، جرّب صيغة تانية أو أكتبها بنفسك.'};
     if (result.status === 401) return {rows:null,error:'جلسة الدخول محتاجة تحديث، سجّل خروج وادخل تاني، أو أكتبها بنفسك.'};
     if (result.status === 403) return {rows:null,error:'خدمة التحليل مش متاحة من النسخة دي من التطبيق، أكتبها بنفسك دلوقتي.'};
     if (!result.ok) return {rows:null,error:'خدمة التحليل مش شغالة دلوقتي، جرّب تاني أو أكتبها بنفسك.'};
