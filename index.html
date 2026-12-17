@@ -2936,7 +2936,9 @@ function vPlan(fam, items) {
       : `<button type="button" class="btn-sec" data-pay-debt="${esc(d.id)}">سجّل دفعة</button>`) : `<span class="badge owner">خالص ✓</span>`}<button type="button" class="x" data-del-debt="${esc(d.id)}">✕</button></div>`; }).join('')}</div>`;
   } else {
     h += `<div class="card"><h2>🏦 اعمل هدف تحوش عشانه</h2><div class="grid" style="gap:8px"><input id="g-title" placeholder="مثلاً: تحويشة طوارئ"><div class="row"><input id="g-target" type="text" inputmode="decimal" data-money placeholder="المبلغ المطلوب (ج.م)"><input id="g-date" type="date" value="${today()}"></div></div><button type="button" class="go i" id="addGoalBtn" style="margin-top:10px">إضافة الهدف</button></div>
-    <div class="card"><h2>✨ أهداف التحويش</h2>${!(fam.goals || []).length ? `<div class="empty">لسه معملتش أهداف تحويش.</div>` : fam.goals.map(g => { const pct = Math.min(100, Math.round((g.savedP / g.targetP) * 100)); return `<div style="padding:10px 0;border-top:1px solid var(--line)"><div class="li" style="padding:0"><span class="sp"><b>${esc(g.title)}</b> (${pct}%)</span><span>${fmt(g.savedP)} / ${fmt(g.targetP)}</span><button type="button" class="x" data-del-goal="${esc(g.id)}">✕</button></div><div class="bar ok"><i style="width:${pct}%"></i></div><div class="li" style="padding:6px 0 0"><span class="mut sp">فاضل: ${fmt(Math.max(0, g.targetP - g.savedP))}</span><button type="button" class="btn-sec" data-add-save="${esc(g.id)}">+ حوش مبلغ</button></div></div>`; }).join('')}</div>`;
+    <div class="card"><h2>✨ أهداف التحويش</h2>${!(fam.goals || []).length ? `<div class="empty">لسه معملتش أهداف تحويش.</div>` : fam.goals.map(g => { const pct = Math.min(100, Math.round((g.savedP / g.targetP) * 100)); return `<div style="padding:10px 0;border-top:1px solid var(--line)"><div class="li" style="padding:0"><span class="sp"><b>${esc(g.title)}</b> (${pct}%)</span><span>${fmt(g.savedP)} / ${fmt(g.targetP)}</span><button type="button" class="x" data-del-goal="${esc(g.id)}">✕</button></div><div class="bar ok"><i style="width:${pct}%"></i></div><div class="li" style="padding:6px 0 0"><span class="mut sp">فاضل: ${fmt(Math.max(0, g.targetP - g.savedP))}</span>${state.goalSaveId === g.id
+      ? `<span style="display:flex;gap:6px;flex-wrap:wrap;width:100%;margin-top:4px"><input id="gsave-amt" type="text" inputmode="decimal" data-money placeholder="المبلغ اللي بتحوشه (فاضل ${fmt(Math.max(0, g.targetP - g.savedP))})" style="flex:1;min-width:150px"><button type="button" class="btn-ok" data-add-save-go="${esc(g.id)}">سجّل</button><button type="button" class="btn-sec" data-add-save-cancel="${esc(g.id)}">إلغاء</button></span>`
+      : `<button type="button" class="btn-sec" data-add-save="${esc(g.id)}">+ حوش مبلغ</button>`}</div></div>`; }).join('')}</div>`;
   }
   return h;
 }
@@ -4496,11 +4498,17 @@ document.addEventListener('click', async e => {
     if (state.mode === 'cloud' && sb) { const newGoalId = uuid(); fam.goals.push({ id: newGoalId, title, targetP, savedP: 0, targetDate: $('#g-date').value || today() }); saveCache(); render(false); await cloudWriteThenSync({ table: 'savings_goals', op: 'insert', payload: { id: newGoalId, family_id: fam.id, title, target_piasters: targetP, target_date: $('#g-date').value || today(), created_by: state.cloudUser.id } }, 'اتحفظ على الموبايل وهيتـرفع لما النت يرجع'); }
     else { fam.goals.push({ id: uuid(), title, targetP, savedP: 0, targetDate: $('#g-date').value || today() }); saveCache(); render(false); }
   }
-  else if (d.addSave) {
-    const g = fam.goals.find(x => x.id === d.addSave); if (!g) return;
-    const newSaved = g.savedP + Math.max(10000, Math.round(g.targetP * 0.1));
-    if (state.mode === 'cloud' && sb) { g.savedP = newSaved; saveCache(); render(false); await cloudWriteThenSync({ table: 'savings_goals', op: 'update', payload: { saved_piasters: newSaved, is_completed: newSaved >= g.targetP }, match: [['id', d.addSave]] }, 'اتحفظ على الموبايل وهيتـرفع لما النت يرجع'); }
-    else { g.savedP = newSaved; saveCache(); render(false); }
+  else if (d.addSave) { state.goalSaveId = d.addSave; render(false); }
+  else if (d.addSaveCancel) { state.goalSaveId = null; render(false); }
+  else if (d.addSaveGo) {
+    // مفيش مبلغ بيتحوش من غير ما هو يكتبه
+    const g = fam.goals.find(x => x.id === d.addSaveGo); if (!g) return;
+    const amtP = toPiasters(numVal('#gsave-amt'));
+    if (!(amtP > 0)) { toast('اكتب المبلغ اللي بتحوشه الأول', 'err'); return; }
+    const newSaved = (g.savedP || 0) + amtP;
+    g.savedP = newSaved; state.goalSaveId = null; saveCache(); render(false);
+    if (state.mode === 'cloud' && sb) { await cloudWriteThenSync({ table: 'savings_goals', op: 'update', payload: { saved_piasters: newSaved, is_completed: newSaved >= g.targetP }, match: [['id', g.id]] }, 'اتحفظ على الموبايل وهيتـرفع لما النت يرجع'); }
+    toast('اتحوش ' + fmtExact(amtP) + ' · الفاضل ' + fmtExact(Math.max(0, g.targetP - newSaved)), 'ok');
   }
   else if (d.delGoal) {
     if (state.mode === 'cloud' && sb) { fam.goals = fam.goals.filter(x => x.id !== d.delGoal); saveCache(); render(false); await cloudWriteThenSync({ table: 'savings_goals', op: 'delete', match: [['id', d.delGoal]] }, 'اتمسح على الموبايل وهيتـمسح من السحابة لما النت يرجع'); }
