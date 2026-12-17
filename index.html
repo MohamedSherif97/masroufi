@@ -559,6 +559,10 @@ async function syncFromSupabase() {
     const subMap = new Map((sRes.data || []).map(s => [s.id, s.name]));
 
     const prevRecEnds = new Map(((state.cloudFamily && state.cloudFamily.recurring) || []).map(r => [r.id, r.endsOn]));
+    // إعدادات المدخرات اللي بتعيش على الجهاز (الزكاة والتنبيه) لازم تعدّي المزامنة زي ما هي
+    const prevSav = (state.cloudFamily && state.cloudFamily.savings) || {};
+    const prevZakat = prevSav.zakat || null;
+    const prevAlert = prevSav.alert || null;
     state.cloudFamily = {
       id: fid,
       name: fRes.data?.name || 'عيلتي',
@@ -591,7 +595,9 @@ async function syncFromSupabase() {
       invitations: (iRes.data || []).map(i => ({ id: i.id, userId: i.requester_user_id, name: i.requester_name, status: i.status }))
     };
     // المدخرات بجدولين لوحدهم: لو لسه مش متعملين، التطبيق بيكمّل عادي من غيرها
-    state.cloudFamily.savings = await loadSavings(fid);
+    state.cloudFamily.savings = (await loadSavings(fid)) || { holdings: [], moves: [] };
+    if (prevZakat) state.cloudFamily.savings.zakat = prevZakat;
+    if (prevAlert) state.cloudFamily.savings.alert = prevAlert;
 
     saveCache();          // ← صورة العيلة بتتحفظ هنا، عشان الفتحة الجاية من غير نت
     try { await savingsTick(); } catch (_) {}
@@ -1319,11 +1325,25 @@ function commitmentsCalc(fam, p) {
 function vCommitments(fam, p, P, items) {
   const c = commitmentsCalc(fam, p);
   const rows = c.rows, totalP = c.totalP;
-  let h = `<div class="card"><h2>📅 الجاي عليك</h2>`;
+  let h = `<div class="card"><div class="li" style="padding:0"><h2 class="sp" style="margin:0">📅 الجاي عليك</h2><button type="button" class="btn-sec" id="commitToggle">${state.commitOpen ? 'إخفاء' : 'التفاصيل'}</button></div>`;
   if (!rows.length) { h += `<div class="mut">مفيش التزامات جاية في الفترة دي.</div></div>`; return h; }
   h += `<div class="li"><span class="sp">الالتزامات الجاية</span><b>${fmtExact(totalP)}</b></div>`;
-  rows.slice(0, 5).forEach(r => { h += `<div class="li"><span class="sp">${esc(r.title)}</span><b>${fmtExact(r.amountP)}${r.date ? ' · ' + dl(r.date) : ''}</b></div>`; });
-  if (rows.length > 5) h += `<div class="mut">+ ${rows.length - 5} التزام كمان</div>`;
+  if (!state.commitOpen) {
+    rows.slice(0, 5).forEach(r => { h += `<div class="li"><span class="sp">${esc(r.title)}</span><b>${fmtExact(r.amountP)}${r.date ? ' · ' + dl(r.date) : ''}</b></div>`; });
+    if (rows.length > 5) h += `<div class="mut">+ ${num(rows.length - 5, 0)} التزام كمان</div>`;
+    h += `</div>`;
+    return h;
+  }
+  // مفتوح: كل بند بالتاريخ والنوع، ومجموع كل نوع، والمجموعين لازم يساووا الرقم اللي فوق
+  if (c.rec.length) {
+    h += `<div class="li" style="margin-top:8px"><span class="sp"><b>مصاريف متكررة</b></span><b>${fmtExact(c.recP)}</b></div>`;
+    c.rec.forEach(r => { h += `<div class="li"><span class="sp">${esc(r.title)}${r.date ? ' · ' + dl(r.date) : ''}</span><b>${fmtExact(r.amountP)}</b></div>`; });
+  }
+  if (c.debt.length) {
+    h += `<div class="li" style="margin-top:8px"><span class="sp"><b>ديون عليك</b></span><b>${fmtExact(c.debtP)}</b></div>`;
+    c.debt.forEach(r => { h += `<div class="li"><span class="sp">${esc(r.title)}${r.date ? ' · ' + dl(r.date) : ''}</span><b>${fmtExact(r.amountP)}</b></div>`; });
+  }
+  h += `<div class="li" style="margin-top:8px;border-top:1px solid var(--line)"><span class="sp">الإجمالي</span><b>${fmtExact(c.recP + c.debtP)}</b></div>`;
   h += `</div>`;
   return h;
 }
@@ -4118,6 +4138,7 @@ document.addEventListener('click', async e => {
     else { await savingsSetCash(toPiasters(v)); toast('السيولة اتظبطت', 'ok'); }
   }
   else if (b.id === 'savManualPrice') { await savingsSetManualPrice(); }
+  else if (b.id === 'commitToggle') { state.commitOpen = !state.commitOpen; render(false); }
   else if (b.id === 'reportToggle') { state.reportOpen = !state.reportOpen; render(false); }
   else if (b.id === 'savAlertOpen') { state.savAlertOpen = true; render(false); }
   else if (b.id === 'savAlertCancel') { state.savAlertOpen = false; render(false); }
