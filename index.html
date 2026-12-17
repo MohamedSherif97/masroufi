@@ -640,9 +640,11 @@ function isWriteAction(b, d) {
 // بانر «في تحديث» — بديل الـreload القسري: النسخة الجديدة بتستنى المستخدم يدوس
 function swUpdateBanner() {
   if (!window.__swUpdateReady) return '';
-  return `<div class="card" style="border-right:4px solid #16a34a;background:#eafaf0;color:#0a6b3d;font-weight:700;line-height:1.7;margin-bottom:10px;display:flex;justify-content:space-between;align-items:center;gap:10px">
-    <span>🔄 فيه نسخة جديدة من مصروفي جاهزة.</span>
-    <button type="button" id="swUpdateBtn" class="go" style="flex:0 0 auto;padding:8px 16px;margin:0">حدّث</button>
+  return `<div class="card" style="border-right:4px solid #16a34a;background:#eafaf0;color:#0a6b3d;font-weight:700;line-height:1.7;margin-bottom:10px">
+    <div style="display:flex;justify-content:space-between;align-items:center;gap:10px">
+      <span style="flex:1 1 auto;min-width:0">🔄 فيه نسخة جديدة من مصروفي جاهزة.</span>
+      <button type="button" id="swUpdateBtn" style="flex:0 0 auto;width:auto;min-width:88px;padding:9px 18px;margin:0;border:0;border-radius:12px;background:#16a34a;color:#fff;font-weight:800;font-size:14px;cursor:pointer">حدّث</button>
+    </div>
   </div>`;
 }
 window.onSwUpdateReady = function () { try { render(false); } catch (_) {} };
