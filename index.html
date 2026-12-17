@@ -1529,7 +1529,7 @@ function paidOblSet(fam, key, val) {
   const m = paidOblStore(fam);
   if (val) m[key] = val; else delete m[key];
   try { localStorage.setItem(paidOblKey(fam), JSON.stringify(m)); } catch (_) {}
-  paidOblPush(fam, key, val);   // وبيترفع للسحابة عشان يبان على أي جهاز
+  return paidOblPush(fam, key, val);   // وبيترفع للسحابة عشان يبان على أي جهاز — بيرجع true لو السحابة اتظبطت
 }
 // علامة «دفعته» بقت في السحابة كمان: أول ما تتحفظ على جهاز، بتترفع، وأي جهاز تاني بيقراها.
 function paidOblCloudGet(fam, key) {
@@ -1545,16 +1545,24 @@ function paidOblGet(fam, key) {
   return cloud || lv;
 }
 async function paidOblPush(fam, key, val) {
-  if (!sb || state.mode !== 'cloud' || !fam || !fam.id) return;
+  if (!sb || state.mode !== 'cloud' || !fam || !fam.id) return true;   // محلي بس، مفيش سحابة تتظبط
   try {
     if (val) {
-      await rawWrite('paid_obligations', 'upsert', { family_id: fam.id, obl_key: key, cycle: String(val.cycle || ''), tx_id: val.txId || null, created_by: (state.cloudUser && state.cloudUser.id) || null }, [['family_id', fam.id], ['obl_key', key], ['cycle', String(val.cycle || '')]]);
+      const r = await sb.from('paid_obligations').upsert({ family_id: fam.id, obl_key: key, cycle: String(val.cycle || ''), tx_id: val.txId || null, created_by: (state.cloudUser && state.cloudUser.id) || null }, { onConflict: 'family_id,obl_key,cycle' }).select('obl_key');
+      if (r && r.error) { console.warn('[paid]', r.error); return false; }
+      if (!r || !Array.isArray(r.data) || !r.data.length) { console.warn('[paid] upsert wrote nothing'); return false; }
       if (state.paidCloud) state.paidCloud.set(fam.id + '|' + key, { cycle: String(val.cycle || ''), txId: val.txId || null });
-    } else {
-      await rawWrite('paid_obligations', 'delete', null, [['family_id', fam.id], ['obl_key', key]]);
-      if (state.paidCloud) state.paidCloud.delete(fam.id + '|' + key);
+      return true;
     }
-  } catch (e) { console.warn('[paid]', e); }
+    // السيرفر في وضع قراءة بس بيرجع 200 من غير أي صف — فبنشوف الصفوف اللي اتمسحت فعلًا
+    const had = !!(state.paidCloud && state.paidCloud.get(fam.id + '|' + key));
+    const r = await sb.from('paid_obligations').delete().eq('family_id', fam.id).eq('obl_key', key).select('obl_key');
+    if (r && r.error) { console.warn('[paid]', r.error); return false; }
+    const gone = !!(r && Array.isArray(r.data) && r.data.length);
+    if (!gone && had) { console.warn('[paid] delete blocked by server'); return false; }
+    if (state.paidCloud) state.paidCloud.delete(fam.id + '|' + key);
+    return true;
+  } catch (e) { console.warn('[paid]', e); return false; }
 }
 async function uploadLocalPaidMarks(fam) {
   if (!sb || state.mode !== 'cloud' || !fam || !fam.id || !state.paidCloud) return;
@@ -1590,10 +1598,33 @@ async function recordPaidExpense(fam, key, title, amountP, dateStr, catId, subId
   }
   return txId;
 }
-async function removePaidExpense(fam, txId) {
-  if (!txId) return;
-  if (state.mode === 'cloud' && sb) { await sb.from('transactions').delete().eq('id', txId); await syncFromSupabase(); }
-  else { fam.tx = fam.tx.filter(t => t.id !== txId); saveCache(); render(false); }
+// «تراجع» بيمسح المصروف اللي اتسجل مع الدفع. بيرجع نتيجة حقيقية عشان الرسالة تقول اللي حصل فعلًا:
+// {ok:true} | {ok:false, reason:'no_tx'|'missing'|'edited'|'blocked'|'offline'|'error', amountP?, message?}
+async function removePaidExpense(fam, txId, expectedP) {
+  if (!txId) return { ok: false, reason: 'no_tx' };   // علامة قديمة من غير حركة مربوطة
+  if (state.mode === 'cloud' && sb) {
+    let row = null;
+    try {
+      const r = await sb.from('transactions').select('id,amount_piasters,deleted_at').eq('id', txId).eq('family_id', fam.id).maybeSingle();
+      if (r && r.error) return { ok: false, reason: 'error', message: r.error.message || '' };
+      row = (r && r.data) || null;
+    } catch (e) { return { ok: false, reason: 'offline' }; }
+    if (!row || row.deleted_at) return { ok: false, reason: 'missing' };   // اتمسح قبل كده
+    if (expectedP && Number(row.amount_piasters) !== Number(expectedP))
+      return { ok: false, reason: 'edited', amountP: Number(row.amount_piasters) };   // اتعدل بإيد — منلمسوش
+    // السيرفر في وضع قراءة بس بيرجع 200 وبدون صفوف، فبنعتبر المسح ناجح بس لو الصف رجع فعلاً
+    const u = await sb.from('transactions').update({ deleted_at: new Date().toISOString() }).eq('id', txId).eq('family_id', fam.id).is('deleted_at', null).select('id');
+    if (u && u.error) return { ok: false, reason: 'error', message: u.error.message || '' };
+    if (!u || !Array.isArray(u.data) || !u.data.length) return { ok: false, reason: 'blocked' };
+    await syncFromSupabase();
+    return { ok: true };
+  }
+  const t = (fam.tx || []).find(x => x.id === txId);
+  if (!t || t.deletedAt) return { ok: false, reason: 'missing' };
+  if (expectedP && Number(t.amountP) !== Number(expectedP)) return { ok: false, reason: 'edited', amountP: Number(t.amountP) };
+  t.deletedAt = new Date().toISOString();
+  saveCache(); render(false);
+  return { ok: true };
 }
 // كل البنود اللي اتعلّمت مدفوعة الشهر ده (بمبلغها وعنوانها) — عشان تفضل ظاهرة في «مدفوع»
 function paidOblList(fam) {
@@ -4962,8 +4993,20 @@ document.addEventListener('click', async e => {
   }
   else if (d.unpaid) {
     const e = paidOblGet(fam, d.unpaid);
-    await removePaidExpense(fam, e && e.txId);
-    if (e && e.prevDue) {
+    if (!e || !e.cycle) { toast('البند ده مش متعلّم مدفوع خلاص', 'err'); render(false); return; }
+    const del = await removePaidExpense(fam, e.txId, e.amountP);
+    // لو السيرفر رفض أو النت قطع، منغيّرش حاجة خالص — التراجع مايحصلش نصه
+    if (!del.ok && (del.reason === 'blocked' || del.reason === 'error' || del.reason === 'offline')) {
+      render(false);
+      const why = del.reason === 'blocked'
+        ? 'مش قادر أرجّع البند — الحساب في وضع قراءة بس (التجربة خلصت)، فمفيش حاجة اتغيرت'
+        : del.reason === 'offline'
+          ? 'مفيش نت، فالتراجع ما اتنفذش — جرّب تاني والنت شغال'
+          : 'مش قادر أمسح المصروف: ' + (del.message || 'السيرفر رفض') + ' — مفيش حاجة اتغيرت';
+      toast(why, 'err');
+      return;
+    }
+    if (e.prevDue) {
       const r = (fam.recurring || []).find(x => x.id === d.unpaid.slice(4));
       if (r) {
         r.nextDueDate = e.prevDue;
@@ -4974,7 +5017,7 @@ document.addEventListener('click', async e => {
         }
       }
     }
-    if (e && e.debtId) {
+    if (e.debtId) {
       const db = (fam.debts || []).find(x => x.id === e.debtId);
       if (db) {
         db.paidP = Math.max(0, Number(e.debtBefore) || 0);
@@ -4984,10 +5027,26 @@ document.addEventListener('click', async e => {
         }
       }
     }
-    paidOblSet(fam, d.unpaid, null);
+    const markOk = await paidOblSet(fam, d.unpaid, null);
     render(false);
     if (state.mode === 'cloud' && sb) { await syncFromSupabase(); render(false); }
-    toast('اتلغى الدفع والمصروف اللي اتسجل معاه', 'ok');
+    // الرسالة بتقول اللي حصل فعلًا، مش اللي كان المفروض يحصل
+    let msg = '', kind = 'ok';
+    if (del.ok) {
+      msg = 'اتلغى الدفع: المصروف اتمسح من السجل، والبند رجع «مطلوب منك»';
+    } else if (del.reason === 'missing') {
+      msg = 'العلامة اتشالت والبند رجع «مطلوب منك». المصروف كان متمسوح قبل كده فمفيش حاجة تمسحها';
+    } else if (del.reason === 'edited') {
+      kind = 'err';
+      msg = 'العلامة اتشالت، بس المصروف سيبته زي ما هو لأنه اتعدل بإيدك (بقى ' + fmtExact(del.amountP) + ') — امسحه من السجل لو مش صح';
+    } else if (del.reason === 'no_tx') {
+      msg = 'العلامة اتشالت والبند رجع «مطلوب منك». البند ده اتعلّم من نسخة قديمة ومفيش مصروف مربوط بيه';
+    } else {
+      kind = 'err';
+      msg = 'اتلغى الدفع بس المصروف مش اتمسح: ' + (del.message || 'السيرفر رفض');
+    }
+    if (kind === 'ok' && !markOk) { kind = 'err'; msg += ' (العلامة اتشالت على الموبايل بس، مش اترفعت للسحابة)'; }
+    toast(msg, kind);
   }
   else if (b.id === 'reportToggle') { state.reportOpen = !state.reportOpen; render(false); }
   else if (b.id === 'savAlertOpen') { state.savAlertOpen = true; render(false); }
