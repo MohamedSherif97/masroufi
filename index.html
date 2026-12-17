@@ -1713,17 +1713,18 @@ function vSavings(fam, items) {
   const ageMs = savingsPriceAgeMs();
   const priceOld = !p || ageMs > SAVINGS_PRICE_MAX_AGE_MS;
 
+  const frozenP = t.goldP + t.silverP;
   let h = `<div class="card hero">
-    <small>إجمالي المدخرات — اللي موجود فعلاً (بسعر البيع النهارده)</small>
+    <small>إجمالي المدخرات — اللي موجود فعلاً</small>
     <div class="big">${fmtExact(t.totalP)}</div>
-    <div class="row" style="margin-top:12px">
-      <div class="kpi in"><small>سيولة متاحة</small>${fmtExact(t.cashP)}</div>
-      <div class="kpi out"><small>متسلف — هيرجع من المرتب</small>${fmtExact(t.loanP)}</div>
+    <div style="margin-top:12px;line-height:1.9">
+      <div><b>الأصول المجمّدة:</b> ${fmtExact(frozenP)} <span style="opacity:.8">(ذهب ${fmt(t.goldP)} + فضة ${fmt(t.silverP)})</span></div>
+      <div><b>السيولة:</b> ${fmtExact(t.cashP)} <span style="opacity:.8">— أي فلوس سايلة في البنك أو البيت</span></div>
     </div>
-    <div class="hero-meta"><span>ذهب ${t.gramsGold.toLocaleString('ar-EG')} جرام · ${fmt(t.goldP)}</span><span>فضة ${t.gramsSilver.toLocaleString('ar-EG')} جرام · ${fmt(t.silverP)}</span></div>
-    ${t.extP ? `<div class="mut" style="margin-top:6px;color:#fff;opacity:.85">+ دين خارجي ${fmtExact(t.extP)} على حد تاني — بيتسدد من المرتب</div>` : ''}
-    ${t.unpriced ? `<div class="mut" style="margin-top:6px;color:#fff;opacity:.85">⚠️ ${t.unpriced} حيازة من غير سعر — قيمتها مش محسوبة فوق.</div>` : ''}
-    ${t.buyP !== t.totalP ? `<div class="mut" style="margin-top:6px;color:#fff;opacity:.85">لو بعت الذهب والفضة النهارده بسعر الشراء: ${fmtExact(t.buyP)}</div>` : ''}
+    ${t.loanP ? `<div class="hero-meta" style="margin-top:10px"><span>متسلف من المدخرات: ${fmtExact(t.loanP)} — هيرجع من المرتب</span></div>` : ''}
+    ${t.extP ? `<div class="mut" style="margin-top:6px;color:#fff;opacity:.9">+ دين خارجي ${fmtExact(t.extP)} على حد تاني — بيتسدد من المرتب</div>` : ''}
+    ${t.unpriced ? `<div class="mut" style="margin-top:6px;color:#fff;opacity:.9">⚠️ ${t.unpriced} حيازة من غير سعر — قيمتها مش محسوبة فوق.</div>` : ''}
+    ${t.buyP !== t.totalP ? `<div class="mut" style="margin-top:6px;color:#fff;opacity:.9">لو بعت الذهب والفضة النهارده بسعر الشراء: ${fmtExact(t.buyP)}</div>` : ''}
   </div>`;
 
   h += `<div class="card"><div class="li" style="padding:0"><h2 class="sp" style="margin:0">💵 سعر النهارده في مصر</h2><button type="button" class="btn-sec" id="savPriceRefresh">حدّث</button></div>`;
