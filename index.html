@@ -1110,6 +1110,35 @@ function exportCSV(items) {
   document.body.appendChild(a); a.click(); a.remove(); URL.revokeObjectURL(url);
   toast('التقرير نزل بصيغة إكسل تمام', 'ok');
 }
+// ------------------------------ قفل التطبيق ------------------------------
+const PIN_KEY = 'masroufi_pin';
+const PIN_UNLOCKED = 'masroufi_unlocked';
+function pinCfg() { try { return JSON.parse(localStorage.getItem(PIN_KEY) || 'null'); } catch (_) { return null; } }
+function pinRequired() { return !!pinCfg() && sessionStorage.getItem(PIN_UNLOCKED) !== '1'; }
+async function pinHash(pin, salt) {
+  const data = new TextEncoder().encode(salt + ':' + pin);
+  if (window.crypto && crypto.subtle) {
+    const buf = await crypto.subtle.digest('SHA-256', data);
+    return [...new Uint8Array(buf)].map(b => b.toString(16).padStart(2, '0')).join('');
+  }
+  let h = 2166136261;
+  for (let i = 0; i < data.length; i++) { h ^= data[i]; h = Math.imul(h, 16777619); }
+  return 'fnv' + (h >>> 0).toString(16);
+}
+async function pinSet(pin) {
+  const salt = Math.random().toString(36).slice(2, 10);
+  localStorage.setItem(PIN_KEY, JSON.stringify({ v: 1, salt, hash: await pinHash(pin, salt), at: today() }));
+  sessionStorage.setItem(PIN_UNLOCKED, '1');
+}
+function pinClear() { localStorage.removeItem(PIN_KEY); sessionStorage.removeItem(PIN_UNLOCKED); }
+function vLock() {
+  return `<div class="card" style="margin:24px auto;max-width:420px"><h2>🔒 التطبيق مقفول</h2>
+    <p class="mut">اكتب الرقم السري اللي حددته.</p>
+    <div class="add" style="margin-top:0"><input id="pinInp" type="password" inputmode="numeric" maxlength="6" autocomplete="off" placeholder="••••"><button type="button" id="pinUnlockBtn">افتح</button></div>
+    <div id="pinErr" class="mut" style="margin-top:8px"></div>
+    <button type="button" class="btn-sec" id="pinForgotBtn" style="width:100%;margin-top:10px">نسيت الرقم؟</button>
+  </div>`;
+}
 function backupPayload(fam) {
   const s = savingsOf(fam);
   return {
@@ -2707,6 +2736,12 @@ function vMore(fam, p, P, items) {
 
   const owner = isOwner(), activeCats = fam.cats.filter(c => !c.archived);
   const bkTx = (fam.tx || []).filter(t => !t.deletedAt);
+  const pc = pinCfg();
+  h += `<div class="card"><h2>🔒 قفل التطبيق</h2>
+    <div class="mut">${pc ? 'مقفول برقم سري — بيتطلب كل ما تفتح التطبيق.' : 'مفيش قفل. حدّد رقم من ٤ لـ٦ أرقام عشان محدش يفتح التطبيق غيرك.'}</div>
+    <div class="add" style="margin-top:8px"><input id="pinNewInp" type="password" inputmode="numeric" maxlength="6" autocomplete="off" placeholder="${pc ? 'رقم جديد' : 'الرقم السري (٤–٦ أرقام)'}"><button type="button" id="pinSaveBtn">${pc ? 'غيّر' : 'حفظ'}</button></div>
+    ${pc ? '<div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:8px"><button type="button" class="btn-sec" id="pinLockNowBtn">اقفل دلوقتي</button><button type="button" class="btn-sec" id="pinClearBtn">شيل القفل</button></div>' : ''}
+  </div>`;
   h += `<div class="card"><h2>💾 نسخة احتياطية</h2>
     <div class="mut">كل حاجة في ملف واحد على جهازك: ${num(bkTx.length, 0)} حركة · ${num((fam.debts || []).length, 0)} دين · ${num((savingsOf(fam).holdings || []).length, 0)} حيازة.</div>
     <div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:8px"><button type="button" class="btn-sec" id="backupBtn">نزّل النسخة</button><button type="button" class="btn-sec" id="backupCsvBtn">الحركات CSV</button></div>
@@ -2766,6 +2801,12 @@ function renderFallback() {
   </div>`;
 }
 function renderInner(preserveInput) {
+  if (pinRequired()) {
+    $('#bottomNav').style.display = 'none';
+    $('#per').style.display = 'none';
+    $('#view').innerHTML = vLock();
+    return;
+  }
   if (!state.authChecked) {
     $('#bottomNav').style.display = 'none';
     $('#per').style.display = 'none';
@@ -3917,6 +3958,28 @@ document.addEventListener('click', async e => {
   else if (b.id === 'exportPdfBtn') window.print();
   else if (b.id === 'backupBtn') backupJSON(fam);
   else if (b.id === 'backupCsvBtn') exportCSV(fam.tx.filter(t => !t.deletedAt));
+  else if (b.id === 'pinSaveBtn') {
+    const v = ($('#pinNewInp') && $('#pinNewInp').value || '').trim();
+    if (!/^\d{4,6}$/.test(v)) { toast('الرقم لازم يكون من ٤ لـ٦ أرقام', 'err'); return; }
+    await pinSet(v); render(false); toast('اتحفظ الرقم — التطبيق بقى مقفول بيه', 'ok');
+  }
+  else if (b.id === 'pinClearBtn') { pinClear(); render(false); toast('اتشال القفل', 'ok'); }
+  else if (b.id === 'pinLockNowBtn') { sessionStorage.removeItem(PIN_UNLOCKED); render(false); }
+  else if (b.id === 'pinUnlockBtn') {
+    const cfg = pinCfg(); const inp = $('#pinInp'); const err = $('#pinErr');
+    const v = (inp && inp.value || '').trim();
+    const tries = Number(sessionStorage.getItem('masroufi_pin_tries') || '0');
+    if (tries >= 5) { if (err) err.textContent = 'جرّبت كتير — اقفل الصفحة وافتحها تاني.'; return; }
+    const ok = cfg && v && (await pinHash(v, cfg.salt)) === cfg.hash;
+    if (ok) { sessionStorage.setItem(PIN_UNLOCKED, '1'); sessionStorage.removeItem('masroufi_pin_tries'); render(false); return; }
+    sessionStorage.setItem('masroufi_pin_tries', String(tries + 1));
+    if (err) err.textContent = 'الرقم غلط' + (tries + 1 >= 5 ? ' — جرّبت ٥ مرات، اقفل الصفحة وافتحها تاني.' : '.');
+    if (inp) inp.value = '';
+  }
+  else if (b.id === 'pinForgotBtn') {
+    const err = $('#pinErr');
+    if (err) err.innerHTML = 'الرقم ده قفل شاشة بس، وبياناتك مش متشفرة بيه. لو نسيته: في وضع السحابة اعمل خروج وادخل تاني بحسابك، وفي الوضع المحلي الرقم مش بيتشال غير بمسح بيانات الموقع.';
+  }
   else if (b.id === 'copyInvBtn') { if (navigator.clipboard) navigator.clipboard.writeText(fam.inviteCode).catch(() => {}); toast('اتنسخ الكود: ' + fam.inviteCode, 'ok'); }
   else if (d.invOk || d.invNo) {
     if (state.mode === 'cloud' && sb) {
