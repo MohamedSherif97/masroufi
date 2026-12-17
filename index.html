@@ -933,7 +933,13 @@ async function writeRecurring(op, payload, match, queuedMsg) {
     toast(queuedMsg || 'اتحفظ على الموبايل وهيتـرفع لما النت يرجع', 'err'); render(false);
     return false;
   }
-  toast('مشكلة في حفظ المتكرر: ' + ((res.error && res.error.message) || res.error), 'err');
+  const recErrMsg = String((res.error && (res.error.message || res.error.details)) || res.error || '');
+  if (/next_due_date/i.test(recErrMsg) && /null/i.test(recErrMsg))
+    toast('السيرفر لسه مش بيقبل متكرر من غير تاريخ. اكتب تاريخ أو جرّب تاني بعد شوية — مفيش حاجة اتسجلت', 'err');
+  else if (/network|fetch|timeout/i.test(recErrMsg))
+    toast('النت قطع قبل الحفظ — جرّب تاني أو من غير تاريخ', 'err');
+  else
+    toast('مش قادر أحفظ المتكرر دلوقتي. جرّب تاني، ولو كمّل: اكتب تاريخ للمتكرر', 'err');
   return false;
 }
 // تنبيه النظام قبل الموعد بيومين، مع شارة التخطيط عند الاستحقاق
