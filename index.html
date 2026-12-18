@@ -2776,6 +2776,22 @@ async function savingsSetCash(targetP) {
   return await savingsAddMove(fam, { kind: 'manual', amountP: deltaP, note: 'ظبط رصيد السيولة' });
 }
 // تراجع عن ظبط السيولة: بيشيل الحركة اللي اتسجلت (محليًا وعلى السحابة)
+// مسح دين/سلفة: الحركات المرتبطة بيه في سجل المدخرات بتتمسح معاه،
+// وإلا تفضل حركة معلقة في السجل (زي «سلف · بشير · -250» بعد ما اتمسح من الكارت).
+async function deleteDebtWithMoves(fam, debtId) {
+  const s = savingsOf(fam);
+  const linked = (s.moves || []).filter(m => m && m.debtId === debtId);
+  s.moves = (s.moves || []).filter(m => !(m && m.debtId === debtId));
+  fam.debts = (fam.debts || []).filter(x => x.id !== debtId);
+  saveCache(); render(false);
+  if (state.mode === 'cloud' && sb && state.cloudFamily) {
+    await cloudWriteThenSync({ table: 'debts', op: 'delete', match: [['id', debtId], ['family_id', fam.id]] }, 'اتمسح على الموبايل وهيتـمسح من السحابة لما النت يرجع');
+    for (const m of linked) {
+      await cloudWriteThenSync({ table: 'savings_cash_moves', op: 'delete', match: [['id', m.id], ['family_id', fam.id]] }, 'الحركة اتشالت على الموبايل وهتتشال من السحابة لما النت يرجع');
+    }
+  }
+  return linked.length;
+}
 async function savingsDelMove(id) {
   const fam = activeFamily(); const s = savingsOf(fam);
   s.moves = (s.moves || []).filter(m => m.id !== id);
@@ -5311,8 +5327,8 @@ document.addEventListener('click', async e => {
     toast('اتسجلت دفعة ' + fmtExact(amtP) + (payingMyDebt ? ' ونزلت من الكاش' : ' وزادت الكاش') + ' · فاضل ' + fmtExact(Math.max(0, db.totalP - newPaid)), 'ok');
   }
   else if (d.delDebt) {
-    if (state.mode === 'cloud' && sb) { fam.debts = fam.debts.filter(x => x.id !== d.delDebt); saveCache(); render(false); await cloudWriteThenSync({ table: 'debts', op: 'delete', match: [['id', d.delDebt]] }, 'اتمسح على الموبايل وهيتـمسح من السحابة لما النت يرجع'); }
-    else { fam.debts = fam.debts.filter(x => x.id !== d.delDebt); saveCache(); render(false); }
+    const removed = await deleteDebtWithMoves(fam, d.delDebt);
+    toast(removed ? ('اتمسح الدين و' + removed + ' حركة مرتبطة بيه من السجل') : 'اتمسح الدين', 'ok');
   }
   else if (b.id === 'addGoalBtn') {
     const title = $('#g-title').value.trim(), targetP = toPiasters(numVal('#g-target'));
