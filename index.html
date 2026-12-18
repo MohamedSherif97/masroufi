@@ -800,7 +800,7 @@ function readOnlyNow() { return state.mode === 'cloud' && !!subRow() && !subActi
 const WRITE_BTN_IDS = new Set([
   'save', 'saveFamNameBtn', 'addBudgetBtn', 'addDebtBtn', 'addGoalBtn', 'addRecBtn',
   'savCashSet', 'savCashYes', 'savCashUndo', 'savAddHolding', 'savAlertSave', 'savAlertClear', 'savManualPrice',
-  'zakatNisabSave', 'admGenCode', 'copyInvBtn', 'voiceSave', 'importApplyBtn', 'setupAddMemBtn', 'finishSetupBtn', 'obJoinFamBtn'
+  'zakatNisabSave', 'admGenCode', 'copyInvBtn', 'voiceSave', 'importApplyBtn', 'setupAddMemBtn', 'finishSetupBtn', 'obJoinFamBtn', 'salDeduct'
 ]);
 // نفس الحاجة للأزرار اللي بتشتغل بـ data-*
 const WRITE_DATA_KEYS = [
@@ -4796,65 +4796,150 @@ function openSheet(txToEdit) {
 
 let lastTxSaveAt = 0;
 // ===== قايمة المتكرر الشهرية + رسالة المرتب =====
-async function payRecurringNow(fam, r) {
-  const row = { key: 'rec:' + r.id, title: r.title, amountP: r.amountP, date: r.nextDueDate || today(), catId: r.catId, subId: r.subId, memId: r.memId, catName: r.catName };
+// بيسجّل بند التزام (متكرر أو دين) مدفوع: مصروف حقيقي + تحريك الميعاد/الدين + علامة «مدفوع».
+// نفس المسار للضغط اليدوي وللخصم التلقائي مع المرتب — عشان «تراجع» يشتغل في الحالتين.
+async function payCommitmentRow(fam, row) {
+  if (!fam || !row) return { ok: false };
   const txId = await recordPaidExpense(fam, row.key, row.title, row.amountP, row.date, row.catId, row.subId, row.memId, row.catName);
-  if (!txId) return false;
-  const mark = { cycle: String(row.date).slice(0, 7), txId, title: row.title, amountP: row.amountP, catName: row.catName || null };
-  const prevDue = r.nextDueDate;
-  const next = prevDue ? advanceDueDate(prevDue, r.freq || 'monthly') : null;
-  const ended = !!(prevDue && r.endsOn && next > r.endsOn);
-  mark.prevDue = prevDue; mark.wasActive = r.active !== false;
-  r.nextDueDate = next;
-  if (ended) r.active = false;
-  saveCache();
-  if (state.mode === 'cloud' && sb) {
-    const p = { next_due_date: next };
-    if (ended) p.is_active = false;
-    await rawWrite('recurring_transactions', 'update', p, [['id', r.id], ['family_id', fam.id]]);
+  if (!txId) return { ok: false };
+  const mark = { cycle: String(row.date || today()).slice(0, 7), txId, title: row.title, amountP: row.amountP, catName: row.catName || null };
+  let nextTxt = '';
+  if (row.key.indexOf('rec:') === 0) {
+    const r = (fam.recurring || []).find(x => x.id === row.key.slice(4));
+    if (r) {
+      const prevDue = r.nextDueDate;
+      const next = prevDue ? advanceDueDate(prevDue, r.freq || 'monthly') : null;
+      const ended = !!(prevDue && r.endsOn && next > r.endsOn);
+      mark.prevDue = prevDue; mark.wasActive = r.active !== false;
+      r.nextDueDate = next;
+      if (ended) r.active = false;
+      nextTxt = ended ? ' · دي كانت آخر مرة، المتكرر اوقف لوحده' : (next ? ' · الميعاد الجاي ' + dl(next) : ' · هيرجع في «مطلوب منك» الشهر الجاي');
+      saveCache();
+      if (state.mode === 'cloud' && sb) {
+        const p = { next_due_date: next };
+        if (ended) p.is_active = false;
+        await rawWrite('recurring_transactions', 'update', p, [['id', r.id], ['family_id', fam.id]]);
+      }
+    }
+  } else if (row.key.indexOf('debt:') === 0) {
+    const db = (fam.debts || []).find(x => x.id === row.key.slice(5));
+    if (db) {
+      const before = db.paidP || 0;
+      const after = Math.min(db.totalP || 0, before + row.amountP);
+      mark.debtId = db.id; mark.debtBefore = before;
+      db.paidP = after;
+      nextTxt = after >= (db.totalP || 0) ? ' · الدين خالص' : ' · فاضل ' + fmtExact((db.totalP || 0) - after);
+      saveCache();
+      if (state.mode === 'cloud' && sb) {
+        await rawWrite('debts', 'update', { paid_piasters: after, status: after >= (db.totalP || 0) ? 'settled' : 'open' }, [['id', db.id], ['family_id', fam.id]]);
+      }
+    }
   }
   paidOblSet(fam, row.key, mark);
-  return true;
+  return { ok: true, txId, nextTxt };
 }
 
-function salSheetOpen() {
-  const fam = activeFamily(); if (!fam) return;
-  const list = (fam.recurring || []).filter(r => r && r.active !== false);
-  const box = $('#salRows');
-  if (!list.length) {
-    box.innerHTML = '<div class="mut">مفيش مصاريف متكررة مسجلة. تقدر تضيفها من «مطلوب منك الشهر ده» بزرار +.</div>';
-  } else {
-    box.innerHTML = list.map(r => `<div class="li" style="align-items:flex-start;gap:8px;padding:9px 0" data-sal-row="${esc(r.id)}">
-      <span class="sp"><b>${esc(r.title || 'متكرر')}</b><div class="mut">${fmtExact(r.amountP || 0)}${r.nextDueDate ? ' · ' + dlLat(r.nextDueDate) : ''}</div></span>
-      <span style="display:flex;gap:6px;flex:0 0 auto">
-        <button type="button" class="btn-ok" data-sal-paid="${esc(r.id)}" style="padding:5px 9px;font-size:12px">دفعته</button>
-        <button type="button" class="btn-sec" data-sal-cancel="${esc(r.id)}" style="padding:5px 9px;font-size:12px">مش عايزه</button>
-      </span></div>`).join('');
+// ---------- خصم الالتزامات تلقائي مع نزول المرتب ----------
+// بنقارن أسماء البنود بالحركات اللي اتسجلت بإيد الشهر ده عشان ما نخصمش حاجة مرتين
+function normName(x) {
+  return String(x || '')
+    .replace(/[\u064B-\u0652\u0640]/g, '')
+    .replace(/[أإآٱ]/g, 'ا').replace(/ى/g, 'ي').replace(/ة/g, 'ه')
+    .replace(/[^\p{L}\p{N} ]/gu, ' ')
+    .replace(/\s+/g, ' ').trim().toLowerCase();
+}
+function autoDeductPlan(fam) {
+  const c = commitmentsCalc(fam);
+  const cyc = today().slice(0, 7);
+  const outs = (fam.tx || []).filter(t => !t.deletedAt && t.type === 'out' && String(t.date || '').slice(0, 7) === cyc);
+  const rows = c.rows.filter(r => !r.hidden).map(r => {
+    const nm = normName(r.title);
+    // مسجّل بإيده؟ الاسم مطابق، أو نفس المبلغ ونفس القسم
+    const byName = nm.length >= 4 ? outs.find(t => {
+      const tn = normName(t.note);
+      return tn && (tn === nm || (tn.length >= 4 && (tn.includes(nm) || nm.includes(tn))));
+    }) : null;
+    const byAmt = outs.find(t => Number(t.amountP) === Number(r.amountP) && Number(r.amountP) > 0 &&
+      (!r.catId || !t.catId || t.catId === r.catId));
+    const hit = byName || byAmt || null;
+    return Object.assign({}, r, {
+      alreadyId: hit ? hit.id : null,
+      alreadyNote: hit ? (hit.note || hit.sub || 'حركة مسجلة') : null,
+      alreadyP: hit ? Number(hit.amountP) || 0 : null
+    });
+  });
+  const salaryTx = (fam.tx || []).filter(t => !t.deletedAt && t.type === 'in' && t.sal).sort((a, b) => String(b.date).localeCompare(String(a.date)))[0];
+  const salaryP = salaryTx ? Number(salaryTx.amountP) || 0 : 0;
+  return { rows, salaryP, paidP: c.paidP || 0 };
+}
+function ddRowsHtml(plan) {
+  if (!plan) return '';
+  if (!state.ddPick) state.ddPick = {};
+  if (!plan.rows.length) {
+    return '<div class="mut" style="line-height:1.8">مفيش حاجة مستحقة الشهر ده — كل الالتزامات متسجلة خلاص. ' +
+      (plan.paidP > 0 ? 'المدفوع الشهر ده ' + fmtExact(plan.paidP) + '.' : '') + '</div>';
   }
+  let h = plan.rows.map(r => {
+    const on = !!state.ddPick[r.key] && !r.alreadyId;
+    const box = r.alreadyId
+      ? '<span class="badge" style="flex:0 0 auto;background:var(--ws);color:#7a5b00">مسجّل بإيدك</span>'
+      : `<button type="button" class="btn-${on ? 'ok' : 'sec'}" data-dd-tog="${esc(r.key)}" style="flex:0 0 auto;padding:4px 10px;font-size:13px;min-width:44px">${on ? '✓' : '○'}</button>`;
+    return `<div class="li" style="align-items:flex-start;gap:8px;padding:9px 0;${on ? '' : 'opacity:.65'}">
+      <span class="sp"><b>${esc(r.title || 'بند')}</b><div class="mut">${fmtExact(r.amountP || 0)}${r.date ? ' · ' + dlLat(r.date) : ''}${r.alreadyId ? ' · مسجّل بإيدك: ' + esc(String(r.alreadyNote).slice(0, 28)) : ''}</div></span>
+      ${box}</div>`;
+  }).join('');
+  const picked = plan.rows.filter(r => state.ddPick[r.key] && !r.alreadyId);
+  const sumP = picked.reduce((a, r) => a + (Number(r.amountP) || 0), 0);
+  const restP = plan.salaryP - sumP;
+  h += `<div class="li" style="margin-top:8px;border-top:1px solid var(--line)"><span class="sp"><b>هيتخصم ${picked.length} بند</b></span><b>${fmtExact(sumP)}</b></div>`;
+  if (plan.salaryP > 0) {
+    h += `<div class="li"><span class="sp">المرتب</span><b>${fmtExact(plan.salaryP)}</b></div>
+      <div class="li"><span class="sp">يفضل بعد الخصم</span><b style="color:${restP < 0 ? 'var(--r)' : 'var(--g)'}">${fmtExact(restP)}</b></div>`;
+    if (restP < 0) h += `<div class="alert-banner danger" style="margin-top:6px">الخصومات أكبر من المرتب بـ${fmtExact(Math.abs(restP))} — هيتسجلوا زي ما هما والرصيد هيبان بالسالب، وتقدر تشيل علامة أي بند قبل ما تخصم.</div>`;
+  }
+  const skip = plan.rows.filter(r => r.alreadyId).length;
+  if (skip) h += `<div class="mut" style="margin-top:6px;font-size:12px">${skip} بند شكلك سجلته بإيدك الشهر ده، فمش هيتخصم تاني. لو مش متسجل فعلاً، سجّله من «مطلوب منك الشهر ده».</div>`;
+  return h;
+}
+function deductOpen() {
+  const fam = activeFamily(); if (!fam) return;
+  const plan = autoDeductPlan(fam);
+  state.ddPlan = plan;
+  state.ddPick = {};
+  plan.rows.forEach(r => { if (!r.alreadyId) state.ddPick[r.key] = true; });
+  $('#salRows').innerHTML = ddRowsHtml(plan);
+  const btn = $('#salDeduct');
+  if (btn) { btn.disabled = !plan.rows.filter(r => !r.alreadyId).length; btn.textContent = 'اخصم المؤكد'; }
   $('#salSheet').classList.add('show');
 }
 
 document.addEventListener('click', async e => {
-  const el = e.target.closest ? e.target.closest('#salClose,#salDone,[data-sal-paid],[data-sal-cancel]') : null;
+  const el = e.target.closest ? e.target.closest('#salClose,#salDone,#salDeduct,[data-dd-tog]') : null;
   if (!el) return;
   const fam = activeFamily(); if (!fam) return;
-  if (el.id === 'salClose' || el.id === 'salDone') { $('#salSheet').classList.remove('show'); return; }
-  const rid = el.getAttribute('data-sal-paid') || el.getAttribute('data-sal-cancel');
-  const r = (fam.recurring || []).find(x => x.id === rid);
-  if (!r) return;
-  el.disabled = true;
-  if (el.getAttribute('data-sal-paid')) {
-    const ok = await payRecurringNow(fam, r);
-    if (ok) { toast('اتسجل مصروف ' + fmtExact(r.amountP || 0) + ' — ' + (r.title || ''), 'ok'); el.closest('[data-sal-row]').remove(); }
-    else el.disabled = false;
-  } else {
-    r.active = false; saveCache();
-    if (state.mode === 'cloud' && sb) {
-      await rawWrite('recurring_transactions', 'update', { is_active: false }, [['id', r.id], ['family_id', fam.id]]);
+  if (el.id === 'salClose' || el.id === 'salDone') { $('#salSheet').classList.remove('show'); state.ddPlan = null; return; }
+  if (el.getAttribute('data-dd-tog')) {
+    const k = el.getAttribute('data-dd-tog');
+    state.ddPick[k] = !state.ddPick[k];
+    $('#salRows').innerHTML = ddRowsHtml(state.ddPlan);
+    return;
+  }
+  if (el.id === 'salDeduct') {
+    const plan = state.ddPlan; if (!plan) return;
+    const picked = plan.rows.filter(r => state.ddPick[r.key] && !r.alreadyId);
+    if (!picked.length) { toast('مفيش بند متعلم — مفيش حاجة اتخصمت', 'err'); return; }
+    el.disabled = true; el.textContent = 'بخصم…';
+    let okN = 0, okP = 0; const fail = [];
+    for (const r of picked) {
+      const res = await payCommitmentRow(fam, r);
+      if (res.ok) { okN++; okP += Number(r.amountP) || 0; } else fail.push(r.title || 'بند');
     }
-    toast('اتوقف: ' + (r.title || '') + ' — مش هيظهر في القايمة تاني', 'ok');
-    el.closest('[data-sal-row]').remove();
+    $('#salSheet').classList.remove('show'); state.ddPlan = null;
     render(false);
+    if (state.mode === 'cloud' && sb) { await syncFromSupabase(); render(false); }
+    if (okN) toast('اتخصم ' + okN + ' بند بإجمالي ' + fmtExact(okP) + (fail.length ? ' — ' + fail.length + ' ما اخصموش' : ''), 'ok');
+    else toast('مفيش حاجة اتخصمت — جرّب من «مطلوب منك الشهر ده»', 'err');
+    return;
   }
 });
 
@@ -5207,7 +5292,7 @@ document.addEventListener('click', async e => {
     const wasSalary = ty === 'in' && ((($('#f-src') || {}).value) === 'مرتب');
     await saveTx();
     const famAfter = activeFamily();
-    if (wasSalary && famAfter && (famAfter.tx || []).length > beforeN) salSheetOpen();
+    if (wasSalary && famAfter && (famAfter.tx || []).length > beforeN) deductOpen();
   }
   else if (b.id === 'themeBtn') toggleTheme();
   else if (b.id === 'installBtn') {
@@ -5713,48 +5798,12 @@ document.addEventListener('click', async e => {
     const rows = state.commitRows || [];
     const row = rows.find(r => r.key === d.paidYes);
     if (!row) return;
-    const txId = await recordPaidExpense(fam, row.key, row.title, row.amountP, row.date, row.catId, row.subId, row.memId, row.catName);
-    if (!txId) return;
-    const mark = { cycle: String(row.date || today()).slice(0, 7), txId, title: row.title, amountP: row.amountP, catName: row.catName || null };
-    let nextTxt = '';
-    if (row.key.indexOf('rec:') === 0) {
-      // المتكرر لازم يتحرك للميعاد الجاي، وإلا يفضل «مستحق» ويتسجل مرتين
-      const r = (fam.recurring || []).find(x => x.id === row.key.slice(4));
-      if (r) {
-        const prevDue = r.nextDueDate;
-        const next = prevDue ? advanceDueDate(prevDue, r.freq || 'monthly') : null;
-        const ended = !!(prevDue && r.endsOn && next > r.endsOn);
-        mark.prevDue = prevDue; mark.wasActive = r.active !== false;
-        r.nextDueDate = next;
-        if (ended) r.active = false;
-        nextTxt = ended ? ' · دي كانت آخر مرة، المتكرر اوقف لوحده' : (next ? ' · الميعاد الجاي ' + dl(next) : ' · هيرجع في «مطلوب منك» الشهر الجاي');
-        saveCache();
-        if (state.mode === 'cloud' && sb) {
-          const p = { next_due_date: next };
-          if (ended) p.is_active = false;
-          await rawWrite('recurring_transactions', 'update', p, [['id', r.id], ['family_id', fam.id]]);
-        }
-      }
-    } else if (row.key.indexOf('debt:') === 0) {
-      // الدين لازم ينقص بمقدار اللي اتدفع، وإلا يفضل في دفتر الديون ويتدفع تاني
-      const db = (fam.debts || []).find(x => x.id === row.key.slice(5));
-      if (db) {
-        const before = db.paidP || 0;
-        const after = Math.min(db.totalP || 0, before + row.amountP);
-        mark.debtId = db.id; mark.debtBefore = before;
-        db.paidP = after;
-        nextTxt = after >= (db.totalP || 0) ? ' · الدين خالص' : ' · فاضل ' + fmtExact((db.totalP || 0) - after);
-        saveCache();
-        if (state.mode === 'cloud' && sb) {
-          await rawWrite('debts', 'update', { paid_piasters: after, status: after >= (db.totalP || 0) ? 'settled' : 'open' }, [['id', db.id], ['family_id', fam.id]]);
-        }
-      }
-    }
-    paidOblSet(fam, row.key, mark);
+    const res = await payCommitmentRow(fam, row);
+    if (!res.ok) return;
     state.confirmPaid = null;
     render(false);
     if (state.mode === 'cloud' && sb) { await syncFromSupabase(); render(false); }
-    toast(`اتسجل مصروف ${fmtExact(row.amountP)} — ${row.title}${nextTxt}`, 'ok');
+    toast(`اتسجل مصروف ${fmtExact(row.amountP)} — ${row.title}${res.nextTxt || ''}`, 'ok');
   }
   else if (d.unpaid) {
     const e = paidOblGet(fam, d.unpaid);
@@ -6101,9 +6150,10 @@ function ownerNameOf(fam) {
       <h2 id="salTitle" style="margin:0">نزل المرتب 🎉</h2>
       <button type="button" class="x" id="salClose" aria-label="قفل">✕</button>
     </div>
-    <div class="mut" style="font-size:12.5px;margin-bottom:8px">دي المتكررة اللي عليك. اللي دفعته بيتحسب مصروف وبيختفي من القايمة لحد الشهر الجاي، واللي مش عايزه بيتوقف خالص.</div>
+    <div class="mut" style="font-size:12.5px;margin-bottom:8px">دي الحاجات المعروفة اللي بتتخصم كل شهر. شيل علامة أي بند مش عايزه يتخصم دلوقتي، والباقي هيتسجل مصروف باسمه في السجل — وتقدر ترجع في أي واحد منهم من «مدفوع».</div>
     <div id="salRows"></div>
-    <button type="button" class="btn-sec" id="salDone" style="margin-top:10px;width:100%">تمام، بعدين</button>
+    <button type="button" class="go" id="salDeduct" style="margin-top:10px;width:100%">اخصم المؤكد</button>
+    <button type="button" class="btn-sec" id="salDone" style="margin-top:8px;width:100%">بعدين — هسجلهم بنفسي</button>
   </div>
 </div>
 <div id="rcptSheet" role="dialog" aria-modal="true" aria-labelledby="rcptTitle">
