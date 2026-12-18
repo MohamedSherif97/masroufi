@@ -2069,10 +2069,9 @@ function vSum(fam, p, P, items) {
     const dLeft = subDaysLeft();
     const subSt = (subRow() || {}).status;
     // عدّاد التجربة ظاهر دايمًا، وبيتحوّل لتنبيه بزرار «اشترك» في آخر يومين بس
-    if (subActive() && dLeft != null && subSt === 'trial') {
-      h += dLeft <= 2
-        ? `<div class="alert-banner" style="display:flex;align-items:center;gap:10px;flex-wrap:wrap"><span>⏳ فاضل ${daysCountAr(dLeft)} في تجربتك المجانية — اشترك عشان تكمّل تضيف وتعدّل.</span><button type="button" class="btn-ok" id="goSubscribeBtn" style="margin-inline-start:auto">اشترك بـ${subPriceTxt()}</button></div>`
-        : `<div class="mut" style="margin:0 0 8px;font-size:12.5px">⏳ فاضل ${daysCountAr(dLeft)} في تجربتك المجانية · بعدها ${subPriceTxt()}</div>`;
+    // مفيش أي عدّاد أيام على الشاشة (طلب محمد) — بس إشعار في آخر يومين
+    if (subActive() && dLeft != null && subSt === 'trial' && dLeft <= 2) {
+      h += `<div class="alert-banner" style="display:flex;align-items:center;gap:10px;flex-wrap:wrap"><span>⏳ فاضل ${daysCountAr(dLeft)} في تجربتك المجانية — اشترك عشان تكمّل تضيف وتعدّل.</span><button type="button" class="btn-ok" id="goSubscribeBtn" style="margin-inline-start:auto">اشترك بـ${subPriceTxt()}</button></div>`;
     }
   }
   h += vDebtsCard(fam);
@@ -2373,7 +2372,7 @@ function savingsAgo(ts) {
   if (m < 60) return 'قبل ' + m + ' دقيقة';
   const h = Math.floor(m / 60);
   if (h < 24) return 'قبل ' + h + ' ساعة';
-  return 'قبل ' + daysCountAr(Math.floor(h / 24));
+  return 'من كام يوم';   // مفيش عدّاد أيام ظاهر (طلب محمد)
 }
 function savingsQuotedText(p) {
   if (!p || !p.quotedAt) return 'مش معروف';
@@ -2514,7 +2513,7 @@ function savingsZakatCard(fam, t) {
     ? 'مفيش زكاة — لسه تحت النصاب'
     : (z.needsNisab
       ? 'محتاج تاريخ بلوغ النصاب عشان أحسب الحول'
-      : (due ? 'الزكاة المفروضة: ' + fmtExact(z.zakatP) : 'الحول لسه ما تمّ — فاضل ' + daysCountAr(z.daysLeft)));
+      : (due ? 'الزكاة المفروضة: ' + fmtExact(z.zakatP) : 'الحول لسه ما تمّ'));
   const b = (key, label) => {
     const on = z.cfg.basis === key;
     return `<button type="button" class="btn-sec" data-zakat-basis="${key}" style="flex:1;padding:7px 6px;font-size:12.5px${on ? ';border-color:var(--g);color:var(--g);font-weight:800' : ''}">${label}${on ? ' ✓' : ''}</button>`;
