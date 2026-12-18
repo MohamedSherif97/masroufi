@@ -2056,8 +2056,13 @@ function vSum(fam, p, P, items) {
   }
   if (state.mode === 'cloud') {
     const dLeft = subDaysLeft();
-    // بانر «قراءة بس» بقى واحد لكل الشاشات (readOnlyBanner) — هنا بس تنبيه قرب نهاية التجربة
-    if (subActive() && dLeft != null && dLeft <= 2) h += `<div class="alert-banner">⏳ باقي ${num(dLeft, 0)} يوم في تجربتك — فعّل الاشتراك بـ${subPriceTxt()} من «المزيد» ← «الاشتراك».</div>`;
+    const subSt = (subRow() || {}).status;
+    // عدّاد التجربة ظاهر دايمًا، وبيتحوّل لتنبيه بزرار «اشترك» في آخر ٣ أيام
+    if (subActive() && dLeft != null && subSt === 'trial') {
+      h += dLeft <= 3
+        ? `<div class="alert-banner" style="display:flex;align-items:center;gap:10px;flex-wrap:wrap"><span>⏳ فاضل ${num(dLeft, 0)} يوم في تجربتك المجانية — اشترك عشان تكمّل تضيف وتعدّل.</span><button type="button" class="btn-ok" id="goSubscribeBtn" style="margin-inline-start:auto">اشترك بـ${subPriceTxt()}</button></div>`
+        : `<div class="mut" style="margin:0 0 8px;font-size:12.5px">⏳ فاضل ${num(dLeft, 0)} يوم في تجربتك المجانية · بعدها ${subPriceTxt()}</div>`;
+    }
   }
   h += vDebtsCard(fam);
   h += vCommitments(fam, p, P, items);
@@ -4878,6 +4883,13 @@ document.addEventListener('click', async e => {
     window.open('https://wa.me/201211464380?text=' + encodeURIComponent(msg), '_blank');
   }
   else if (b.id === 'logoutBtn' || b.id === 'logoutTopBtn') { if (sb) await sb.auth.signOut(); state.cloudUser = null; state.cloudFamily = null; setupMode = 'choose'; authMode = 'login'; saveCache(); render(false); }
+  else if (b.id === 'goSubscribeBtn') {
+    tab = 'more'; render(false);
+    setTimeout(() => {
+      const card = [...document.querySelectorAll('.card')].find(c => c.innerText.includes('السعر') && c.innerText.includes('الاشتراك'));
+      if (card) card.scrollIntoView({ block: 'center' });
+    }, 80);
+  }
   else if (b.id === 'setupNewModeBtn') { setupMode = 'new'; render(false); }
   else if (b.id === 'setupJoinModeBtn') { setupMode = 'join'; render(false); }
   else if (b.id === 'setupBackBtn') { setupMode = 'choose'; render(false); }
