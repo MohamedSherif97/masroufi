@@ -65,18 +65,92 @@ window.addEventListener('beforeinstallprompt', function (e) {
   e.preventDefault();
   window.__installPrompt = e;
   showInstallBtn();
+  showInstallBanner();
 });
 window.addEventListener('appinstalled', function () {
   window.__installPrompt = null;
   var b = document.getElementById('installBtn');
   if (b) b.classList.remove('show');
+  hideInstallBanner(true);
 });
-document.addEventListener('DOMContentLoaded', showInstallBtn);
+
+// ------------------------- بانر التثبيت (أندرويد) -------------------------
+// بيظهر على أندرويد بس، ومش بيظهر لو التطبيق متثبت (standalone) أو لو المستخدم
+// قال «مش دلوقتي» في آخر ٧ أيام. مفيش أي طلب شبكة — كله من الماركب والـCSS.
+var INSTALL_DISMISS_KEY = 'masroufi_install_dismissed_at';
+var INSTALL_SNOOZE_MS = 7 * 24 * 60 * 60 * 1000;   // ٧ أيام
+var INSTALL_APK_URL = '';   // لينك APK مباشر للـfallback (لو فاضي بنقول للمستخدم من قايمة المتصفح)
+function isAndroidUA() {
+  if (/[?&]android=1/.test(location.search)) return true;   // أداة اختبار (?debug=1&android=1)
+  return /android/i.test(navigator.userAgent);
+}
+function isStandaloneApp() {
+  return (window.matchMedia && window.matchMedia('(display-mode: standalone)').matches) || navigator.standalone === true;
+}
+function installDismissedRecently() {
+  try {
+    var t = Number(localStorage.getItem(INSTALL_DISMISS_KEY) || 0);
+    return !!t && (Date.now() - t) < INSTALL_SNOOZE_MS;
+  } catch (_) { return false; }
+}
+function hideInstallBanner(remember) {
+  var el = document.getElementById('installBanner');
+  if (el) el.classList.remove('show');
+  document.body.classList.remove('has-install-banner');
+  var b = document.getElementById('installBtn');
+  if (b) { b.classList.remove('show'); showInstallBtn(); }
+  if (remember) { try { localStorage.setItem(INSTALL_DISMISS_KEY, String(Date.now())); } catch (_) {} }
+}
+function showInstallBanner() {
+  if (!isAndroidUA()) return;
+  if (isStandaloneApp()) return;
+  if (installDismissedRecently()) return;
+  var el = document.getElementById('installBanner');
+  if (!el) return;
+  el.classList.add('show');
+  if (document.body) document.body.classList.add('has-install-banner');
+  var b = document.getElementById('installBtn');
+  if (b) b.classList.remove('show');   // مش بنكرر الزرار مرتين
+}
+async function installBannerGo() {
+  var p = window.__installPrompt;
+  if (p && typeof p.prompt === 'function') {
+    try { p.prompt(); } catch (_) {}
+    try {
+      var ch = await p.userChoice;
+      if (ch && ch.outcome === 'accepted') { toast('اتثبت — هتلاقيه في شاشة الموبايل', 'ok'); hideInstallBanner(false); }
+    } catch (_) {}
+    window.__installPrompt = null;
+    return;
+  }
+  if (INSTALL_APK_URL) { window.open(INSTALL_APK_URL, '_blank'); return; }
+  toast('من قايمة كروم: ⋮ ← «تثبيت التطبيق» أو «إضافة إلى الشاشة الرئيسية»', 'ok');
+}
+document.addEventListener('DOMContentLoaded', function () {
+  showInstallBtn();
+  showInstallBanner();
+  var go = document.getElementById('installBannerGo');
+  var later = document.getElementById('installBannerLater');
+  if (go) go.addEventListener('click', installBannerGo);
+  if (later) later.addEventListener('click', function () { hideInstallBanner(true); });
+  window.addEventListener('offline', function () {});   // مفيش تأثير — البانر مستقل عن الشبكة
+});
 </script>
 <script src="./supabase.min.js"></script>
 <style>
 .install-btn{display:none;align-items:center;gap:6px;background:var(--ac);color:#fff;border:0;border-radius:999px;padding:8px 14px;font:700 13px 'Cairo',Tahoma,sans-serif;cursor:pointer;white-space:nowrap}
 .install-btn.show{display:inline-flex}
+#installBanner{display:none;position:fixed;left:10px;right:10px;bottom:calc(76px + env(safe-area-inset-bottom,0px));z-index:14;
+  background:linear-gradient(135deg,var(--ac),#7c4dff);color:#fff;border-radius:16px;padding:12px 14px;
+  box-shadow:0 10px 28px rgba(0,0,0,.35);align-items:center;gap:10px;flex-wrap:wrap}
+#installBanner.show{display:flex}
+#installBanner .ib-txt{flex:1 1 150px;min-width:0;font:700 13px 'Cairo',Tahoma,sans-serif;line-height:1.5}
+#installBanner .ib-txt small{display:block;font-weight:400;opacity:.9;font-size:11.5px;margin-top:2px}
+#installBanner button{border:0;border-radius:999px;padding:9px 16px;font:700 13px 'Cairo',Tahoma,sans-serif;cursor:pointer;white-space:nowrap}
+#installBannerGo{background:#fff;color:#5b2bd6}
+#installBannerLater{background:rgba(255,255,255,.18);color:#fff}
+body.has-install-banner{padding-bottom:calc(178px + env(safe-area-inset-bottom,0px))}
+@media print{#installBanner{display:none!important}}
 :root{
   --bg:#F3F5F9;--card:#FFFFFF;--tx:#141A26;--mut:#6B7488;--line:#E3E7EF;
   --g:#16A34A;--gs:#DCFCE7;--r:#E11D48;--rs:#FFE4EA;--w:#D97706;--ws:#FEF3C7;
@@ -285,6 +359,14 @@ nav button.has-alert .ndot{display:block;background:var(--r)}
   <button type="button" data-t="sav"><b>💰</b>المدخرات</button>
   <button type="button" data-t="more"><b>☰</b>المزيد</button>
 </nav>
+
+<div id="installBanner" role="region" aria-label="تثبيت التطبيق">
+  <div class="ib-txt">📲 ثبّت مصروفي على الموبايل
+    <small>يفتح أسرع من غير متصفح، وبياناتك زي ما هي.</small>
+  </div>
+  <button type="button" id="installBannerGo">ثبّت التطبيق</button>
+  <button type="button" id="installBannerLater">مش دلوقتي</button>
+</div>
 
 <div id="sheet" role="dialog" aria-modal="true" aria-labelledby="sheetTitle">
   <div class="pan">
