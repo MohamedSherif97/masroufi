@@ -532,6 +532,28 @@ const dl = d => {
   const [y, m, day] = d.split('-').map(Number);
   return new Date(Date.UTC(y, m - 1, day, 12, 0, 0)).toLocaleDateString('ar-EG', { day: 'numeric', month: 'short', timeZone: 'UTC' });
 };
+const AR_MONTHS = ['يناير', 'فبراير', 'مارس', 'أبريل', 'مايو', 'يونيو', 'يوليو', 'أغسطس', 'سبتمبر', 'أكتوبر', 'نوفمبر', 'ديسمبر'];
+const monthNameAr = d => {
+  if (!d || !/^\d{4}-\d{2}-\d{2}$/.test(d)) return '';
+  return AR_MONTHS[Number(d.split('-')[1]) - 1] || '';
+};
+const dayBefore = d => {
+  if (!d || !/^\d{4}-\d{2}-\d{2}$/.test(d)) return d;
+  const [y, m, day] = d.split('-').map(Number);
+  const t = new Date(Date.UTC(y, m - 1, day));
+  t.setUTCDate(t.getUTCDate() - 1);
+  return t.toISOString().slice(0, 10);
+};
+// اسم الفترة = اسم الشهر اللي الفترة بتخلص فيه (وللفترة المفتوحة = الشهر الحالي).
+// بنزود السنة بس لو الشهر مش في السنة الحالية.
+function periodMonthLabel(f, t, open) {
+  const ref = open ? today() : dayBefore(t);
+  const name = monthNameAr(ref);
+  if (!name) return 'الفترة';
+  const refY = Number(ref.slice(0, 4));
+  const curY = Number(today().slice(0, 4));
+  return refY === curY ? name : name + ' ' + refY;
+}
 const daysBetween = (d1, d2) => {
   const [y1, m1, day1] = d1.split('-').map(Number);
   const [y2, m2, day2] = d2.split('-').map(Number);
@@ -1025,10 +1047,10 @@ function toggleTheme() {
 
 function periods(fam) {
   const starts = [...new Set(fam.tx.filter(t => !t.deletedAt && t.type === 'in' && t.sal && t.startsPeriod !== false).map(t => t.date))].sort();
-  if (!starts.length) return [{ f: '0000-01-01', t: '9999-12-31', l: 'كل المدة', open: true }];
+  if (!starts.length) return [{ f: '0000-01-01', t: '9999-12-31', l: monthNameAr(today()), open: true }];
   const rows = starts.map((d, i) => ({
     f: d, t: starts[i + 1] || '9999-12-31',
-    l: 'من ' + dl(d) + (starts[i + 1] ? ' لحد ' + dl(starts[i + 1]) : ' لحد النهارده'),
+    l: periodMonthLabel(d, starts[i + 1] || '9999-12-31', !starts[i + 1]),
     open: !starts[i + 1]
   }));
   // أي حركة قبل أول مرتب ليها فترة خاصة بيها — بدل ما تختفي من كل الشاشات
