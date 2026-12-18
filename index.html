@@ -595,6 +595,10 @@ function scheduleReconnect() {
 // المهم: أي فشل بيسيب اللي على الموبايل زي ما هو، ومش بيلمس cloudFamily.
 // ------------------------------ الاشتراك ------------------------------
 const ADMIN_WA = '201211464380';
+// سعر الاشتراك: ٥٠ ج.م في الشهر (قرار محمد) — بيتغطى العائلة كلها. التجربة المجانية ١٤ يوم (default في قاعدة البيانات).
+const SUB_PRICE_P = 5000;
+const SUB_TRIAL_DAYS = 14;
+const subPriceTxt = () => fmtExact(SUB_PRICE_P) + ' في الشهر';
 function subRow() { return state.sub || null; }
 function subActive() {
   const s = subRow();
@@ -652,7 +656,7 @@ function readOnlyBanner() {
   if (!readOnlyNow()) return '';
   return `<div class="card" style="border-right:4px solid var(--w);background:var(--ws);color:#7a5b00;font-weight:700;line-height:1.7;margin-bottom:10px">
     🔒 ${esc(READONLY_MSG)}
-    <div class="mut" style="font-weight:400;margin-top:4px">بياناتك كلها هنا زي ما هي — مفيش حاجة اتغيرت. فعّل الاشتراك من «المزيد ← الاشتراك» وكل حاجة ترجع تشتغل.</div>
+    <div class="mut" style="font-weight:400;margin-top:4px">بياناتك كلها هنا زي ما هي — مفيش حاجة اتغيرت. فعّل الاشتراك بـ${subPriceTxt()} من «المزيد ← الاشتراك» وكل حاجة ترجع تشتغل.</div>
   </div>`;
 }
 async function loadSub(fid) {
@@ -1522,6 +1526,7 @@ function vAuth() {
     ${authMode === 'login' ? '<button type="button" class="btn-sec" id="a-forgot" style="width:100%;margin:2px 0 10px">نسيت كلمة السر؟</button>' : ''}
     <button type="button" class="go ac" id="authSubmitBtn">${authMode === 'login' ? 'افتح حسابي' : 'اعمل حساب جديد'}</button>
     <button type="button" class="btn-sec" id="useLocalBtn" style="width:100%;margin-top:10px">استخدم التطبيق على الموبايل من غير حساب</button>
+    <div class="mut" style="text-align:center;margin-top:12px;line-height:1.7">أول ${num(SUB_TRIAL_DAYS, 0)} يوم مجانًا — بعدها ${subPriceTxt()} للعائلة كلها.<br>ولو التجربة خلصت، بياناتك بتفضل تتقرأ وتتصدّر زي ما هي.</div>
   </div>`;
 }
 
@@ -1926,7 +1931,7 @@ function vSum(fam, p, P, items) {
   if (state.mode === 'cloud') {
     const dLeft = subDaysLeft();
     // بانر «قراءة بس» بقى واحد لكل الشاشات (readOnlyBanner) — هنا بس تنبيه قرب نهاية التجربة
-    if (subActive() && dLeft != null && dLeft <= 2) h += `<div class="alert-banner">⏳ باقي ${num(dLeft, 0)} يوم في تجربتك — فعّل الاشتراك من «المزيد» ← «الاشتراك».</div>`;
+    if (subActive() && dLeft != null && dLeft <= 2) h += `<div class="alert-banner">⏳ باقي ${num(dLeft, 0)} يوم في تجربتك — فعّل الاشتراك بـ${subPriceTxt()} من «المزيد» ← «الاشتراك».</div>`;
   }
   h += vDebtsCard(fam);
   h += vCommitments(fam, p, P, items);
@@ -3361,6 +3366,8 @@ function vSubCard(fam) {
   const pay = (label, val) => `<div class="li"><span class="sp">${label}</span><b dir="ltr">${val}</b></div>`;
   return `<div class="card"><h2>💳 الاشتراك</h2>
     <div class="li"><span class="sp">حالتك</span><b style="color:${active ? 'var(--g)' : 'var(--r)'}">${st}${days != null ? ' · باقي ' + num(days, 0) + ' يوم' : ''}</b></div>
+    <div class="li"><span class="sp">السعر</span><b>${subPriceTxt()}</b></div>
+    <div class="mut" style="margin:2px 0 0">السعر ده بيغطي العائلة كلها — أي حد فيها بيدخل بنفس الاشتراك. وأول ${num(SUB_TRIAL_DAYS, 0)} يوم مجانًا.</div>
     ${!active ? '<div class="alert-banner danger" style="margin-top:8px">التجربة خلصت — تقدر تقرأ بياناتك وتصدّرها، بس مش هتقدر تضيف أو تعدّل لحد ما تشترك.</div>' : ''}
     <div class="mut" style="margin:10px 0 4px;font-weight:700">ادفع على أي رقم من دول</div>
     ${pay('إنستا باي', '01211464380')}${pay('فودافون كاش', '01211464380')}${pay('أورنج كاش', '01211464380')}
@@ -4748,7 +4755,7 @@ document.addEventListener('click', async e => {
     const u = activeUser();
     const r = await sb.from('subscription_requests').insert({ user_id: state.cloudUser.id, user_name: (u && u.name) || '', family_id: (state.cloudFamily && state.cloudFamily.id) || null });
     if (r && r.error) { toast('مش قادر أسجل الطلب: ' + (r.error.message || ''), 'err'); return; }
-    const msg = 'طلب اشتراك في مصروفي — رقم المستخدم: ' + state.cloudUser.id + ' — الاسم: ' + ((u && u.name) || '');
+    const msg = 'طلب اشتراك في مصروفي — رقم المستخدم: ' + state.cloudUser.id + ' — الاسم: ' + ((u && u.name) || '') + ' — المبلغ: ' + subPriceTxt();
     window.open('https://wa.me/' + ADMIN_WA + '?text=' + encodeURIComponent(msg), '_blank');
     toast('اتسجل الطلب — كمّل على واتساب', 'ok');
   }
