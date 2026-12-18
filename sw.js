@@ -1,4 +1,4 @@
-const CACHE_NAME = 'masroufi-cache-v132';
+const CACHE_NAME = 'masroufi-cache-v133';
 const ASSETS = ['./index.html', './manifest.json', './supabase.min.js', './icon-192.png', './icon-512.png', './icon-512-maskable.png', './apple-touch-icon-180.png', './favicon-32.png'];
 // لو الشبكة علّقت (نت ضعيف أو سيرفر نايم) منستناش أكتر من كده وبنفتح من الكاش
 const SHELL_TIMEOUT = 4000;
@@ -14,6 +14,9 @@ self.addEventListener('install', event => {
     caches.open(CACHE_NAME)
       .then(cache => Promise.all(ASSETS.map(a => cache.add(a).catch(() => {}))))
       .catch(() => {})
+      // النسخة الجديدة بتاخد السيطرة على طول — الصفحة هي اللي بتقرر تعمل reload
+      // امتى (بعد ما تتأكد إن المستخدم مش في نص إدخال)
+      .then(() => self.skipWaiting())
   );
 });
 

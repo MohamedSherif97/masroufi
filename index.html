@@ -22,32 +22,49 @@ if ('serviceWorker' in navigator) {
   try {
     navigator.serviceWorker.register('./sw.js').then(function (reg) {
       try { reg.update(); } catch (_) {}
-      // نسخة جديدة جاهزة؟ بنعرض «في تحديث — اضغط للتحديث» بدل ما نعمل reload قسري
-      function offer(worker) {
-        if (!worker) return;
-        worker.addEventListener('statechange', function () {
-          if (worker.state === 'installed' && navigator.serviceWorker.controller) {
-            try { window.__swUpdateReady = true; if (typeof window.onSwUpdateReady === 'function') window.onSwUpdateReady(); } catch (_) {}
-          }
-        });
-      }
-      if (reg.waiting && navigator.serviceWorker.controller) {
-        try { window.__swUpdateReady = true; if (typeof window.onSwUpdateReady === 'function') window.onSwUpdateReady(); } catch (_) {}
-      }
-      reg.addEventListener('updatefound', function () { offer(reg.installing); });
+      // مفيش أي بانر «في تحديث» — الـSW الجديد بياخد السيطرة لوحده، والصفحة بتتحدث أوتوماتيك
+      // بشرط إن المستخدم مش في نص إدخال. لو فيه مودال مفتوح أو حقل شغال، بنأجل التحديث
+      // لحد ما يقفل المودال أو يفتح التطبيق تاني.
+      window.__swMaybeReload = function () { try { swTryReload(); } catch (_) {} };
     }).catch(function () {});
-    // المستخدم داس «حدّث»: بنقول للنسخة الجديدة تاخد السيطرة، والـcontrollerchange بيعمل reload مرة واحدة
+
     var swReloading = false;
-    navigator.serviceWorker.addEventListener('controllerchange', function () {
-      if (swReloading) return;
-      swReloading = true; location.reload();
-    });
-    window.__swApplyUpdate = function () {
-      return navigator.serviceWorker.getRegistration().then(function (reg) {
-        if (reg && reg.waiting) { reg.waiting.postMessage('SKIP_WAITING'); return true; }
-        location.reload(); return false;
-      }).catch(function () { location.reload(); return false; });
+    var SW_RELOAD_KEY = 'masroufi_sw_reloaded_at';
+    function swLastReload() { try { return Number(sessionStorage.getItem(SW_RELOAD_KEY) || 0); } catch (_) { return 0; } }
+    function swInputBusy() {
+      try {
+        var sheet = document.getElementById('sheet');
+        if (sheet && sheet.classList.contains('show')) return true;       // مودال سجل حركة مفتوح
+        var vs = document.getElementById('voiceSheet');
+        if (vs && vs.classList.contains('show')) return true;
+        var a = document.activeElement;
+        if (a && (a.tagName === 'INPUT' || a.tagName === 'TEXTAREA' || a.isContentEditable)) {
+          if (String(a.value || '').trim()) return true;                  // بيكتب حاجة لسه ما اتحفظتش
+        }
+        if (window.voiceHold || (window.voiceDraft && Object.keys(window.voiceDraft).length)) return true;
+      } catch (_) {}
+      return false;
+    }
+    function swTryReload() {
+      if (swReloading) return false;
+      // حماية من حلقة reload: مش بنعمل reload تاني في نفس الجلسة قبل ١٠ ثواني
+      if (Date.now() - swLastReload() < 10000) return false;
+      if (swInputBusy()) { try { sessionStorage.setItem('masroufi_sw_pending', '1'); } catch (_) {} return false; }
+      swReloading = true;
+      try { sessionStorage.setItem(SW_RELOAD_KEY, String(Date.now())); sessionStorage.removeItem('masroufi_sw_pending'); } catch (_) {}
+      location.reload();
+      return true;
+    }
+    // التحديث جاهز ومستني إدخال؟ بنحاول تاني أول ما المستخدم يقفل المودال أو يرجع للتطبيق
+    window.__swRetryPending = function () {
+      try {
+        if (sessionStorage.getItem('masroufi_sw_pending') === '1') swTryReload();
+      } catch (_) {}
     };
+    navigator.serviceWorker.addEventListener('controllerchange', function () { swTryReload(); });
+    document.addEventListener('visibilitychange', function () {
+      if (document.visibilityState === 'visible') window.__swRetryPending();
+    });
   } catch (e) {}
 }
 
@@ -779,16 +796,6 @@ function isWriteAction(b, d) {
   return false;
 }
 // بانر «في تحديث» — بديل الـreload القسري: النسخة الجديدة بتستنى المستخدم يدوس
-function swUpdateBanner() {
-  if (!window.__swUpdateReady) return '';
-  return `<div class="card" style="border-right:4px solid #16a34a;background:#eafaf0;color:#0a6b3d;font-weight:700;line-height:1.7;margin-bottom:10px">
-    <div style="display:flex;justify-content:space-between;align-items:center;gap:10px">
-      <span style="flex:1 1 auto;min-width:0">🔄 فيه نسخة جديدة من مصروفي جاهزة.</span>
-      <button type="button" id="swUpdateBtn" style="flex:0 0 auto;width:auto;min-width:88px;padding:9px 18px;margin:0;border:0;border-radius:12px;background:#16a34a;color:#fff;font-weight:800;font-size:14px;cursor:pointer">حدّث</button>
-    </div>
-  </div>`;
-}
-window.onSwUpdateReady = function () { try { render(false); } catch (_) {} };
 function readOnlyBanner() {
   if (!readOnlyNow()) return '';
   return `<div class="card" style="border-right:4px solid var(--w);background:var(--ws);color:#7a5b00;font-weight:700;line-height:1.7;margin-bottom:10px">
@@ -3786,7 +3793,7 @@ function renderInner(preserveInput) {
   if (planBtn) planBtn.classList.toggle('has-rec', showApp && (dueRecurring(activeFamily()).length > 0 || recurringSoon(activeFamily()).length > 0));
 
   if (preserveInput && document.activeElement && document.activeElement.closest('#view')) return;
-  $('#view').innerHTML = swUpdateBanner() + readOnlyBanner() + subReqBanner() + (voiceItems && voiceItems.length && activeFamily().id === voiceFamilyId ? voiceCardHtml() : '') + (tab === 'sum' ? vSum(fam, p, P, items) : tab === 'log' ? vLog(fam, items) : tab === 'plan' ? vPlan(fam, items) : vMore(fam, p, P, items));
+  $('#view').innerHTML = readOnlyBanner() + subReqBanner() + (voiceItems && voiceItems.length && activeFamily().id === voiceFamilyId ? voiceCardHtml() : '') + (tab === 'sum' ? vSum(fam, p, P, items) : tab === 'log' ? vLog(fam, items) : tab === 'plan' ? vPlan(fam, items) : vMore(fam, p, P, items));
   bindDynamicInputs();
 }
 
@@ -4694,6 +4701,7 @@ function dismissEntrySheet() {
   cancelVoiceHold('التسجيل اتلغى لما قفلت الشاشة');
   clearVoiceDraft();
   $('#sheet').classList.remove('show');
+  try { if (window.__swRetryPending) window.__swRetryPending(); } catch (_) {}
 }
 
 function openSheet(txToEdit) {
@@ -4860,7 +4868,6 @@ document.addEventListener('toggle', e => {
 document.addEventListener('click', async e => {
   const b = e.target.closest('button'); if (!b) return;
   const d = b.dataset, fam = activeFamily();
-  if (b.id === 'swUpdateBtn') { if (typeof window.__swApplyUpdate === 'function') await window.__swApplyUpdate(); return; }
   // وضع القراءة بس: بنمنع الكتابة قبل ما تحصل، والرسالة بتقول السبب
   if (readOnlyNow() && isWriteAction(b, d)) { toast(READONLY_MSG, 'err'); return; }
   if (d.t === 'sav') { tab = 'plan'; planSub = 'savings'; render(false); scrollTo(0, 0); savingsOpen(); }
