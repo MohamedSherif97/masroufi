@@ -329,9 +329,9 @@ nav b{font-size:20px;font-weight:400;line-height:1.1}
 #micPreview{margin:7px 0 0;padding:8px 10px;border:1px solid var(--line);border-radius:10px;font-size:13px}
 #micTranscript{margin-top:4px;max-height:3.4em;overflow:auto;overflow-wrap:anywhere;line-height:1.4}
 #sheet .pan{background:var(--card);width:100%;max-width:560px;border-radius:24px 24px 0 0;padding:18px 16px calc(18px + env(safe-area-inset-bottom,0px));max-height:92vh;overflow:auto}
-#rcptSheet{position:fixed;inset:0;background:rgba(0,0,0,.52);display:none;align-items:flex-end;justify-content:center;z-index:40}
-#rcptSheet.show{display:flex}
-#rcptSheet .pan{background:var(--card);width:100%;max-width:560px;border-radius:24px 24px 0 0;padding:18px 16px calc(18px + env(safe-area-inset-bottom,0px));max-height:92vh;overflow:auto}
+#rcptSheet,#salSheet{position:fixed;inset:0;background:rgba(0,0,0,.52);display:none;align-items:flex-end;justify-content:center;z-index:40}
+#rcptSheet.show,#salSheet.show{display:flex}
+#rcptSheet .pan,#salSheet .pan{background:var(--card);width:100%;max-width:560px;border-radius:24px 24px 0 0;padding:18px 16px calc(18px + env(safe-area-inset-bottom,0px));max-height:92vh;overflow:auto}
 #rcptRows .rrow{display:flex;gap:6px;align-items:center;padding:7px 0;border-bottom:1px solid var(--line)}
 #rcptRows .rrow input[type=text]{flex:1;min-width:0}
 #rcptRows .rrow .ramt{width:74px;text-align:left}
