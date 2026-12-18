@@ -1959,7 +1959,7 @@ async function uploadLocalPaidMarks(fam) {
 async function recordPaidExpense(fam, key, title, amountP, dateStr, catId, subId, memId, catName) {
   const uid = state.cloudUser && state.cloudUser.id ? state.cloudUser.id : null;
   const txId = uuid();
-  const date = (dateStr && dateStr >= today()) ? dateStr : today();
+  const date = (dateStr && dateStr <= today()) ? dateStr : today();   // عمرها ما تبقى في المستقبل
   const row = {
     id: txId, family_id: fam.id, type: 'out', amount_piasters: amountP,
     category_id: catId || null, subcategory_id: subId || null,
@@ -4807,7 +4807,7 @@ async function payCommitmentRow(fam, row) {
   if (!fam || !row) return { ok: false };
   const txId = await recordPaidExpense(fam, row.key, row.title, row.amountP, row.date, row.catId, row.subId, row.memId, row.catName);
   if (!txId) return { ok: false };
-  const mark = { cycle: String(row.date || today()).slice(0, 7), txId, title: row.title, amountP: row.amountP, catName: row.catName || null };
+  const mark = { cycle: today().slice(0, 7), txId, title: row.title, amountP: row.amountP, catName: row.catName || null };
   let nextTxt = '';
   if (row.key.indexOf('rec:') === 0) {
     const r = (fam.recurring || []).find(x => x.id === row.key.slice(4));
