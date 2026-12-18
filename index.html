@@ -76,9 +76,9 @@ window.addEventListener('appinstalled', function () {
 
 // ------------------------- بانر التثبيت (أندرويد) -------------------------
 // بيظهر على أندرويد بس، ومش بيظهر لو التطبيق متثبت (standalone) أو لو المستخدم
-// قال «مش دلوقتي» في آخر ٧ أيام. مفيش أي طلب شبكة — كله من الماركب والـCSS.
+// قال «مش دلوقتي» في آخر 7 أيام. مفيش أي طلب شبكة — كله من الماركب والـCSS.
 var INSTALL_DISMISS_KEY = 'masroufi_install_dismissed_at';
-var INSTALL_SNOOZE_MS = 7 * 24 * 60 * 60 * 1000;   // ٧ أيام
+var INSTALL_SNOOZE_MS = 7 * 24 * 60 * 60 * 1000;   // 7 أيام
 // لينك تحميل الـAPK المباشر (GitHub Release asset). الأساسي إنه يبقى متظبط —
 // ساعتها زرار «ثبّت التطبيق» بينزّل الـAPK على طول. لو فاضي: بنجرّب beforeinstallprompt، وبعده رسالة قايمة المتصفح.
 var INSTALL_APK_URL = 'https://mohamedsherif97.github.io/masroufi/masroufi.apk';
@@ -410,7 +410,7 @@ nav button.has-alert .ndot{display:block;background:var(--r)}
     <button type="button" class="btn-sec" id="voiceTypeBtn" style="margin-top:8px" hidden>اكتب جملة</button>
     <section id="voicePrivacy" hidden aria-labelledby="voicePrivacyLabel">
       <label id="voicePrivacyLabel" for="voiceDraftText">اكتب المصروف في جملة</label>
-      <textarea id="voiceDraftText" dir="auto" maxlength="420" spellcheck="false" autocomplete="off" placeholder="مثال: دفعت ١٢٠ جنيه بنزين امبارح"></textarea>
+      <textarea id="voiceDraftText" dir="auto" maxlength="420" spellcheck="false" autocomplete="off" placeholder="مثال: دفعت 120 جنيه بنزين امبارح"></textarea>
       <div class="row"><button type="button" class="go" id="voiceAiSend">حلّل الجملة</button><button type="button" class="btn-sec" id="voiceAiLocal">أكتبها بنفسي</button></div>
       <p id="voiceAiStatus" class="mut" role="status" style="margin:6px 0 0" hidden></p>
     </section>
@@ -498,15 +498,15 @@ const fmtExactNum = p => fromPiasters(p).toLocaleString('en-US', { maximumFracti
 // أرقام بفاصلة آلاف — الفاصلة للعرض بس، والقيمة اللي بتتحفظ تفضل رقم خام
 const num = (n, dec) => Number(n || 0).toLocaleString('en-US', { maximumFractionDigits: dec == null ? 2 : dec });
 // أرقام عربية هندية للعرض في العدّادات والنصوص (مش في الحسابات)
-const AR_DIGITS = ['٠', '١', '٢', '٣', '٤', '٥', '٦', '٧', '٨', '٩'];
-const toArDigits = v => String(v).replace(/[0-9]/g, d => AR_DIGITS[+d]);
-// صيغة عدّ الأيام بالعربي: يوم / يومين / ٣ أيام / ١١ يوم
+const AR_DIGITS = ['0', '1', '2', '3', '4', '5', '6', '7', '8', '9'];
+const toArDigits = v => String(v);   // الأرقام كلها لاتينية (قرار محمد) — الدالة سايبها للتوافق
+// صيغة عدّ الأيام بالعربي: يوم / يومين / 3 أيام / 11 يوم
 function daysCountAr(n) {
   const v = Math.max(0, Math.round(Number(n) || 0));
   if (v === 1) return 'يوم';
   if (v === 2) return 'يومين';
-  if (v >= 3 && v <= 10) return toArDigits(v) + ' أيام';
-  return toArDigits(v) + ' يوم';
+  if (v >= 3 && v <= 10) return v + ' أيام';
+  return v + ' يوم';
 }
 function numVal(sel) {
   const el = typeof sel === 'string' ? $(sel) : sel;
@@ -541,7 +541,7 @@ const today = () => {
 const dl = d => {
   if (!d || !/^\d{4}-\d{2}-\d{2}$/.test(d)) return d || '—';
   const [y, m, day] = d.split('-').map(Number);
-  return new Date(Date.UTC(y, m - 1, day, 12, 0, 0)).toLocaleDateString('ar-EG', { day: 'numeric', month: 'short', timeZone: 'UTC' });
+  return new Date(Date.UTC(y, m - 1, day, 12, 0, 0)).toLocaleDateString('ar-EG-u-nu-latn', { day: 'numeric', month: 'short', timeZone: 'UTC' });
 };
 const AR_MONTHS = ['يناير', 'فبراير', 'مارس', 'أبريل', 'مايو', 'يونيو', 'يوليو', 'أغسطس', 'سبتمبر', 'أكتوبر', 'نوفمبر', 'ديسمبر'];
 const monthNameAr = d => {
@@ -732,7 +732,7 @@ function scheduleReconnect() {
 // المهم: أي فشل بيسيب اللي على الموبايل زي ما هو، ومش بيلمس cloudFamily.
 // ------------------------------ الاشتراك ------------------------------
 const ADMIN_WA = '201211464380';
-// سعر الاشتراك: ٥٠ ج.م في الشهر (قرار محمد) — بيتغطى العائلة كلها. التجربة المجانية ١٤ يوم (default في قاعدة البيانات).
+// سعر الاشتراك: 50 ج.م في الشهر (قرار محمد) — بيتغطى العائلة كلها. التجربة المجانية 14 يوم (default في قاعدة البيانات).
 const SUB_PRICE_P = 5000;
 const SUB_TRIAL_DAYS = 14;
 const subPriceTxt = () => toArDigits(fmtExact(SUB_PRICE_P)) + ' في الشهر';
@@ -1091,8 +1091,8 @@ function advanceDueDate(dateStr, freq) {
   if (freq === 'weekly') return addDaysUTC(dateStr, 7);
   const months = freq === 'yearly' ? 12 : 1;
   const [y, m, d] = dateStr.split('-').map(Number);
-  // ميعاد في آخر يوم الشهر (٣١ يناير مثلاً) لازم يفضل آخر يوم: ٢٨ فبراير بعده ٣١ مارس،
-  // مش ٢٨ مارس. من غير كده الميعاد بينزلق ويقعد على ٢٨ للأبد.
+  // ميعاد في آخر يوم الشهر (31 يناير مثلاً) لازم يفضل آخر يوم: 28 فبراير بعده 31 مارس،
+  // مش 28 مارس. من غير كده الميعاد بينزلق ويقعد على 28 للأبد.
   if (d === lastDayOfMonthUTC(y, m)) {
     const first = new Date(Date.UTC(y, m - 1 + months, 1));
     const yy = first.getUTCFullYear(), mm = first.getUTCMonth() + 1;
@@ -1160,7 +1160,7 @@ function recFreqLabel(f) { return f === 'weekly' ? 'كل أسبوع' : f === 'ye
 function recEndsOn(firstDue, freq, kind, n) {
   if (kind === 'open' || !(n > 0)) return null;
   if (kind === 'times') { let d = firstDue; for (let i = 1; i < n; i++) d = advanceDueDate(d, freq); return d; }
-  // سنة = ١٢ شهر، وشهور = n شهر. الأسبوعي والسنوي بيقفوا على آخر يوم في المدة
+  // سنة = 12 شهر، وشهور = n شهر. الأسبوعي والسنوي بيقفوا على آخر يوم في المدة
   const months = kind === 'year' ? 12 : n;
   if (freq === 'monthly') return addMonthsUTC(firstDue, months - 1);
   const lastDay = addMonthsUTC(addMonthsUTC(firstDue, months), 0);
@@ -1371,7 +1371,7 @@ function showAlertPop(alerts) {
   document.body.appendChild(d);
   setTimeout(() => { if (d.parentNode) d.remove(); }, 12000);
 }
-// بينبّه مرة واحدة بس لكل مستوى (٧٥/٩٠/١٠٠) لكل ميزانية في الشهر
+// بينبّه مرة واحدة بس لكل مستوى (75/90/100) لكل ميزانية في الشهر
 function announceBudgetAlerts() {
   const fam = activeFamily();
   if (!fam || !(fam.budgets || []).length) return [];
@@ -1642,7 +1642,7 @@ function authErrAr(msg) {
   if (/invalid login credentials/i.test(m)) return 'الإيميل أو كلمة السر مش صح';
   if (/email not confirmed/i.test(m)) return 'لازم تأكد الإيميل الأول — افتح اللينك اللي في بريدك وبعدين ادخل';
   if (/user already registered|already been registered/i.test(m)) return 'الإيميل ده متسجل قبل كده — ادخل بكلمة السر بتاعتك';
-  if (/password should be at least|password is too short/i.test(m)) return 'كلمة السر قصيرة — خليها ٦ حروف على الأقل';
+  if (/password should be at least|password is too short/i.test(m)) return 'كلمة السر قصيرة — خليها 6 حروف على الأقل';
   if (/unable to validate email|invalid email/i.test(m)) return 'الإيميل ده مش شكله صح — اتأكد منه';
   if (/rate limit|too many requests|for security purposes/i.test(m)) return 'محاولات كتير — استنى شوية وجرب تاني';
   if (/network|fetch|timeout/i.test(m)) return 'النت مش واصل — جرب تاني لما الشبكة ترجع';
@@ -1965,12 +1965,12 @@ function vCommitments(fam, p, P, items) {
   const c = commitmentsCalc(fam, p);
   const rows = c.rows, totalP = c.totalP;
   state.commitRows = rows;
-  let h = `<div class="card"><div class="li" style="padding:0"><h2 class="sp" style="margin:0">💸 مطلوب منك خلال ٣٠ يوم</h2><button type="button" class="btn-sec" id="commitToggle">${state.commitOpen ? 'إخفاء' : 'تفاصيل'}</button></div>`;
+  let h = `<div class="card"><div class="li" style="padding:0"><h2 class="sp" style="margin:0">💸 مطلوب منك خلال 30 يوم</h2><button type="button" class="btn-sec" id="commitToggle">${state.commitOpen ? 'إخفاء' : 'تفاصيل'}</button></div>`;
   if (!rows.length) return '';   // كارت فاضي مالوش لازمة
   const visRows = rows.filter(r => !r.hidden);
   if (!state.commitOpen) {
     // مقفول: الإجمالي بس — مفيش بنود ولا سطر «+ ن التزام كمان»
-    h += `<div class="li"><span class="sp mut">الإجمالي (خلال ٣٠ يوم)</span><b style="font-size:16px">${fmtExact(totalP)}</b></div>`;
+    h += `<div class="li"><span class="sp mut">الإجمالي (خلال 30 يوم)</span><b style="font-size:16px">${fmtExact(totalP)}</b></div>`;
     if (c.paidP > 0) h += `<div class="mut" style="margin-top:4px">ومدفوع خلاص الشهر ده ${fmtExact(c.paidP)}</div>`;
     h += `</div>`;
     return h;
@@ -2002,7 +2002,7 @@ function vCommitments(fam, p, P, items) {
   h += `</div>`;
   return h;
 }
-// تقرير الفترة: دخل ومصروف وأكبر ٣ بنود ومقارنة بالفترة اللي فاتت، والفرق بالجرام
+// تقرير الفترة: دخل ومصروف وأكبر 3 بنود ومقارنة بالفترة اللي فاتت، والفرق بالجرام
 function vMonthReport(fam, p, P, items) {
   const outs = items.filter(t => t.type === 'out');
   const incP = items.filter(t => t.type === 'in').reduce((a, t) => a + (t.amountP || 0), 0);
@@ -2022,7 +2022,7 @@ function vMonthReport(fam, p, P, items) {
     <div class="li"><span class="sp">المصروف</span><b>${fmtExact(outP)}</b></div>
     <div class="li"><span class="sp">الوفر</span><b style="color:${incP - outP < 0 ? 'var(--r)' : 'var(--g)'}">${fmtExact(incP - outP)}</b></div>`;
   if (top3.length) {
-    h += `<div class="mut" style="margin-top:8px">أكبر ٣ بنود</div>` + top3.map(([name, v]) => `<div class="li"><span class="sp">${esc(name)}</span><b>${fmtExact(v)} · ${outP ? Math.round((v / outP) * 100) : 0}٪</b></div>`).join('');
+    h += `<div class="mut" style="margin-top:8px">أكبر 3 بنود</div>` + top3.map(([name, v]) => `<div class="li"><span class="sp">${esc(name)}</span><b>${fmtExact(v)} · ${outP ? Math.round((v / outP) * 100) : 0}٪</b></div>`).join('');
   }
   if (prevOutP != null) {
     h += `<div class="li" style="margin-top:6px"><span class="sp">عن الفترة اللي فاتت</span><b>${diffP === 0 ? 'زي ما هي' : (diffP > 0 ? 'أكتر ' : 'أقل ') + fmtExact(Math.abs(diffP))}</b></div>`;
@@ -2265,22 +2265,22 @@ function vDebtsCard(fam) {
 const SAVINGS_VIEWS = [
   { name: 'World Gold Council — Gold Outlook 2027', date: '2026-11-30', dir: 'neutral',
     url: 'https://www.gold.org/goldhub/research/gold-outlook-2027',
-    view: 'الأساس: تحرك في نطاق ضيق · سيناريو هبوط ١٠–١٥٪ لو الفايدة والدولار فضلوا قويين · سيناريو صعود ١٠–٢٠٪ لو الأوضاع الاقتصادية ساءت (بيقولوا صريح إن دي سيناريوهات مش توقعات)' },
+    view: 'الأساس: تحرك في نطاق ضيق · سيناريو هبوط 10–15٪ لو الفايدة والدولار فضلوا قويين · سيناريو صعود 10–20٪ لو الأوضاع الاقتصادية ساءت (بيقولوا صريح إن دي سيناريوهات مش توقعات)' },
   { name: 'Commerzbank — Kitco News', date: '2026-12-16', dir: 'up',
     url: 'https://www.kitco.com/news/article/2026-12-16/gold-recover-4100-2027-silver-outperform-and-hit-50-commerzbank',
-    view: 'ذهب ٤١٠٠ دولار/أونصة بنهاية ٢٠٢٧ · فضة ٥٠ دولار · شايفين الفضة أقوى من الدهب' },
-  { name: 'UBS + استطلاع رويترز (٣٠ محلل) — Canadian Mining Report', date: '2026-11-02', dir: 'up',
+    view: 'ذهب 4100 دولار/أونصة بنهاية 2027 · فضة 50 دولار · شايفين الفضة أقوى من الدهب' },
+  { name: 'UBS + استطلاع رويترز (30 محلل) — Canadian Mining Report', date: '2026-11-02', dir: 'up',
     url: 'https://www.canadianminingreport.com/blog/gold-price-prediction-ubs-sticks-to-5-400-target-for-2027-as-reuters-survey-sees-4-650',
-    view: 'UBS: ٥٤٠٠ دولار بحلول سبتمبر ٢٠٢٧ · متوسط استطلاع رويترز لـ٢٠٢٧: ٤٦٥٠ دولار' },
+    view: 'UBS: 5400 دولار بحلول سبتمبر 2027 · متوسط استطلاع رويترز لـ2027: 4650 دولار' },
   { name: 'MKS PAMP — Metals Daily', date: '2026-12-16', dir: 'up',
     url: 'https://www.metalsdaily.com/archive/mks-pamp-forecasts-silver-at-53-on-average-in-2027-within-a-range-of-35-to-80/395730',
-    view: 'فضة: متوسط ٥٣ دولار في ٢٠٢٧ داخل نطاق ٣٥–٨٠ · نزول ناحية ٣٥ في النص الأول لو الفيدرالي شدد، وصعود ناحية ٨٠ في التاني لو وقف' },
+    view: 'فضة: متوسط 53 دولار في 2027 داخل نطاق 35–80 · نزول ناحية 35 في النص الأول لو الفيدرالي شدد، وصعود ناحية 80 في التاني لو وقف' },
   { name: 'القاهرة مباشر (مصري)', date: '2026-12-02', dir: 'up',
     url: 'https://www.cairomubasher.com/259761',
-    view: 'جولدمان ٤٦٥٠ · UBS ٥٠٠٠ في ديسمبر ٢٠٢٧ · مورجان ستانلي ٥٢٥٠ في الربع الرابع · عيار ٢١ في مصر كان ٥٧٥٥ ج.م للبيع في نفس اليوم' }
+    view: 'جولدمان 4650 · UBS 5000 في ديسمبر 2027 · مورجان ستانلي 5250 في الربع الرابع · عيار 21 في مصر كان 5755 ج.م للبيع في نفس اليوم' }
 ];
 const SAVINGS_VIEWS_AS_OF = '2026-12-17';
-// أسعار سبائك BTC المنشورة (الوطن نقلًا عن جولد بيليون، ١٣ ديسمبر ٢٠٢٦) — المصنعية والدمغة جوّه السعر
+// أسعار سبائك BTC المنشورة (الوطن نقلًا عن جولد بيليون، 13 ديسمبر 2026) — المصنعية والدمغة جوّه السعر
 const BTC_BARS = {
   date: '2026-12-13',
   url: 'https://www.elwatannews.com/news/details/8416232',
@@ -2358,7 +2358,7 @@ function savingsLocalDate(ts) {
 }
 function savingsPrice() { return state.savingsPrice || null; }
 function savingsPriceAgeMs() { const p = savingsPrice(); return p && p.fetchedAt ? (Date.now() - p.fetchedAt) : Infinity; }
-// عمر آخر قراءة ناجحة من أسعار المحلات (iSagha) — لو وقعت، بنفضل نعرض آخر أرقامها بنفس منطق الـ ٣٠ دقيقة
+// عمر آخر قراءة ناجحة من أسعار المحلات (iSagha) — لو وقعت، بنفضل نعرض آخر أرقامها بنفس منطق الـ 30 دقيقة
 const SAVINGS_EG_STALE_MS = 30 * 60000;
 function savingsEgAgeMs() {
   const p = savingsPrice();
@@ -2378,7 +2378,7 @@ function savingsQuotedText(p) {
   if (!p || !p.quotedAt) return 'مش معروف';
   const d = new Date(p.quotedAt);
   if (isNaN(d.getTime())) return 'مش معروف';
-  return d.toLocaleString('ar-EG', { day: 'numeric', month: 'long', hour: 'numeric', minute: '2-digit' });
+  return d.toLocaleString('ar-EG-u-nu-latn', { day: 'numeric', month: 'long', hour: 'numeric', minute: '2-digit' });
 }
 // BTC بيعلن سعر شراء (Buys) وبيع (Sells) للجرام عيار 21 و24 بس.
 // لو طالبين سعر البيع (bid) وBTC عنده الرقم، بنستخدمه لأنه الحقيقي اللي هتقبضه.
@@ -2417,8 +2417,8 @@ function savingsMarketGram(karat, side) {
   return v > 0 ? v : null;
 }
 // ------------------------------ الزكاة ------------------------------
-const ZAKAT_GOLD_NISAB_G = 85;     // ٨٥ جرام دهب خالص
-const ZAKAT_SILVER_NISAB_G = 595;  // ٥٩٥ جرام فضة
+const ZAKAT_GOLD_NISAB_G = 85;     // 85 جرام دهب خالص
+const ZAKAT_SILVER_NISAB_G = 595;  // 595 جرام فضة
 const ZAKAT_HAWL_DAYS = 354;       // سنة هجرية
 function savingsZakatCfg(fam) {
   const s = savingsOf(fam);
@@ -2500,7 +2500,7 @@ function savingsZakatCalc(fam, t) {
     hawlEnd = savingsLocalDate(end.getTime());
     daysLeft = Math.ceil((end.getTime() - Date.now()) / 86400000);
   }
-  // نصاب كل عيار بالجرام = ٨٥ جم دهب خالص ÷ نسبة العيار
+  // نصاب كل عيار بالجرام = 85 جم دهب خالص ÷ نسبة العيار
   const nisabG = {};
   ['24', '22', '21', '18'].forEach(k => { nisabG[k] = Math.round((ZAKAT_GOLD_NISAB_G * 24 / Number(k)) * 100) / 100; });
   return { cfg, p24, pAg, goldP, silverP: t.silverP, cashP, otherP: t.otherP, baseP, nisabGoldP, nisabSilverP, nisabP, reached, zakatP, hawlStart, hawlEnd, daysLeft, byKarat, jewelP, jewelG, nisabG, hawlFromOwned, missingOwned, needsNisab: reached && !hawlStart };
@@ -2625,7 +2625,7 @@ function savingsSilverFine(basis) {
   const row = p && p.silver ? p.silver : null;
   if (!row) return null;
   // سعر الفضة = سعر السوق (Spot) بالجنيه للجرام 999.
-  // سعر الـ ask عند المصدر زايد عليه سبريد + مصنعية ~٤.٥٪ (سعر محل، مش سعر السوق).
+  // سعر الـ ask عند المصدر زايد عليه سبريد + مصنعية ~4.5٪ (سعر محل، مش سعر السوق).
   const v = row.mid || row.bid || row.ask;
   return v > 0 ? v : null;
 }
@@ -2764,7 +2764,7 @@ function savingsOpen() {
     fetchGoldHistory(false).then(() => render(false)).catch(() => {});
   }
 }
-// تحديث تلقائي: بنبص كل ١٠ دقايق، وبنطلب أسعار جديدة بس لو عدّت ساعة من آخر قراءة.
+// تحديث تلقائي: بنبص كل 10 دقايق، وبنطلب أسعار جديدة بس لو عدّت ساعة من آخر قراءة.
 // الطلب بيروح للفانكشن اللي على السيرفر، وهي كمان عندها كاش، فمفيش ضغط على المصادر.
 setInterval(() => {
   if (document.hidden) return;
@@ -3060,12 +3060,12 @@ async function loadSavings(fid) {
 
 // ===== نصيحة الشراء =====
 // القاعدة المعلنة (ثابتة ومكتوبة في الكود ومفيش رقم مخترع):
-//   بنقارن سعر الجرام العالمي دلوقتي بمتوسط آخر ٣٠ يوم.
-//   أقل من المتوسط بـ ٥٪ أو أكتر  → فرصة شرا.
-//   أقل بـ ٢–٥٪                  → اشتري على دفعات.
-//   بين −٢٪ و+٣٪                → سعر عادي، استنى.
-//   أعلى من المتوسط بـ ٣٪ أو أكتر → غالي، مش وقت شرا.
-// آراء المحللين المنشورة بتتحسب خلفية بس لو أحدث رأي عمره ٤٥ يوم أو أقل،
+//   بنقارن سعر الجرام العالمي دلوقتي بمتوسط آخر 30 يوم.
+//   أقل من المتوسط بـ 5٪ أو أكتر  → فرصة شرا.
+//   أقل بـ 2–5٪                  → اشتري على دفعات.
+//   بين −2٪ و+3٪                → سعر عادي، استنى.
+//   أعلى من المتوسط بـ 3٪ أو أكتر → غالي، مش وقت شرا.
+// آراء المحللين المنشورة بتتحسب خلفية بس لو أحدث رأي عمره 45 يوم أو أقل،
 // ومش بتظهر بأسماء ولا تواريخ في الواجهة — بتتسجل في السجل تحت «ليه؟».
 const SAVINGS_ADVICE_RULES = [
   { max: -5, key: 'buy', text: 'فرصة شرا' },
@@ -3208,9 +3208,9 @@ function savingsAdviceCard(fam, t) {
       }
       bars = `<div class="mut" style="margin-bottom:6px">${head}</div>` + rows +
         `<div class="mut" style="margin-top:8px">الجرامات بسعر الشرا من المحل</div>` +
-        gramRow('٢٤', g24m) +
-        gramRow('٢١', g21) +
-        gramRow('١٨', g18) +
+        gramRow('24', g24m) +
+        gramRow('21', g21) +
+        gramRow('18', g18) +
         calc +
         `<div class="mut" style="margin-top:6px">أسعار السبائك من مركز تجارة السبائك (BTC)${(savingsPrice() || {}).btc && savingsPrice().btc.readAt ? ' · قرأتها ' + esc(savingsAgo(new Date(savingsPrice().btc.readAt).getTime())) : ''}</div>`;
     } else {
@@ -3222,10 +3222,10 @@ function savingsAdviceCard(fam, t) {
 
   let adviceHtml;
   if (!a) {
-    adviceHtml = `<div class="alert-banner">مش قادر أجيب تاريخ سعر آخر ٣٠ يوم دلوقتي، فمفيش نصيحة بديلة مخترعة. جرّب تحدّث السعر.</div>`;
+    adviceHtml = `<div class="alert-banner">مش قادر أجيب تاريخ سعر آخر 30 يوم دلوقتي، فمفيش نصيحة بديلة مخترعة. جرّب تحدّث السعر.</div>`;
   } else {
     const pct = Math.abs(a.dipPct).toFixed(1);
-    const dir = a.dipPct < 0 ? 'أقل من متوسط آخر ٣٠ يوم بـ ' + pct + '٪' : a.dipPct > 0 ? 'أعلى من متوسط آخر ٣٠ يوم بـ ' + pct + '٪' : 'على متوسط آخر ٣٠ يوم';
+    const dir = a.dipPct < 0 ? 'أقل من متوسط آخر 30 يوم بـ ' + pct + '٪' : a.dipPct > 0 ? 'أعلى من متوسط آخر 30 يوم بـ ' + pct + '٪' : 'على متوسط آخر 30 يوم';
     const bg = a.analystsBullish ? ' وآراء المحللين المنشورة في الفترة الأخيرة مايلة للصعود.' : '';
     adviceHtml = `<div style="font-size:19px;font-weight:800;margin:4px 0 6px">${esc(a.text)}</div>
       <div class="mut">سعر الذهب العالمي ${esc(dir)}.${esc(bg)}</div>`;
@@ -3237,12 +3237,12 @@ function savingsAdviceCard(fam, t) {
     ${bars}
     <details style="margin-top:10px"><summary class="mut">ليه؟ (الأرقام والمصادر اللي اتبنت عليها النصيحة)</summary>
       <div class="mut" style="margin-top:8px;line-height:1.8">
-        القاعدة: بنقارن سعر الجرام العالمي بمتوسط آخر ٣٠ يوم. أقل من المتوسط بـ ٥٪ أو أكتر = فرصة شرا · أقل بـ ٢–٥٪ = اشتري على دفعات · بين −٢٪ و+٣٪ = سعر عادي · أعلى بـ ٣٪ أو أكتر = غالي.
+        القاعدة: بنقارن سعر الجرام العالمي بمتوسط آخر 30 يوم. أقل من المتوسط بـ 5٪ أو أكتر = فرصة شرا · أقل بـ 2–5٪ = اشتري على دفعات · بين −2٪ و+3٪ = سعر عادي · أعلى بـ 3٪ أو أكتر = غالي.
         ${a ? `<br>الحساب دلوقتي: المتوسط ${fmtExact(toPiasters(a.h.avg30 / 31.1035))} للجرام · السعر الحالي ${fmtExact(toPiasters(a.h.last / 31.1035))} للجرام · الفرق ${a.dipPct.toFixed(2)}٪ · عدد النقاط ${a.h.points}` : ''}
-        <br>تاريخ السعر: CoinGecko — سعر أونصة الذهب (PAXG) بالدولار، آخر ٣٠ يوم${a && a.h.to ? ' لحد ' + esc(dl(a.h.to.slice(0, 10))) : ''}.
+        <br>تاريخ السعر: CoinGecko — سعر أونصة الذهب (PAXG) بالدولار، آخر 30 يوم${a && a.h.to ? ' لحد ' + esc(dl(a.h.to.slice(0, 10))) : ''}.
         <br>آراء المحللين (خلفية، مش ظاهرة في الواجهة): ${SAVINGS_VIEWS.map(v => esc(v.name) + ' — ' + esc(dl(v.date)) + ': ' + esc(v.view)).join(' | ')}
         <br>حالة الآراء: ${a && a.analystsFresh ? 'حديثة (أقل من ' + SAVINGS_ANALYST_FRESH_DAYS + ' يوم) ومستعملة كخلفية' : 'قديمة أو مش متاحة — النصيحة مبنية على حركة السعر بس'}.
-        <br>أسعار سبائك BTC المنشورة يوم ${esc(dl(BTC_BARS.date))} (المصنعية والدمغة جوّه السعر): ١ جم ${fmt(toPiasters(BTC_BARS.prices[1]))} · ٢.٥ جم ${fmt(toPiasters(BTC_BARS.prices[2.5]))} · ٥ جم ${fmt(toPiasters(BTC_BARS.prices[5]))} · ١٠ جم ${fmt(toPiasters(BTC_BARS.prices[10]))} · ٢٠ جم ${fmt(toPiasters(BTC_BARS.prices[20]))} · ٥٠ جم ${fmt(toPiasters(BTC_BARS.prices[50]))} — <a href="${esc(BTC_BARS.url)}" target="_blank" rel="noopener">المصدر</a>.
+        <br>أسعار سبائك BTC المنشورة يوم ${esc(dl(BTC_BARS.date))} (المصنعية والدمغة جوّه السعر): 1 جم ${fmt(toPiasters(BTC_BARS.prices[1]))} · 2.5 جم ${fmt(toPiasters(BTC_BARS.prices[2.5]))} · 5 جم ${fmt(toPiasters(BTC_BARS.prices[5]))} · 10 جم ${fmt(toPiasters(BTC_BARS.prices[10]))} · 20 جم ${fmt(toPiasters(BTC_BARS.prices[20]))} · 50 جم ${fmt(toPiasters(BTC_BARS.prices[50]))} — <a href="${esc(BTC_BARS.url)}" target="_blank" rel="noopener">المصدر</a>.
         <br>دي خلاصة قواعد وأرقام منشورة — مش ضمان.
       </div>
     </details>
@@ -3318,7 +3318,7 @@ function vSavings(fam, items) {
       const qty = Math.max(0, Math.floor(Number(sp.qty) || 0));
       const oneP = Math.round(toPiasters(b[String(size)].buy));
       const totalP = oneP * qty;
-      // «قديمة» يعني عدّى ٣٠ دقيقة على آخر قراءة من BTC — أقل من كده مش تحذير
+      // «قديمة» يعني عدّى 30 دقيقة على آخر قراءة من BTC — أقل من كده مش تحذير
       const btcAgeMs = btcSell.readAt ? (Date.now() - new Date(btcSell.readAt).getTime()) : Infinity;
       const btcOld = btcAgeMs > 30 * 60000;
       // الحاسبة مطوية افتراضيًا: بتتفتح بدوسة وتتقفل بدوسة، وحالتها بتفضل مع الرسم
@@ -3373,7 +3373,7 @@ function vSavings(fam, items) {
     <div class="row" id="sav-asset-row" style="display:none"><input id="sav-name" maxlength="40" placeholder="اكتب اسم الأصل — مثلاً دولار"><input id="sav-qty" type="text" inputmode="decimal" data-money placeholder="الكمية"></div>
     <div id="sav-match-hint" class="mut" style="display:none"></div>
     <div id="sav-other-row" style="display:none"><input id="sav-other-val" type="text" inputmode="decimal" data-money placeholder="القيمة بالجنيه (يدوي)"></div>
-    <input id="sav-label" maxlength="40" placeholder="وصف (اختياري) — مثلاً سبيكة ٥ جرام">
+    <input id="sav-label" maxlength="40" placeholder="وصف (اختياري) — مثلاً سبيكة 5 جرام">
     <div id="sav-bought-row"><input id="sav-bought" type="date" max="${today()}" aria-label="تاريخ الشراء (للزكاة)"></div>
     <select id="sav-purpose"><option value="ادخار">ادخار</option><option value="استثمار">استثمار</option><option value="تجارة">تجارة</option><option value="زينة">زينة</option></select>
   </div>
@@ -3434,7 +3434,7 @@ function vPlan(fam, items) {
     const rMem = recEditing ? recEditing.memId : (currentMembership()?.id || '');
     const durOpts = [];
     if (recEditing && recEditing.endsOn) durOpts.push(['keep', 'سيبها زي ما هي (آخر مرة ' + dl(recEditing.endsOn) + ')']);
-    durOpts.push(['open', 'لحد ما أنا أقول'], ['year', 'سنة (١٢ مرة)'], ['months', 'عدد شهور'], ['times', 'عدد مرات']);
+    durOpts.push(['open', 'لحد ما أنا أقول'], ['year', 'سنة (12 مرة)'], ['months', 'عدد شهور'], ['times', 'عدد مرات']);
     const durSel = (recEditing && recEditing.endsOn) ? 'keep' : 'open';
     h += `<div class="card"><h2>${recEditing ? '✏️ عدّل المتكرر' : '🔁 ضيف مصروف بيتكرر'}</h2><div class="grid" style="gap:8px"><input id="r-title" placeholder="مثلاً: الإيجار أو باقة النت" value="${esc(recEditing ? recEditing.title : '')}"><div class="row"><input id="r-amt" type="text" inputmode="decimal" data-money placeholder="المبلغ (ج.م)" value="${recEditing ? num(fromPiasters(recEditing.amountP)) : ''}"><select id="r-freq">${['monthly', 'weekly', 'yearly'].map(f => `<option value="${f}"${(recEditing ? recEditing.freq : 'monthly') === f ? ' selected' : ''}>${recFreqLabel(f)}</option>`).join('')}</select></div><div class="row"><select id="r-cat">${activeCats.map(c => `<option value="${esc(c.id)}"${c.id === rCatId ? ' selected' : ''}>${esc(c.name)}</option>`).join('')}</select><select id="r-sub">${rSubs.map(s => `<option value="${esc(s)}"${s === rSub ? ' selected' : ''}>${esc(s)}</option>`).join('')}</select></div><div class="row"><select id="r-mem">${activeMems.map(m => `<option value="${esc(m.id)}"${m.id === rMem ? ' selected' : ''}>${esc(m.name)}</option>`).join('')}</select><label class="mut" style="display:flex;align-items:center;gap:6px;flex:1">موعد ثابت (اختياري)<input id="r-due" type="date" value="${recEditing ? (recEditing.nextDueDate || '') : ''}"></label></div><div class="row"><select id="r-dur">${durOpts.map(o => `<option value="${o[0]}"${o[0] === durSel ? ' selected' : ''}>${esc(o[1])}</option>`).join('')}</select><input id="r-dur-n" type="number" min="1" placeholder="العدد" style="display:none"></div></div><div class="note" style="margin-top:8px">بالتاريخ الثابت هنبعت تذكير قبله بيومين. من غير تاريخ ثابت، سجّله وقت ما يحصل وهيتسجل بتاريخ اليوم من غير إشعار.</div><button type="button" class="go" id="addRecBtn" style="margin-top:10px">${recEditing ? 'حفظ التعديل' : 'إضافة'}</button>${recEditing ? '<button type="button" class="btn-sec" id="cancelRecEdit" style="margin-top:8px;width:100%">إلغاء التعديل</button>' : ''}</div>`;
     const recRow = (r) => {
@@ -3486,7 +3486,7 @@ function vSubCard(fam) {
     <div class="mut" style="margin:10px 0 4px;font-weight:700">ادفع على أي رقم من دول</div>
     ${pay('إنستا باي', '01211464380')}${pay('فودافون كاش', '01211464380')}${pay('أورنج كاش', '01211464380')}
     <div class="mut" style="margin:10px 0 4px;font-weight:700">طريقة التفعائلة</div>
-    <div class="mut" style="line-height:1.8">١) حوّل المبلغ على أي رقم من اللي فوق.<br>٢) دوس «طلب اشتراك» وابعت صورة التحويل على واتساب.<br>٣) هنفعّلك، أو هبعتلك كود تدخله هنا.</div>
+    <div class="mut" style="line-height:1.8">1) حوّل المبلغ على أي رقم من اللي فوق.<br>2) دوس «طلب اشتراك» وابعت صورة التحويل على واتساب.<br>3) هنفعّلك، أو هبعتلك كود تدخله هنا.</div>
     <button type="button" class="go" id="reqSubBtn" style="margin-top:10px">📩 طلب اشتراك</button>
     <div class="add" style="margin-top:10px"><input id="actCodeInp" placeholder="كود التفعائلة" dir="ltr"><button type="button" id="actCodeBtn">فعّل</button></div>
   </div>`;
@@ -3610,8 +3610,8 @@ function vMore(fam, p, P, items) {
   const bkTx = (fam.tx || []).filter(t => !t.deletedAt);
   const pc = pinCfg();
   h += `<div class="card"><h2>🔒 قفل التطبيق</h2>
-    <div class="mut">${pc ? 'مقفول برقم سري — بيتطلب كل ما تفتح التطبيق.' : 'مفيش قفل. حدّد رقم من ٤ لـ٦ أرقام عشان محدش يفتح التطبيق غيرك.'}</div>
-    <div class="add" style="margin-top:8px"><input id="pinNewInp" type="password" inputmode="numeric" maxlength="6" autocomplete="off" placeholder="${pc ? 'رقم جديد (٤–٦ أرقام)' : 'الرقم السري (٤–٦ أرقام)'}"><input id="pinConfirmInp" type="password" inputmode="numeric" maxlength="6" autocomplete="off" placeholder="كرّر الرقم"><button type="button" id="pinSaveBtn">${pc ? 'غيّر' : 'حفظ'}</button></div>
+    <div class="mut">${pc ? 'مقفول برقم سري — بيتطلب كل ما تفتح التطبيق.' : 'مفيش قفل. حدّد رقم من 4 لـ6 أرقام عشان محدش يفتح التطبيق غيرك.'}</div>
+    <div class="add" style="margin-top:8px"><input id="pinNewInp" type="password" inputmode="numeric" maxlength="6" autocomplete="off" placeholder="${pc ? 'رقم جديد (4–6 أرقام)' : 'الرقم السري (4–6 أرقام)'}"><input id="pinConfirmInp" type="password" inputmode="numeric" maxlength="6" autocomplete="off" placeholder="كرّر الرقم"><button type="button" id="pinSaveBtn">${pc ? 'غيّر' : 'حفظ'}</button></div>
     <div class="mut" style="margin-top:8px;line-height:1.7">⚠️ الرقم ده قفل شاشة بس — مش بيشفّر بياناتك، ومفيش طريقة تسترجعه من جوه التطبيق لو نسيته. لو نسيته: سجّل خروج وادخل تاني بحسابك، بياناتك هتفضل زي ما هي على السحابة. في الوضع اللي من غير حساب، الرقم مش بيتشال غير بمسح بيانات الموقع.</div>
     ${pc ? '<div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:8px"><button type="button" class="btn-sec" id="pinLockNowBtn">اقفل دلوقتي</button><button type="button" class="btn-sec" id="pinClearBtn">شيل القفل</button></div>' : ''}
   </div>`;
@@ -3884,12 +3884,12 @@ const VOICE_AI_LABELS = new Map([
   ['أخرى', ['متفرقات']],
 ]);
 
-const AR_DIGIT_MAP = {'٠':'0','١':'1','٢':'2','٣':'3','٤':'4','٥':'5','٦':'6','٧':'7','٨':'8','٩':'9','٫':'.','٬':''};
+const AR_DIGIT_MAP = {'0':'0','1':'1','2':'2','3':'3','4':'4','5':'5','6':'6','7':'7','8':'8','9':'9','٫':'.','٬':''};
 
 function normAr(t) {
   return (t || '')
     .replace(/[۰-۹]/g, d => String(d.charCodeAt(0) - 1776))
-    .replace(/[٠-٩٫٬]/g, d => (AR_DIGIT_MAP[d] !== undefined ? AR_DIGIT_MAP[d] : d))
+    .replace(/[0-9٫٬]/g, d => (AR_DIGIT_MAP[d] !== undefined ? AR_DIGIT_MAP[d] : d))
     .replace(/[أإآٱ]/g, 'ا')
     .replace(/ى/g, 'ي')
     .replace(/ة/g, 'ه')
@@ -4369,7 +4369,7 @@ function localVoiceFallbackReason(transcript) {
   return 'تعذر بدء خدمة التحليل.';
 }
 // مراحل حقيقية للانتظار: بنقرا الرسالة → بنفهم البند (مستنيين رد التحليل) → بنراجع قبل الحفظ.
-// بنعرض كمان عدد الثواني اللي عدّت (رقم حقيقي مش تقدير)، وبعد ٦٠ ثانية بنقول «لسه شغال».
+// بنعرض كمان عدد الثواني اللي عدّت (رقم حقيقي مش تقدير)، وبعد 60 ثانية بنقول «لسه شغال».
 let voiceStageTimer = null;
 function stopVoiceStages() {
   if (voiceStageTimer) { clearInterval(voiceStageTimer); voiceStageTimer = null; }
@@ -4476,7 +4476,7 @@ function formatVoicePreview(raw) {
     }
   }
   for (const [start,end] of echoes.reverse()) raw = raw.slice(0,start) + raw.slice(end);
-  return raw.replace(/[0-9]/g, d => '٠١٢٣٤٥٦٧٨٩'[Number(d)]);
+  return raw;   // أرقام لاتينية زي باقي التطبيق
 }
 function paintVoiceHold(v) {
   const btn = $('#micBtn'), panel = $('#micPreview');
@@ -5092,7 +5092,7 @@ document.addEventListener('click', async e => {
   else if (b.id === 'pinSaveBtn') {
     const v = ($('#pinNewInp') && $('#pinNewInp').value || '').trim();
     const v2 = ($('#pinConfirmInp') && $('#pinConfirmInp').value || '').trim();
-    if (!/^\d{4,6}$/.test(v)) { toast('الرقم لازم يكون من ٤ لـ٦ أرقام', 'err'); return; }
+    if (!/^\d{4,6}$/.test(v)) { toast('الرقم لازم يكون من 4 لـ6 أرقام', 'err'); return; }
     if (!v2) { toast('كرّر الرقم في الخانة التانية عشان نتأكد', 'err'); return; }
     if (v !== v2) { toast('الرقمين مش زي بعض — اكتبهم تاني', 'err'); return; }
     await pinSet(v); render(false); toast('اتحفظ الرقم — التطبيق بقى مقفول بيه. لو نسيته: سجّل خروج وادخل تاني', 'ok');
@@ -5107,7 +5107,7 @@ document.addEventListener('click', async e => {
     const ok = cfg && v && (await pinHash(v, cfg.salt)) === cfg.hash;
     if (ok) { pinSession = true; sessionStorage.removeItem('masroufi_pin_tries'); render(false); return; }
     sessionStorage.setItem('masroufi_pin_tries', String(tries + 1));
-    if (err) err.textContent = 'الرقم غلط' + (tries + 1 >= 5 ? ' — جرّبت ٥ مرات، اقفل الصفحة وافتحها تاني.' : '.');
+    if (err) err.textContent = 'الرقم غلط' + (tries + 1 >= 5 ? ' — جرّبت 5 مرات، اقفل الصفحة وافتحها تاني.' : '.');
     if (inp) inp.value = '';
   }
   else if (b.id === 'pinForgotBtn') {
@@ -5610,7 +5610,7 @@ function ownerNameOf(fam) {
     const cachedFamily = (state.cloudFamily && state.cloudFamily.id) ? state.cloudFamily : null;
     const cachedUser = state.cloudUser || null;
 
-    // ١) فيه صورة محفوظة؟ اعرضها فورًا.
+    // 1) فيه صورة محفوظة؟ اعرضها فورًا.
     //    حتى لو مفيش user id محفوظ (كاش النسخة القديمة كان بيشيله) — البيانات بتتعرض،
     //    والكتابة بتتسجل وتترفع لما الجلسة ترجع.
     if (cachedFamily) {
@@ -5628,11 +5628,11 @@ function ownerNameOf(fam) {
       render(false);           // شاشة "لحظة… بنفتح حسابك"
     }
 
-    // ٢) الجهاز شايف إن مفيش شبكة: مفيش داعي نستنى أي طلب
+    // 2) الجهاز شايف إن مفيش شبكة: مفيش داعي نستنى أي طلب
     if (!sb) return;
     if (navigator.onLine === false) { state.online = false; state.authChecked = true; render(false); return; }
 
-    // ٣) فيه شبكة: طابق مع السيرفر
+    // 3) فيه شبكة: طابق مع السيرفر
     const r = await restoreSession();
     if (r.user) { state.cloudUser = r.user; state.mode = 'cloud'; }
     else if (r.networkError) {
@@ -5646,7 +5646,7 @@ function ownerNameOf(fam) {
     state.authChecked = true;
     render(false);
     if (state.cloudUser && state.cloudUser.id) {
-      // السحب التقيل (١١ جدول) بيستنى أول رسم: الشاشة تبقى قابلة للاستخدام فورًا والبيانات تيجي بعدها
+      // السحب التقيل (11 جدول) بيستنى أول رسم: الشاشة تبقى قابلة للاستخدام فورًا والبيانات تيجي بعدها
       setTimeout(() => { try { syncFromSupabase().then(() => flushCloudQueue()).catch(() => {}); } catch (_) {} }, 0);
     }
   } catch (e) {
