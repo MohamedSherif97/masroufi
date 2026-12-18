@@ -4255,8 +4255,9 @@ async function commitVoiceItems() {
     if (existingCat) { mapped.catId = existingCat.id; mapped.catOverride = ''; }
     const note = ($('#vi-note-' + i)?.value || '').trim().slice(0,120);
     const rowDate = ($('#vi-date-' + i)?.value || '').trim();
-    if (!rowDate) { toast('حدد تاريخ السطر ' + (i + 1) + ' الأول', 'err'); return; }
-    rows.push({amt,...mapped,note,date:rowDate,id:voiceItems[i].persistId ||= uuid(),idem:voiceItems[i].persistKey ||= uuid()});
+    const dChk = checkTxDate(rowDate);
+    if (!dChk.ok) { toast('سطر ' + (i + 1) + ': ' + dChk.msg, 'err'); return; }
+    rows.push({amt,...mapped,note,date:dChk.date,id:voiceItems[i].persistId ||= uuid(),idem:voiceItems[i].persistKey ||= uuid()});
   }
   if (!rows.length) return;
   const cloud = state.mode === 'cloud' && !!sb && !!state.cloudFamily;
