@@ -800,7 +800,7 @@ function readOnlyNow() { return state.mode === 'cloud' && !!subRow() && !subActi
 const WRITE_BTN_IDS = new Set([
   'save', 'saveFamNameBtn', 'addBudgetBtn', 'addDebtBtn', 'addGoalBtn', 'addRecBtn',
   'savCashSet', 'savCashYes', 'savCashUndo', 'savAddHolding', 'savAlertSave', 'savAlertClear', 'savManualPrice',
-  'zakatNisabSave', 'admGenCode', 'copyInvBtn', 'voiceSave', 'importApplyBtn', 'setupAddMemBtn', 'finishSetupBtn', 'obJoinFamBtn', 'salDeduct'
+  'zakatNisabSave', 'admGenCode', 'copyInvBtn', 'voiceSave', 'importApplyBtn', 'setupAddMemBtn', 'finishSetupBtn', 'obJoinFamBtn', 'salDeduct', 'salAddItem'
 ]);
 // نفس الحاجة للأزرار اللي بتشتغل بـ data-*
 const WRITE_DATA_KEYS = [
@@ -4877,7 +4877,7 @@ function autoDeductPlan(fam) {
   const salaryP = salaryTx ? Number(salaryTx.amountP) || 0 : 0;
   return { rows, salaryP, paidP: c.paidP || 0 };
 }
-function ddRowsHtml(plan) {
+function ddRowsHtml(plan, opts) {
   if (!plan) return '';
   if (!state.ddPick) state.ddPick = {};
   if (!plan.rows.length) {
@@ -4906,46 +4906,248 @@ function ddRowsHtml(plan) {
   if (skip) h += `<div class="mut" style="margin-top:6px;font-size:12px">${skip} بند شكلك سجلته بإيدك الشهر ده، فمش هيتخصم تاني. لو مش متسجل فعلاً، سجّله من «مطلوب منك الشهر ده».</div>`;
   return h;
 }
-function deductOpen() {
+// ===== شيت المرتب: الأساسي − الخصومات = الصافي، وتحته الالتزامات =====
+const SAL_ITEMS_LS = fam => 'masroufi_sal_items_' + ((fam && fam.id) || 'local');
+const SAL_SEED_ITEMS = ['تأمينات', 'ضرائب', 'كوبونات', 'قسط SW', 'صندوق الشهداء', 'قسط ترفيه'];
+function salMonthKey() { return today().slice(0, 7); }
+function salMonthLabel(m) {
+  const p = String(m || salMonthKey()).split('-').map(Number);
+  const name = new Date(Date.UTC(p[0], (p[1] || 1) - 1, 15, 12)).toLocaleDateString('ar-EG-u-nu-latn', { month: 'long', timeZone: 'UTC' });
+  return name + ' ' + p[0];
+}
+function salItemsLocalGet(fam) { try { return JSON.parse(localStorage.getItem(SAL_ITEMS_LS(fam)) || '[]') || []; } catch (_) { return []; } }
+function salItemsLocalSet(fam, arr) { try { localStorage.setItem(SAL_ITEMS_LS(fam), JSON.stringify(arr)); } catch (_) {} }
+
+// بيرجّع: أسماء البنود المحفوظة + مبالغ الشهر ده لو اتسجل قبل كده + أساسي/صافي/حركة الشهر
+async function salLoad(fam) {
+  let items = [], amounts = {}, baseP = 0, netP = null, advanceP = 0, txId = null, saved = false;
+  if (state.mode === 'cloud' && sb && fam && fam.id) {
+    const r1 = await sb.from('salary_deduction_items').select('name, sort').eq('family_id', fam.id).eq('is_active', true).order('sort');
+    if (r1 && !r1.error && Array.isArray(r1.data)) items = r1.data.map(x => x.name);
+    const r2 = await sb.from('salary_sheets').select('id, base_piasters, net_piasters, tx_id, advance_piasters').eq('family_id', fam.id).eq('month', salMonthKey()).maybeSingle();
+    if (r2 && r2.data) {
+      saved = true;
+      baseP = Number(r2.data.base_piasters) || 0;
+      netP = Number(r2.data.net_piasters) || 0;
+      advanceP = Number(r2.data.advance_piasters) || 0;
+      txId = r2.data.tx_id || null;
+      const r3 = await sb.from('salary_sheet_lines').select('name, amount_piasters').eq('sheet_id', r2.data.id);
+      if (r3 && Array.isArray(r3.data)) r3.data.forEach(l => { amounts[l.name] = Number(l.amount_piasters) || 0; });
+    }
+  } else {
+    items = salItemsLocalGet(fam);
+  }
+  if (!items.length) items = SAL_SEED_ITEMS.slice();
+  return { items, amounts, baseP, netP, advanceP, txId, saved };
+}
+function salNetP() {
+  const st = state.sal; if (!st) return 0;
+  const sum = st.items.reduce((a, it) => a + (Number(it.amountP) || 0), 0);
+  return (Number(st.baseP) || 0) - sum;
+}
+function salSumP() {
+  const st = state.sal; if (!st) return 0;
+  return st.items.reduce((a, it) => a + (Number(it.amountP) || 0), 0);
+}
+async function salOpen(prefillBaseP) {
   const fam = activeFamily(); if (!fam) return;
+  const info = await salLoad(fam);
+  const lastSal = (fam.tx || []).filter(t => !t.deletedAt && t.type === 'in' && t.sal).sort((a, b) => String(b.date).localeCompare(String(a.date)))[0];
+  state.sal = {
+    items: info.items.map((n, i) => ({ name: n, amountP: info.amounts[n] || 0 })),
+    baseP: prefillBaseP || info.baseP || (lastSal ? Number(lastSal.amountP) || 0 : 0),
+    txId: info.txId,
+    saved: info.saved,
+    advanceP: info.advanceP || 0,
+    removed: []
+  };
   const plan = autoDeductPlan(fam);
   state.ddPlan = plan;
   state.ddPick = {};
   plan.rows.forEach(r => { if (!r.alreadyId) state.ddPick[r.key] = true; });
-  $('#salRows').innerHTML = ddRowsHtml(plan);
-  const btn = $('#salDeduct');
-  if (btn) { btn.disabled = !plan.rows.filter(r => !r.alreadyId).length; btn.textContent = 'اخصم المؤكد'; }
+  salRender();
   $('#salSheet').classList.add('show');
 }
-
-document.addEventListener('click', async e => {
-  const el = e.target.closest ? e.target.closest('#salClose,#salDone,#salDeduct,[data-dd-tog]') : null;
-  if (!el) return;
-  const fam = activeFamily(); if (!fam) return;
-  if (el.id === 'salClose' || el.id === 'salDone') { $('#salSheet').classList.remove('show'); state.ddPlan = null; return; }
-  if (el.getAttribute('data-dd-tog')) {
-    const k = el.getAttribute('data-dd-tog');
-    state.ddPick[k] = !state.ddPick[k];
-    $('#salRows').innerHTML = ddRowsHtml(state.ddPlan);
-    return;
+function salRender() {
+  const st = state.sal; if (!st) return;
+  $('#salTitle').textContent = '💼 مرتب ' + salMonthLabel(salMonthKey());
+  const itemRows = st.items.map((it, i) => `<div class="li" style="gap:6px;align-items:center;padding:5px 0">
+      <input data-sal-name="${i}" value="${esc(it.name || '')}" placeholder="اسم البند" maxlength="30" style="flex:1;min-width:90px">
+      <input data-sal-amt="${i}" value="${it.amountP ? esc(num(fromPiasters(it.amountP))) : ''}" inputmode="decimal" data-money placeholder="0" dir="ltr" style="width:104px;text-align:center">
+      <button type="button" class="x" data-sal-del="${i}" aria-label="امسح البند">✕</button></div>`).join('');
+  const sumP = salSumP(), netP = salNetP();
+  const plan = Object.assign({}, state.ddPlan, { salaryP: Math.max(0, netP) });
+  $('#salRows').innerHTML = `
+    <div class="mut" style="font-size:12.5px">المرتب الأساسي = إجمالي الاستحقاقات قبل أي خصم.</div>
+    <input id="salBase" value="${st.baseP ? esc(num(fromPiasters(st.baseP))) : ''}" inputmode="decimal" data-money placeholder="0" dir="ltr" style="margin:6px 0 10px;text-align:center;font-size:18px;font-weight:800">
+    <div class="li" style="padding:2px 0"><b class="sp">خصومات</b><span class="mut">${fmtExact(sumP)}</span></div>
+    ${itemRows}
+    <button type="button" class="btn-sec" id="salAddItem" style="margin:6px 0 0;width:100%">+ بند خصم</button>
+    <div class="li" style="margin-top:10px;border-top:1px solid var(--line);padding-top:8px">
+      <span class="sp"><b>الصافي</b><div class="mut" style="font-size:11.5px" id="salNetCalc">${fmtExactNum(st.baseP || 0)} − ${fmtExactNum(sumP)}</div></span>
+      <b id="salNet" style="font-size:20px;color:${netP < 0 ? 'var(--r)' : 'var(--g)'}">${fmtExact(netP)}</b>
+    </div>
+    <div id="salNetWarn">${netP < 0 ? '<div class="alert-banner danger" style="margin-top:6px">الخصومات أكبر من الأساسي — راجع المبالغ.</div>' : ''}</div>
+    <div class="li" style="margin-top:8px"><span class="sp">سلفة متخصومة الشهر ده<div class="mut" style="font-size:11.5px">اختياري — بتتخصم من الصافي</div></span>
+      <input id="salAdv" value="${st.advanceP ? esc(num(fromPiasters(st.advanceP))) : ''}" inputmode="decimal" data-money placeholder="0" dir="ltr" style="width:120px;text-align:center"></div>
+    <div class="li" style="border-top:1px solid var(--line);padding-top:8px">
+      <span class="sp"><b>اللي قبضته فعلًا</b><div class="mut" style="font-size:11.5px" id="salGetCalc">${fmtExactNum(netP)} − ${fmtExactNum(st.advanceP || 0)}</div></span>
+      <b id="salGet" style="font-size:20px;color:${(netP - (st.advanceP || 0)) < 0 ? 'var(--r)' : 'var(--g)'}">${fmtExact(netP - (st.advanceP || 0))}</b>
+    </div>
+    <div class="li" style="margin-top:12px;padding:2px 0"><b class="sp">التزامات الشهر</b><span class="mut">تتخصم مع المرتب</span></div>
+    ${ddRowsHtml(plan)}
+    ${st.saved ? '<div class="mut" style="margin-top:8px;font-size:12px">مرتب الشهر ده متسجل قبل كده — الحفظ بيعدّل نفس الحركة، مش بيعمل حركة جديدة.</div>' : ''}`;
+  const btn = $('#salDeduct');
+  if (btn) { btn.disabled = false; btn.textContent = st.saved ? 'حدّث المرتب واخصم المؤكد' : 'سجّل المرتب واخصم المؤكد'; }
+}
+function salLiveNet() {
+  const st = state.sal; if (!st) return;
+  const sumP = salSumP(), netP = salNetP(), gotP = netP - (Number(st.advanceP) || 0);
+  const n = $('#salNet'), c = $('#salNetCalc'), w = $('#salNetWarn'), g = $('#salGet'), gc = $('#salGetCalc');
+  if (n) { n.textContent = fmtExact(netP); n.style.color = netP < 0 ? 'var(--r)' : 'var(--g)'; }
+  if (c) c.textContent = fmtExactNum(st.baseP || 0) + ' − ' + fmtExactNum(sumP);
+  if (g) { g.textContent = fmtExact(gotP); g.style.color = gotP < 0 ? 'var(--r)' : 'var(--g)'; }
+  if (gc) gc.textContent = fmtExactNum(netP) + ' − ' + fmtExactNum(st.advanceP || 0);
+  if (w) w.innerHTML = netP < 0 ? '<div class="alert-banner danger" style="margin-top:6px">الخصومات أكبر من الأساسي — راجع المبالغ.</div>' : '';
+}
+// سلفة الشركة: التزام عليه، بيقل كل شهر بيتخصم فيه من المرتب
+async function applyAdvanceToCompanyDebt(fam, amountP) {
+  if (!(amountP > 0) || !fam) return;
+  const d = (fam.debts || []).find(x => x.direction === 'borrowed' && String(x.person || '').includes('الشركة'));
+  if (state.mode === 'cloud' && sb && state.cloudFamily) {
+    if (!d) {
+      // مفيش التزام مسجل — بنسجله كسلفة قديمة اتخصمت خلاص النهاردة
+      const ins = await sb.from('debts').insert({
+        family_id: fam.id, direction: 'borrowed', person_name: 'الشركة (سلفة)', total_piasters: amountP,
+        paid_piasters: amountP, debt_date: today(), due_date: null, status: 'settled', reason: 'cash',
+        note: 'سلفة اتخصمت من المرتب', created_by: state.cloudUser.id, updated_by: state.cloudUser.id
+      });
+      if (ins && ins.error) console.warn('[advance]', ins.error.message);
+    } else {
+      const before = Number(d.paidP) || 0;
+      const after = Math.min(Number(d.totalP) || 0, before + amountP);
+      const u = await sb.from('debts').update({ paid_piasters: after, status: after >= (Number(d.totalP) || 0) ? 'settled' : 'open' }).eq('id', d.id).eq('family_id', fam.id);
+      if (u && u.error) console.warn('[advance]', u.error.message);
+    }
+  } else {
+    if (!d) fam.debts.push({ id: uuid(), direction: 'borrowed', person: 'الشركة (سلفة)', totalP: amountP, paidP: amountP, dueDate: null, reason: 'cash', note: 'سلفة اتخصمت من المرتب' });
+    else d.paidP = Math.min(Number(d.totalP) || 0, (Number(d.paidP) || 0) + amountP);
+    saveCache();
   }
-  if (el.id === 'salDeduct') {
-    const plan = state.ddPlan; if (!plan) return;
+}
+async function salConfirm() {
+  const fam = activeFamily(); const st = state.sal;
+  if (!fam || !st) return;
+  const baseP = Number(st.baseP) || 0;
+  if (!(baseP > 0)) { toast('اكتب المرتب الأساسي الأول', 'err'); return; }
+  const lines = st.items.map(it => ({ name: String(it.name || '').trim(), amountP: Number(it.amountP) || 0 })).filter(l => l.name && l.amountP > 0);
+  const sumP = lines.reduce((a, l) => a + l.amountP, 0);
+  const netP = baseP - sumP;
+  const advanceP = Number(st.advanceP) || 0;
+  const gotP = netP - advanceP;
+  if (netP < 0) { toast('الخصومات أكبر من المرتب الأساسي — راجع المبالغ', 'err'); return; }
+  if (gotP < 0) { toast('السلفة أكبر من الصافي — راجع مبلغ السلفة', 'err'); return; }
+  const month = salMonthKey(), note = 'مرتب ' + salMonthLabel(month);
+  const btn = $('#salDeduct'); if (btn) { btn.disabled = true; btn.textContent = 'بسجل…'; }
+  let txId = st.txId || null;
+  try {
+    if (state.mode === 'cloud' && sb && state.cloudFamily) {
+      const mem = currentMembership() || fam.members[0] || {};
+      if (txId) {
+        const u = await sb.from('transactions').update({ amount_piasters: gotP, note }).eq('id', txId).eq('family_id', fam.id).select('id');
+        if (u && u.error) throw new Error(u.error.message);
+      } else {
+        const ins = await sb.from('transactions').insert({
+          family_id: fam.id, type: 'in', amount_piasters: gotP, member_id: mem.id || null,
+          tx_date: today(), note, is_salary: true, starts_new_period: true, income_source: 'مرتب',
+          idempotency_key: uuid(), created_by: state.cloudUser.id, updated_by: state.cloudUser.id
+        }).select('id');
+        if (ins && ins.error) throw new Error(ins.error.message);
+        txId = (ins && ins.data && ins.data[0] && ins.data[0].id) || null;
+      }
+      const up = await sb.from('salary_sheets').upsert({
+        family_id: fam.id, month, base_piasters: baseP, net_piasters: netP, advance_piasters: advanceP, tx_id: txId,
+        created_by: state.cloudUser.id, updated_at: new Date().toISOString()
+      }, { onConflict: 'family_id,month' }).select('id');
+      if (up && up.error) throw new Error(up.error.message);
+      const sheetId = up && up.data && up.data[0] && up.data[0].id;
+      if (sheetId) {
+        await sb.from('salary_sheet_lines').delete().eq('sheet_id', sheetId);
+        if (lines.length) await sb.from('salary_sheet_lines').insert(lines.map(l => ({ sheet_id: sheetId, family_id: fam.id, name: l.name, amount_piasters: l.amountP })));
+      }
+      const names = st.items.map(it => String(it.name || '').trim()).filter(Boolean);
+      if (names.length) await sb.from('salary_deduction_items').upsert(names.map((n, i) => ({ family_id: fam.id, name: n, sort: i, is_active: true, created_by: state.cloudUser.id })), { onConflict: 'family_id,name' });
+      if ((st.removed || []).length) await sb.from('salary_deduction_items').update({ is_active: false }).eq('family_id', fam.id).in('name', st.removed);
+      await syncFromSupabase();
+    } else {
+      if (txId) { const t = (fam.tx || []).find(x => x.id === txId); if (t) { t.amountP = gotP; t.note = note; } }
+      else fam.tx.push({ id: uuid(), type: 'in', amountP: gotP, cat: 'مرتب', sub: 'مرتب', mem: (fam.members[0] && fam.members[0].name) || '—', date: today(), note, sal: true, startsPeriod: true, src: 'مرتب', ts: Date.now() });
+      salItemsLocalSet(fam, st.items.map(it => String(it.name || '').trim()).filter(Boolean));
+      saveCache();
+    }
+    // السلفة التزام على الشركة
+    await applyAdvanceToCompanyDebt(fam, advanceP);
+    // الالتزامات المتعلمة
+    const plan = state.ddPlan || { rows: [] };
     const picked = plan.rows.filter(r => state.ddPick[r.key] && !r.alreadyId);
-    if (!picked.length) { toast('مفيش بند متعلم — مفيش حاجة اتخصمت', 'err'); return; }
-    el.disabled = true; el.textContent = 'بخصم…';
     let okN = 0, okP = 0; const fail = [];
     for (const r of picked) {
       const res = await payCommitmentRow(fam, r);
       if (res.ok) { okN++; okP += Number(r.amountP) || 0; } else fail.push(r.title || 'بند');
     }
-    $('#salSheet').classList.remove('show'); state.ddPlan = null;
+    state.sal = null; state.ddPlan = null;
+    $('#salSheet').classList.remove('show');
     render(false);
     if (state.mode === 'cloud' && sb) { await syncFromSupabase(); render(false); }
-    if (okN) toast('اتخصم ' + okN + ' بند بإجمالي ' + fmtExact(okP) + (fail.length ? ' — ' + fail.length + ' ما اخصموش' : ''), 'ok');
-    else toast('مفيش حاجة اتخصمت — جرّب من «مطلوب منك الشهر ده»', 'err');
+    let msg = 'اتسجل مرتب ' + fmtExact(gotP) + ' (الصافي ' + fmtExact(netP) + (advanceP ? ' − سلفة ' + fmtExact(advanceP) : '') + ')';
+    if (okN) msg += ' · واتخصم ' + okN + ' بند بإجمالي ' + fmtExact(okP);
+    if (fail.length) msg += ' · ' + fail.length + ' بند ما اخصمش';
+    toast(msg, fail.length ? 'err' : 'ok');
+  } catch (err) {
+    if (btn) { btn.disabled = false; btn.textContent = 'سجّل المرتب واخصم المؤكد'; }
+    toast('مش قادر أسجل المرتب: ' + (err && err.message ? err.message : 'جرّب تاني'), 'err');
+  }
+}
+document.addEventListener('input', e => {
+  const t = e.target; if (!t || !state.sal) return;
+  if (t.id === 'salBase') { state.sal.baseP = toPiasters(numVal(t)); salLiveNet(); }
+  else if (t.id === 'salAdv') { state.sal.advanceP = toPiasters(numVal(t)); salLiveNet(); }
+  else if (t.dataset && t.dataset.salAmt != null) { state.sal.items[Number(t.dataset.salAmt)].amountP = toPiasters(numVal(t)); salLiveNet(); }
+  else if (t.dataset && t.dataset.salName != null) { state.sal.items[Number(t.dataset.salName)].name = t.value; }
+});
+document.addEventListener('click', async e => {
+  const el = e.target.closest ? e.target.closest('#salClose,#salDone,#salDeduct,#salAddItem,[data-sal-del],[data-dd-tog]') : null;
+  if (!el) return;
+  const fam = activeFamily(); if (!fam) return;
+  if (el.id === 'salClose' || el.id === 'salDone') { $('#salSheet').classList.remove('show'); state.sal = null; state.ddPlan = null; return; }
+  if (el.id === 'salAddItem') {
+    if (!state.sal) return;
+    state.sal.items.push({ name: '', amountP: 0 });
+    salRender();
+    const inputs = document.querySelectorAll('[data-sal-name]');
+    if (inputs.length) inputs[inputs.length - 1].focus();
     return;
   }
+  if (el.getAttribute('data-sal-del') != null) {
+    if (!state.sal) return;
+    const i = Number(el.getAttribute('data-sal-del'));
+    const gone = state.sal.items[i];
+    if (gone && gone.name) state.sal.removed = (state.sal.removed || []).concat([gone.name]);
+    state.sal.items.splice(i, 1);
+    salRender();
+    return;
+  }
+  if (el.getAttribute('data-dd-tog')) {
+    const k = el.getAttribute('data-dd-tog');
+    state.ddPick[k] = !state.ddPick[k];
+    salRender();
+    return;
+  }
+  if (el.id === 'salDeduct') {
+    await salConfirm();
+    return;
+  }
+  return;
 });
 
 // ===== قراءة الفواتير من صورة (Gemini flash-lite عن طريق edge function) =====
@@ -5310,9 +5512,16 @@ document.addEventListener('click', async e => {
     const famBefore = activeFamily();
     const beforeN = (famBefore && famBefore.tx ? famBefore.tx.length : 0);
     const wasSalary = ty === 'in' && ((($('#f-src') || {}).value) === 'مرتب');
+    // المرتب بيتسجل من شيت المرتب (أساسي − خصومات − سلفة = اللي قبضته) مش من هنا
+    if (wasSalary && !editId) {
+      const baseP = toPiasters(numVal('#f-amt'));
+      if (!(baseP > 0)) { toast('اكتب مبلغ صح أكبر من صفر', 'err'); return; }
+      dismissEntrySheet();
+      await salOpen(baseP);
+      return;
+    }
     await saveTx();
     const famAfter = activeFamily();
-    if (wasSalary && famAfter && (famAfter.tx || []).length > beforeN) deductOpen();
   }
   else if (b.id === 'themeBtn') toggleTheme();
   else if (b.id === 'installBtn') {
@@ -6170,10 +6379,10 @@ function ownerNameOf(fam) {
       <h2 id="salTitle" style="margin:0">نزل المرتب 🎉</h2>
       <button type="button" class="x" id="salClose" aria-label="قفل">✕</button>
     </div>
-    <div class="mut" style="font-size:12.5px;margin-bottom:8px">دي الحاجات المعروفة اللي بتتخصم كل شهر. شيل علامة أي بند مش عايزه يتخصم دلوقتي، والباقي هيتسجل مصروف باسمه في السجل — وتقدر ترجع في أي واحد منهم من «مدفوع».</div>
+    <div class="mut" style="font-size:12.5px;margin-bottom:8px">اكتب أرقام شيت الشركة زي ما هي: الأساسي، ومبلغ كل خصم، والسلفة لو فيه. التطبيق يحسب الصافي واللي قبضته، ويخصم الالتزامات اللي تحت — كله من غير حساب بإيدك.</div>
     <div id="salRows"></div>
-    <button type="button" class="go" id="salDeduct" style="margin-top:10px;width:100%">اخصم المؤكد</button>
-    <button type="button" class="btn-sec" id="salDone" style="margin-top:8px;width:100%">بعدين — هسجلهم بنفسي</button>
+    <button type="button" class="go" id="salDeduct" style="margin-top:10px;width:100%">سجّل المرتب واخصم المؤكد</button>
+    <button type="button" class="btn-sec" id="salDone" style="margin-top:8px;width:100%">بعدين — مش دلوقتي</button>
   </div>
 </div>
 <div id="rcptSheet" role="dialog" aria-modal="true" aria-labelledby="rcptTitle">
