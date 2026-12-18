@@ -544,13 +544,15 @@ function numVal(sel) {
   return Number.isFinite(v) ? v : NaN;
 }
 function moneyLive(raw) {
+  // السالب بيفضل ظاهر عشان يترفض برسالة واضحة، مش يتحول لرقم موجب في صمت
+  const neg = String(raw == null ? '' : raw).indexOf('-') >= 0;
   const s = String(raw == null ? '' : raw).replace(/[^\d.]/g, '');
-  if (!s) return '';
+  if (!s) return neg ? '-' : '';
   const parts = s.split('.');
   const ip = parts[0].replace(/^0+(?=\d)/, '');
   let out = ip ? Number(ip).toLocaleString('en-US') : '0';
   if (parts.length > 1) out += '.' + parts.slice(1).join('').slice(0, 2);
-  return out;
+  return (neg ? '-' : '') + out;
 }
 document.addEventListener('input', e => {
   const el = e.target;
@@ -1157,6 +1159,26 @@ function periods(fam) {
   rows.unshift({ f: '0000-01-01', t: starts[0], l: 'قبل أول مرتب', open: false });
   return rows.reverse();
 }
+// اسم الفترة اللي التاريخ ده واقع فيها (عشان التوست يقول الحقيقة)
+function oldPeriodNote(fam, date) {
+  try {
+    if (!isOldPeriod(fam, date)) return '';
+    const l = periodLabelFor(fam, date);
+    return l ? ' — بس دي فترة ' + l + ' اللي خلصت، مش الفترة الحالية' : '';
+  } catch (_) { return ''; }
+}
+function periodLabelFor(fam, date) {
+  try {
+    const hit = periods(fam).find(r => String(date) >= r.f && String(date) < r.t);
+    return hit ? hit.l : null;
+  } catch (_) { return null; }
+}
+function isOldPeriod(fam, date) {
+  try {
+    const cur = periods(fam)[0];
+    return !!(cur && String(date) < cur.f);
+  } catch (_) { return false; }
+}
 function itemsInPeriod(fam, p) {
   return fam.tx.filter(t => !t.deletedAt && t.date >= p.f && t.date < p.t)
     .sort((a, b) => b.date < a.date ? -1 : b.date > a.date ? 1 : (b.ts || 0) - (a.ts || 0));
@@ -1202,7 +1224,7 @@ async function recConfirmAction(mode) {
   let amountP = r.amountP, updAmount = false;
   if (mode === 'pay') {
     amountP = toPiasters(numVal('#rc-amt'));
-    if (!(amountP > 0)) { toast('اكتب مبلغ صح أكبر من صفر', 'err'); return; }
+    if (!(amountP > 0)) { toast('المبلغ لازم يكون أكبر من صفر', 'err'); return; }
     updAmount = !!($('#rc-upd') && $('#rc-upd').checked);
   }
   const txId = uuid(), idem = uuid();
@@ -3936,7 +3958,23 @@ function bindDynamicInputs() {
   if ($('#flt-sort')) $('#flt-sort').onchange = e => { filters.sort = e.target.value; render(false); };
   ['from', 'to', 'min', 'max'].forEach(k => {
     const el = $('#flt-' + k);
-    if (el) el.onchange = e => { filters[k] = e.target.value; render(false); };
+    if (!el) return;
+    el.onchange = e => { filters[k] = e.target.value; render(false); };
+    if (k === 'min' || k === 'max') {
+      // المبلغ بيتطبق وهو بيكتب، مش بس لما يسيب الخانة
+      let tmr = null;
+      el.oninput = e => {
+        const v = e.target.value;
+        const pos = e.target.selectionStart;
+        clearTimeout(tmr);
+        tmr = setTimeout(() => {
+          filters[k] = v;
+          render(false);
+          const nf = $('#flt-' + k);
+          if (nf) { nf.focus(); try { nf.setSelectionRange(pos, pos); } catch (_e) {} }
+        }, 350);
+      };
+    }
   });
   if ($('#repModeSel')) $('#repModeSel').onchange = e => { reportMode = e.target.value; render(false); };
 }
@@ -5063,7 +5101,7 @@ async function saveTx() {
   lastTxSaveAt = nowMs;
   const fam = activeFamily();
   const amountP = toPiasters(numVal('#f-amt'));
-  if (!(amountP > 0)) { toast('اكتب مبلغ صح أكبر من صفر', 'err'); return; }
+  if (!(amountP > 0)) { toast('المبلغ لازم يكون أكبر من صفر', 'err'); return; }
   const dateChk = checkTxDate($('#f-date').value);
   if (!dateChk.ok) { toast(dateChk.msg, 'err'); return; }
   const date = dateChk.date, note = $('#f-note').value.trim();
@@ -5119,7 +5157,7 @@ async function saveTx() {
       applyPendingTx(fam, pendingTx, editId);
       if (ty === 'in' && srcName === 'جمعية') savingsGam3eyaMove(fam, amountP, date);
       saveCache(); $('#sheet').classList.remove('show'); render(false);
-      { const ar = ty === 'in' ? carryArithmetic(date) : null; toast(ar || msg, ar ? 'ok' : 'err'); }
+      { const ar = ty === 'in' ? carryArithmetic(date) : null; toast(ar || (msg + oldPeriodNote(fam, date)), ar ? 'ok' : 'err'); }
       announceBudgetAlerts();
     };
     // لو الصف اللي بنعدّله لسه مستني في الطابور، التعديل بيتم على الطابور مش على السيرفر
@@ -5166,7 +5204,7 @@ async function saveTx() {
     }
     $('#sheet').classList.remove('show'); await syncFromSupabase();
     if (ty === 'in' && srcName === 'جمعية') savingsGam3eyaMove(fam, amountP, date);
-    { const ar = ty === 'in' ? carryArithmetic(date) : null; toast(ar || 'اتسجلت واتبعتت للعائلة تمام', 'ok'); }
+    { const ar = ty === 'in' ? carryArithmetic(date) : null; toast(ar || ('اتسجلت واتبعتت للعائلة تمام' + oldPeriodNote(fam, date)), 'ok'); }
     announceBudgetAlerts(); return;
   }
 
@@ -5576,7 +5614,7 @@ document.addEventListener('click', async e => {
     const durKind = ($('#r-dur') && $('#r-dur').value) || 'open';
     const durN = parseInt((($('#r-dur-n') && $('#r-dur-n').value) || '').trim(), 10);
     if (!title) { toast('اكتب اسم المصروف المتكرر', 'err'); return; }
-    if (!(amountP > 0)) { toast('اكتب مبلغ صح أكبر من صفر', 'err'); return; }
+    if (!(amountP > 0)) { toast('المبلغ لازم يكون أكبر من صفر', 'err'); return; }
     if (!memObj) { toast('ضيف فرد عائلة الأول من الإعدادات', 'err'); return; }
     if (durKind !== 'open' && durKind !== 'keep' && !(durN > 0)) { toast('اكتب عدد صح للمدة، أو اختار «لحد ما أنا أقول»', 'err'); return; }
     const recEditing = (fam.recurring || []).find(r => r.id === recEditId) || null;
@@ -5660,9 +5698,20 @@ document.addEventListener('click', async e => {
   else if (b.id === 'voiceSave') { await saveVoiceItems(); }
   else if (b.id === 'addBudgetBtn') {
     const catId = $('#b-cat').value, catObj = fam.cats.find(c => c.id === catId), limitP = toPiasters(numVal('#b-lim'));
-    if (!(limitP > 0)) return;
+    if (!catObj) { toast('اختار القسم الأول', 'err'); return; }
+    if (!(limitP > 0)) { toast('اكتب سقف الميزانية الأول', 'err'); return; }
+    // سقف واحد لكل قسم: لو موجود بنستبدله بدل ما نضيف صف تاني
+    const existing = (fam.budgets || []).find(x => x.catId === catId);
+    if (existing) {
+      existing.limitP = limitP; existing.catName = catObj.name; saveCache(); render(false);
+      if (state.mode === 'cloud' && sb) await cloudWriteThenSync({ table: 'budgets', op: 'update', payload: { limit_piasters: limitP }, match: [['id', existing.id]] }, 'اتحفظ على الموبايل وهيتـرفع لما النت يرجع');
+      announceBudgetAlerts();
+      toast('سقف «' + catObj.name + '» اتحدّث لـ' + fmtExact(limitP), 'ok');
+      return;
+    }
     if (state.mode === 'cloud' && sb) { const newBudgetId = uuid(); fam.budgets.push({ id: newBudgetId, catId, catName: catObj.name, limitP }); saveCache(); render(false); await cloudWriteThenSync({ table: 'budgets', op: 'insert', payload: { id: newBudgetId, family_id: fam.id, category_id: catId, limit_piasters: limitP, created_by: state.cloudUser.id } }, 'اتحفظ على الموبايل وهيتـرفع لما النت يرجع'); announceBudgetAlerts(); }
     else { fam.budgets.push({ id: uuid(), catId, catName: catObj.name, limitP }); saveCache(); render(false); announceBudgetAlerts(); }
+    toast('سقف «' + catObj.name + '» اتحفظ: ' + fmtExact(limitP), 'ok');
   }
   else if (d.delBudget) {
     if (state.mode === 'cloud' && sb) { fam.budgets = fam.budgets.filter(x => x.id !== d.delBudget); saveCache(); render(false); await cloudWriteThenSync({ table: 'budgets', op: 'delete', match: [['id', d.delBudget]] }, 'اتمسح على الموبايل وهيتـمسح من السحابة لما النت يرجع'); }
@@ -5709,7 +5758,7 @@ document.addEventListener('click', async e => {
     const catObj = (fam.cats || []).find(c => !c.archived) || (fam.cats || [])[0];
     const memObj = fam.members.find(m => m.id === (currentMembership() || {}).id) || fam.members[0];
     if (!title) { toast('اكتب اسم الحاجة المتكررة', 'err'); return; }
-    if (!(amountP > 0)) { toast('اكتب مبلغ صح أكبر من صفر', 'err'); return; }
+    if (!(amountP > 0)) { toast('المبلغ لازم يكون أكبر من صفر', 'err'); return; }
     if (!memObj) { toast('ضيف فرد عائلة الأول من الإعدادات', 'err'); return; }
     const rid = uuid();
     const recObj = { id: rid, title, amountP, freq: 'monthly', catId: catObj ? catObj.id : null, catName: catObj ? catObj.name : 'أخرى', subId: null, subName: 'أخرى', memId: memObj.id, memName: memObj.name, nextDueDate: today(), endsOn: null, active: true };
@@ -5863,7 +5912,7 @@ document.addEventListener('click', async e => {
     const dir = ($('#d-dir').value === 'lent') ? 'lent' : 'borrowed';
     const due = $('#d-due').value || today();
     if (!person) { toast('اكتب اسم الشخص', 'err'); return; }
-    if (!(totalP > 0)) { toast('اكتب مبلغ صح أكبر من صفر', 'err'); return; }
+    if (!(totalP > 0)) { toast('المبلغ لازم يكون أكبر من صفر', 'err'); return; }
     // سبب الدين: فلوس استلمتها، أو حاجة اتشريتلك وبتقسطها. الاتنين دين — بس التاني مش نقدي.
     const reason = (dir !== 'lent' && $('#d-reason') && $('#d-reason').value === 'item') ? 'item' : 'cash';
     const itemDesc = dir === 'lent' ? '' : (($('#d-item') && $('#d-item').value) || '').trim();
@@ -5912,7 +5961,8 @@ document.addEventListener('click', async e => {
   }
   else if (b.id === 'addGoalBtn') {
     const title = $('#g-title').value.trim(), targetP = toPiasters(numVal('#g-target'));
-    if (!title || !(targetP > 0)) return;
+    if (!title) { toast('اكتب اسم الهدف الأول', 'err'); return; }
+    if (!(targetP > 0)) { toast('اكتب المبلغ المطلوب للهدف', 'err'); return; }
     if (state.mode === 'cloud' && sb) { const newGoalId = uuid(); fam.goals.push({ id: newGoalId, title, targetP, savedP: 0, targetDate: $('#g-date').value || today() }); saveCache(); render(false); await cloudWriteThenSync({ table: 'savings_goals', op: 'insert', payload: { id: newGoalId, family_id: fam.id, title, target_piasters: targetP, target_date: $('#g-date').value || today(), created_by: state.cloudUser.id } }, 'اتحفظ على الموبايل وهيتـرفع لما النت يرجع'); }
     else { fam.goals.push({ id: uuid(), title, targetP, savedP: 0, targetDate: $('#g-date').value || today() }); saveCache(); render(false); }
   }
