@@ -1987,11 +1987,9 @@ function paidOblHidden(fam, key, dateStr) {
   const e = paidOblGet(fam, key);
   const cyc = e && e.cycle;
   if (!cyc) return false;
-  // البند من غير تاريخ مالوش شهر ميعاد، فالدورة بتتحسب على شهر الدفع نفسه.
-  const base = (dateStr && /^\d{4}-\d{2}/.test(String(dateStr))) ? String(dateStr) : today();
-  const dueYM = base.slice(0, 7);
-  const curYM = today().slice(0, 7);
-  return cyc === dueYM && curYM <= dueYM;
+  // القايمة شهرية: اللي اتدفع الشهر ده بيختفي خالص لحد أول الشهر الجاي،
+  // حتى لو ميعاده الجاي بقى الشهر الجاي — مش بينزل تحت، بيخرج من القايمة.
+  return cyc === today().slice(0, 7);
 }
 // تاريخ بأرقام لاتينية: «28 ديسمبر»
 function dlLat(d) {
@@ -2001,7 +1999,9 @@ function dlLat(d) {
   return s;
 }
 function commitmentsCalc(fam, p) {
-  const horizon = p && p.open ? addDaysUTC(today(), 30) : (p ? p.t : addDaysUTC(today(), 30));
+  // القايمة شهرية: من أول الشهر لآخره، مش 30 يوم متحركة
+  const monthEnd = (() => { const d = new Date(today() + 'T12:00:00Z'); return new Date(Date.UTC(d.getUTCFullYear(), d.getUTCMonth() + 1, 0, 12)).toISOString().slice(0, 10); })();
+  const horizon = monthEnd;
   const rec = [], debt = [];
   (fam.recurring || []).forEach(r => {
     if (!r || r.active === false) return;
@@ -2037,12 +2037,15 @@ function vCommitments(fam, p, P, items) {
   const c = commitmentsCalc(fam, p);
   const rows = c.rows, totalP = c.totalP;
   state.commitRows = rows;
-  let h = `<div class="card"><div class="li" style="padding:0"><h2 class="sp" style="margin:0">💸 مطلوب منك خلال 30 يوم</h2><button type="button" class="btn-sec" id="commitToggle">${state.commitOpen ? 'إخفاء' : 'تفاصيل'}</button></div>`;
+  let h = `<div class="card"><div class="li" style="padding:0"><h2 class="sp" style="margin:0">💸 مطلوب منك الشهر ده</h2><span style="display:flex;gap:6px"><button type="button" class="btn-sec" id="commitAdd" style="padding:4px 9px;font-size:13px" aria-label="ضيف متكرر">+</button><button type="button" class="btn-sec" id="commitToggle">${state.commitOpen ? 'إخفاء' : 'تفاصيل'}</button></span></div>`;
+  if (state.commitAdd) {
+    h += `<div style="margin-top:8px"><input id="ca-title" placeholder="اسم الحاجة اللي بتتكرر (مثلاً: باقة النت)" maxlength="60"><div class="row" style="margin-top:6px"><input id="ca-amt" type="text" inputmode="decimal" data-money placeholder="المبلغ (ج.م)"><button type="button" class="btn-ok" id="commitAddSave" style="flex:0 0 auto">ضيف</button><button type="button" class="btn-sec" id="commitAddCancel" style="flex:0 0 auto">إلغاء</button></div></div>`;
+  }
   if (!rows.length) return '';   // كارت فاضي مالوش لازمة
   const visRows = rows.filter(r => !r.hidden);
   if (!state.commitOpen) {
     // مقفول: الإجمالي بس — مفيش بنود ولا سطر «+ ن التزام كمان»
-    h += `<div class="li"><span class="sp mut">الإجمالي (خلال 30 يوم)</span><b style="font-size:16px">${fmtExact(totalP)}</b></div>`;
+    h += `<div class="li"><span class="sp mut">الإجمالي (الشهر ده)</span><b style="font-size:16px">${fmtExact(totalP)}</b></div>`;
     if (c.paidP > 0) h += `<div class="mut" style="margin-top:4px">ومدفوع خلاص الشهر ده ${fmtExact(c.paidP)}</div>`;
     h += `</div>`;
     return h;
@@ -4735,6 +4738,69 @@ function openSheet(txToEdit) {
 }
 
 let lastTxSaveAt = 0;
+// ===== قايمة المتكرر الشهرية + رسالة المرتب =====
+async function payRecurringNow(fam, r) {
+  const row = { key: 'rec:' + r.id, title: r.title, amountP: r.amountP, date: r.nextDueDate || today(), catId: r.catId, subId: r.subId, memId: r.memId, catName: r.catName };
+  const txId = await recordPaidExpense(fam, row.key, row.title, row.amountP, row.date, row.catId, row.subId, row.memId, row.catName);
+  if (!txId) return false;
+  const mark = { cycle: String(row.date).slice(0, 7), txId, title: row.title, amountP: row.amountP, catName: row.catName || null };
+  const prevDue = r.nextDueDate;
+  const next = prevDue ? advanceDueDate(prevDue, r.freq || 'monthly') : null;
+  const ended = !!(prevDue && r.endsOn && next > r.endsOn);
+  mark.prevDue = prevDue; mark.wasActive = r.active !== false;
+  r.nextDueDate = next;
+  if (ended) r.active = false;
+  saveCache();
+  if (state.mode === 'cloud' && sb) {
+    const p = { next_due_date: next };
+    if (ended) p.is_active = false;
+    await rawWrite('recurring_transactions', 'update', p, [['id', r.id], ['family_id', fam.id]]);
+  }
+  paidOblSet(fam, row.key, mark);
+  return true;
+}
+
+function salSheetOpen() {
+  const fam = activeFamily(); if (!fam) return;
+  const list = (fam.recurring || []).filter(r => r && r.active !== false);
+  const box = $('#salRows');
+  if (!list.length) {
+    box.innerHTML = '<div class="mut">مفيش مصاريف متكررة مسجلة. تقدر تضيفها من «مطلوب منك الشهر ده» بزرار +.</div>';
+  } else {
+    box.innerHTML = list.map(r => `<div class="li" style="align-items:flex-start;gap:8px;padding:9px 0" data-sal-row="${esc(r.id)}">
+      <span class="sp"><b>${esc(r.title || 'متكرر')}</b><div class="mut">${fmtExact(r.amountP || 0)}${r.nextDueDate ? ' · ' + dlLat(r.nextDueDate) : ''}</div></span>
+      <span style="display:flex;gap:6px;flex:0 0 auto">
+        <button type="button" class="btn-ok" data-sal-paid="${esc(r.id)}" style="padding:5px 9px;font-size:12px">دفعته</button>
+        <button type="button" class="btn-sec" data-sal-cancel="${esc(r.id)}" style="padding:5px 9px;font-size:12px">مش عايزه</button>
+      </span></div>`).join('');
+  }
+  $('#salSheet').classList.add('show');
+}
+
+document.addEventListener('click', async e => {
+  const el = e.target.closest ? e.target.closest('#salClose,#salDone,[data-sal-paid],[data-sal-cancel]') : null;
+  if (!el) return;
+  const fam = activeFamily(); if (!fam) return;
+  if (el.id === 'salClose' || el.id === 'salDone') { $('#salSheet').classList.remove('show'); return; }
+  const rid = el.getAttribute('data-sal-paid') || el.getAttribute('data-sal-cancel');
+  const r = (fam.recurring || []).find(x => x.id === rid);
+  if (!r) return;
+  el.disabled = true;
+  if (el.getAttribute('data-sal-paid')) {
+    const ok = await payRecurringNow(fam, r);
+    if (ok) { toast('اتسجل مصروف ' + fmtExact(r.amountP || 0) + ' — ' + (r.title || ''), 'ok'); el.closest('[data-sal-row]').remove(); }
+    else el.disabled = false;
+  } else {
+    r.active = false; saveCache();
+    if (state.mode === 'cloud' && sb) {
+      await rawWrite('recurring_transactions', 'update', { is_active: false }, [['id', r.id], ['family_id', fam.id]]);
+    }
+    toast('اتوقف: ' + (r.title || '') + ' — مش هيظهر في القايمة تاني', 'ok');
+    el.closest('[data-sal-row]').remove();
+    render(false);
+  }
+});
+
 // ===== قراءة الفواتير من صورة (Gemini flash-lite عن طريق edge function) =====
 const RCPT_KEY = 'masroufi_receipt_used';
 let rcptBusy = false, rcptData = null;
@@ -5057,7 +5123,14 @@ document.addEventListener('click', async e => {
     if (!text) { $('#voiceAiStatus').textContent = 'اكتب جملة فيها المصروف الأول.'; $('#voiceAiStatus').hidden = false; }
     else applyLocalVoiceReview(text, LOCAL_VOICE_STATUS);
   }
-  else if (b.id === 'save' && !voiceHold && !voiceDraft) await saveTx();
+  else if (b.id === 'save' && !voiceHold && !voiceDraft) {
+    const famBefore = activeFamily();
+    const beforeN = (famBefore && famBefore.tx ? famBefore.tx.length : 0);
+    const wasSalary = ty === 'in' && ((($('#f-src') || {}).value) === 'مرتب');
+    await saveTx();
+    const famAfter = activeFamily();
+    if (wasSalary && famAfter && (famAfter.tx || []).length > beforeN) salSheetOpen();
+  }
   else if (b.id === 'themeBtn') toggleTheme();
   else if (b.id === 'installBtn') {
     if (typeof INSTALL_APK_URL !== 'undefined' && INSTALL_APK_URL) { window.location.href = INSTALL_APK_URL; return; }
@@ -5512,7 +5585,32 @@ document.addEventListener('click', async e => {
     render(false); toast('الظبط اترجع زي ما كان', 'ok');
   }
   else if (b.id === 'savManualPrice') { await savingsSetManualPrice(); }
-  else if (b.id === 'commitToggle') { state.commitOpen = !state.commitOpen; render(false); }
+  else if (b.id === 'commitToggle') { state.commitOpen = !state.commitOpen; state.commitAdd = false; render(false); }
+  else if (b.id === 'commitAdd') { state.commitOpen = true; state.commitAdd = !state.commitAdd; render(false); }
+  else if (b.id === 'commitAddCancel') { state.commitAdd = false; render(false); }
+  else if (b.id === 'commitAddSave') {
+    const title = (($('#ca-title') && $('#ca-title').value) || '').trim();
+    const amountP = toPiasters(numVal('#ca-amt'));
+    const catObj = (fam.cats || []).find(c => !c.archived) || (fam.cats || [])[0];
+    const memObj = fam.members.find(m => m.id === (currentMembership() || {}).id) || fam.members[0];
+    if (!title) { toast('اكتب اسم الحاجة المتكررة', 'err'); return; }
+    if (!(amountP > 0)) { toast('اكتب مبلغ صح أكبر من صفر', 'err'); return; }
+    if (!memObj) { toast('ضيف فرد عائلة الأول من الإعدادات', 'err'); return; }
+    const rid = uuid();
+    const recObj = { id: rid, title, amountP, freq: 'monthly', catId: catObj ? catObj.id : null, catName: catObj ? catObj.name : 'أخرى', subId: null, subName: 'أخرى', memId: memObj.id, memName: memObj.name, nextDueDate: today(), endsOn: null, active: true };
+    fam.recurring = fam.recurring || [];
+    fam.recurring.push(recObj);
+    saveCache(); state.commitAdd = false; render(false);
+    if (state.mode === 'cloud' && sb && state.cloudFamily) {
+      await cloudWriteThenSync({ table: 'recurring_transactions', op: 'insert', payload: {
+        id: rid, family_id: fam.id, title, type: 'out', amount_piasters: amountP,
+        category_id: catObj ? catObj.id : null, subcategory_id: null, member_id: memObj.id,
+        frequency: 'monthly', next_due_date: today(), is_active: true, requires_confirmation: true,
+        created_by: state.cloudUser.id, updated_by: state.cloudUser.id
+      } }, 'اتحفظ على الموبايل وهيتـرفع لما النت يرجع');
+    }
+    toast('اتضاف للقايمة: ' + title, 'ok');
+  }
   else if (d.paid) { state.confirmPaid = d.paid; render(false); }
   else if (b.id === 'paidNo') { state.confirmPaid = null; render(false); }
   else if (b.id === 'paidOpen') { state.paidOpen = !state.paidOpen; render(false); }
@@ -5902,6 +6000,17 @@ function ownerNameOf(fam) {
   }
 })();
 </script>
+<div id="salSheet" role="dialog" aria-modal="true" aria-labelledby="salTitle">
+  <div class="pan">
+    <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:8px">
+      <h2 id="salTitle" style="margin:0">نزل المرتب 🎉</h2>
+      <button type="button" class="x" id="salClose" aria-label="قفل">✕</button>
+    </div>
+    <div class="mut" style="font-size:12.5px;margin-bottom:8px">دي المتكررة اللي عليك. اللي دفعته بيتحسب مصروف وبيختفي من القايمة لحد الشهر الجاي، واللي مش عايزه بيتوقف خالص.</div>
+    <div id="salRows"></div>
+    <button type="button" class="btn-sec" id="salDone" style="margin-top:10px;width:100%">تمام، بعدين</button>
+  </div>
+</div>
 <div id="rcptSheet" role="dialog" aria-modal="true" aria-labelledby="rcptTitle">
   <div class="pan">
     <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:8px">
