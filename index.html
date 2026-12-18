@@ -5007,12 +5007,12 @@ function salLiveNet() {
   const n = $('#salNet');
   if (n) n.textContent = fmtExact(salNetP());
   // لو الخانات التفصيلية مليانة، بنحسب «اللي نزل في إيدك» لوحده — ويقدر يعدله براحته
+  // الخانة الرئيسية هي الأصل: بنحسب بس لو فاضية، عشان ما نغيّرش رقم مكتوب من الشيت
   const sumP = salSumP();
   if ((Number(st.baseP) || 0) > 0) {
-    const got = salNetP() - (Number(st.advanceP) || 0);
-    st.gotP = Math.max(0, got);
+    const got = Math.max(0, salNetP() - (Number(st.advanceP) || 0));
     const g = $('#salGot');
-    if (g && document.activeElement !== g) g.value = num(fromPiasters(st.gotP));
+    if (g && !String(g.value || '').trim()) { st.gotP = got; g.value = num(fromPiasters(got)); }
   }
 }
 async function salConfirm() {
