@@ -329,6 +329,15 @@ nav b{font-size:20px;font-weight:400;line-height:1.1}
 #micPreview{margin:7px 0 0;padding:8px 10px;border:1px solid var(--line);border-radius:10px;font-size:13px}
 #micTranscript{margin-top:4px;max-height:3.4em;overflow:auto;overflow-wrap:anywhere;line-height:1.4}
 #sheet .pan{background:var(--card);width:100%;max-width:560px;border-radius:24px 24px 0 0;padding:18px 16px calc(18px + env(safe-area-inset-bottom,0px));max-height:92vh;overflow:auto}
+#rcptSheet{position:fixed;inset:0;background:rgba(0,0,0,.52);display:none;align-items:flex-end;justify-content:center;z-index:40}
+#rcptSheet.show{display:flex}
+#rcptSheet .pan{background:var(--card);width:100%;max-width:560px;border-radius:24px 24px 0 0;padding:18px 16px calc(18px + env(safe-area-inset-bottom,0px));max-height:92vh;overflow:auto}
+#rcptRows .rrow{display:flex;gap:6px;align-items:center;padding:7px 0;border-bottom:1px solid var(--line)}
+#rcptRows .rrow input[type=text]{flex:1;min-width:0}
+#rcptRows .rrow .ramt{width:74px;text-align:left}
+#rcptRows .rrow select{max-width:118px}
+#rcptRows .rrow .rx{background:none;border:0;color:var(--r);font-size:18px;padding:0 4px;cursor:pointer}
+#rcptBtn{margin-top:8px;width:100%}
 .seg{display:flex;background:var(--bg);border-radius:14px;padding:4px;margin-bottom:12px}
 .seg button{flex:1;border:0;background:none;font:inherit;font-weight:700;padding:10px;border-radius:11px;color:var(--mut);cursor:pointer}
 .seg button.on.i{background:var(--g);color:#fff}.seg button.on.o{background:var(--r);color:#fff}
@@ -423,6 +432,9 @@ nav button.has-alert .ndot{display:block;background:var(--r)}
       <button type="button" class="btn-sec" id="micBtn" style="display:none" aria-label="اضغط باستمرار للتسجيل" aria-pressed="false" aria-describedby="micStatus">بالصوت</button>
     </div>
     <div id="micPreview" hidden><div id="micStatus" class="mut" role="status"></div><div id="micTranscript" dir="auto"></div></div>
+    <button type="button" class="btn-sec" id="rcptBtn">📷 صوّر فاتورة وقسّمها</button>
+    <div id="rcptHint" class="mut" style="margin-top:4px;font-size:12px" hidden></div>
+    <input type="file" id="rcptFile" accept="image/*" capture="environment" hidden>
 
     <button type="button" class="btn-sec" id="voiceTypeBtn" style="margin-top:8px" hidden>اكتب جملة</button>
     <section id="voicePrivacy" hidden aria-labelledby="voicePrivacyLabel">
@@ -4717,11 +4729,171 @@ function openSheet(txToEdit) {
   fillIncomeSources(editSrc);
   $('#f-sal-period').checked = txToEdit ? txToEdit.startsPeriod !== false : true;
   setTy(txToEdit ? txToEdit.type : 'out');
+  try { rcptHint(); } catch (_) {}
   $('#sheet').classList.add('show');
   setTimeout(() => $('#f-amt').focus(), 40);
 }
 
 let lastTxSaveAt = 0;
+// ===== قراءة الفواتير من صورة (Gemini flash-lite عن طريق edge function) =====
+const RCPT_KEY = 'masroufi_receipt_used';
+let rcptBusy = false, rcptData = null;
+
+function rcptUsedOf(fam) {
+  try { const m = JSON.parse(localStorage.getItem(RCPT_KEY) || '{}'); return Number(m[fam.id] || 0); } catch (_) { return 0; }
+}
+function rcptSetUsed(fam, used) {
+  try { const m = JSON.parse(localStorage.getItem(RCPT_KEY) || '{}'); m[fam.id] = Number(used) || 0; localStorage.setItem(RCPT_KEY, JSON.stringify(m)); } catch (_) {}
+}
+// الحد التجريبي ٣ فواتير للعيلة اللي على التجربة. عيلة مشتركة/مدفوعة مالهاش حد (السيرفر بيقول كده).
+function rcptHint() {
+  const fam = activeFamily(); if (!fam) return;
+  const el = $('#rcptHint'); if (!el) return;
+  const used = rcptUsedOf(fam), left = Math.max(0, 3 - used);
+  if (fam.unlimitedReceipts) { el.hidden = true; return; }
+  el.hidden = false;
+  if (left > 0) el.textContent = 'فاضل ' + left + ' فاتورة من 3 في النسخة التجريبية';
+  else el.textContent = 'خلصت الـ3 فواتير التجريبية — قراءة الفواتير بتتفتح بالاشتراك. تقدر تسجّل المصروف بإيدك عادي.';
+}
+
+async function rcptDownscale(file) {
+  const bmp = await createImageBitmap(file);
+  const max = 1500, sc = Math.min(1, max / Math.max(bmp.width, bmp.height));
+  const c = document.createElement('canvas');
+  c.width = Math.round(bmp.width * sc); c.height = Math.round(bmp.height * sc);
+  c.getContext('2d').drawImage(bmp, 0, 0, c.width, c.height);
+  return c.toDataURL('image/jpeg', 0.8).split(',')[1];
+}
+
+async function rcptSend(b64) {
+  const fam = activeFamily();
+  if (!sb || state.mode !== 'cloud') { toast('قراءة الفواتير محتاجة تكون متصل بحسابك', 'err'); return; }
+  const body = {
+    image: b64, family_id: fam.id,
+    categories: (fam.cats || []).map(c => ({ name: c.name, subs: (c.subList || []).map(x => x.name) }))
+  };
+  const { data, error } = await sb.functions.invoke('parse-receipt', { body });
+  if (error) { toast('مش قادر أوصل لخدمة الفواتير دلوقتي — جرّب تاني', 'err'); return; }
+  if (data && data.error === 'trial_exhausted') { rcptSetUsed(fam, 3); rcptHint(); toast('الـ3 فواتير التجريبية خلصت — الخدمة بتتفتح بالاشتراك', 'err'); return; }
+  if (data && data.error === 'busy') { toast('الخدمة مشغولة شوية — جرّب تاني بعد نص دقيقة', 'err'); return; }
+  if (!data || !data.ok) { toast('مقدرتش أقرا الفاتورة — جرّب صورة أوضح', 'err'); return; }
+  if (data.unlimited) { fam.unlimitedReceipts = true; } else { rcptSetUsed(fam, data.used); }
+  rcptHint();
+  rcptData = data;
+  rcptRenderReview(data);
+}
+
+function rcptRenderReview(data) {
+  const fam = activeFamily();
+  const cats = fam.cats || [];
+  const opts = cats.map(c => `<option value="${esc(c.id)}">${esc(c.name)}</option>`).join('');
+  const rows = (data.items || []).map((it, i) => {
+    const cat = cats.find(c => c.name === (it.category || '')) || cats[0];
+    const amt = Number(it.line_total || (Number(it.qty || 1) * Number(it.unit_price || 0)) || 0);
+    return `<div class="rrow" data-i="${i}">
+      <button type="button" class="rx" data-rx="${i}" aria-label="شيل">✕</button>
+      <input type="text" class="rname" value="${esc(it.name || '')}" maxlength="80">
+      <input type="text" class="ramt" inputmode="decimal" data-money value="${amt.toFixed(2)}">
+      <select class="rcat">${opts}</select>
+      <input type="hidden" class="rsub" value="${esc(it.subcategory || '')}">
+    </div>`;
+  }).join('');
+  $('#rcptRows').innerHTML = rows || '<div class="mut">مفيش بنود اتقرت</div>';
+  // اختار القسم الصح لكل بند
+  [...document.querySelectorAll('#rcptRows .rrow')].forEach((r, i) => {
+    const it = data.items[i] || {};
+    const sel = r.querySelector('.rcat');
+    const match = cats.find(c => c.name === (it.category || ''));
+    if (match) sel.value = match.id;
+  });
+  const sum = (data.items || []).reduce((a, it) => a + Number(it.line_total || (Number(it.qty || 1) * Number(it.unit_price || 0)) || 0), 0);
+  const tot = data.totals && data.totals.total != null ? Number(data.totals.total) : null;
+  let meta = (data.kind === 'restaurant' ? 'فاتورة مطعم' : data.kind === 'market' ? 'فاتورة سوبر ماركت' : 'فاتورة') + ' · ' + (data.items || []).length + ' بند';
+  if (data.limit) meta += ' · فاضل ' + Math.max(0, data.limit - data.used) + ' فاتورة';
+  $('#rcptMeta').textContent = meta;
+  $('#rcptFoot').innerHTML = 'مجموع البنود ' + fmtExact(Math.round(sum * 100)) +
+    (tot != null ? ' · الإجمالي المطبوع ' + fmtExact(Math.round(tot * 100)) : '') +
+    (tot != null && Math.abs(tot - sum) > 0.5 ? ' <b style="color:var(--r)">(مش متساويين — راجع البنود)</b>' : '');
+  $('#rcptSheet').classList.add('show');
+}
+
+async function rcptSaveItems() {
+  const fam = activeFamily();
+  const rows = [...document.querySelectorAll('#rcptRows .rrow')];
+  const date = today();
+  const memObj = fam.members.find(m => m.id === ($('#f-mem') || {}).value) || fam.members[0];
+  if (!memObj) { toast('ضيف فرد عائلة الأول من الإعدادات', 'err'); return; }
+  const items = rows.map(r => ({
+    name: (r.querySelector('.rname').value || '').trim(),
+    amtP: toPiasters(numVal(r.querySelector('.ramt'))),
+    catId: r.querySelector('.rcat').value,
+    sub: (r.querySelector('.rsub') || {}).value || ''
+  })).filter(x => x.amtP > 0);
+  if (!items.length) { toast('مفيش بند بمبلغ صح', 'err'); return; }
+  if (rcptBusy) return;
+  rcptBusy = true;
+  let saved = 0, queued = 0;
+  try {
+    for (const it of items) {
+      const catObj = fam.cats.find(c => c.id === it.catId) || fam.cats[0];
+      const subObj = (catObj && Array.isArray(catObj.subList)) ? catObj.subList.find(x => x.name === it.sub && x.id) : null;
+      const subName = it.sub || 'أخرى';
+      const idemKey = uuid();
+      const note = it.name || catObj.name;
+      const pendingTx = { id: uuid(), idempotencyKey: idemKey, type: 'out', amountP: it.amtP, cat: catObj.name, sub: subName,
+        catOverride: '', subOverride: subObj ? '' : (it.sub || ''), catId: catObj.id || '', mem: memObj.name,
+        date, note, sal: false, startsPeriod: false, src: null, ts: Date.now(), syncStatus: 'pending' };
+      if (state.mode === 'cloud' && sb && state.cloudFamily) {
+        const cloudRow = {
+          family_id: fam.id, type: 'out', amount_piasters: it.amtP,
+          category_id: catObj.id || null,
+          subcategory_id: subObj ? subObj.id : null,
+          category_name_override: null,
+          subcategory_name_override: subObj ? null : (it.sub || null),
+          member_id: memObj.id, tx_date: date, note, is_salary: false, starts_new_period: false,
+          income_source: null, idempotency_key: idemKey,
+          created_by: state.cloudUser.id, updated_by: state.cloudUser.id
+        };
+        const r = await runCloudWrite({ table: 'transactions', op: 'insert', payload: cloudRow });
+        if (r === 'queued' || r === 'local') queued++; else saved++;
+        applyPendingTx(fam, pendingTx);
+      } else { applyPendingTx(fam, pendingTx); saved++; }
+    }
+    saveCache();
+    $('#rcptSheet').classList.remove('show');
+    render(false);
+    toast(saved + ' بند اتحفظ كمصروف' + (queued ? ' و' + queued + ' مستني النت' : ''), 'ok');
+    announceBudgetAlerts();
+  } finally { rcptBusy = false; }
+}
+
+document.addEventListener('click', async e => {
+  const el = e.target.closest ? e.target.closest('#rcptBtn,#rcptClose,#rcptCancel,#rcptSave,#rcptRows .rx') : null;
+  if (!el) return;
+  if (el.id === 'rcptBtn') {
+    const fam = activeFamily(); if (!fam) return;
+    if (!fam.unlimitedReceipts && rcptUsedOf(fam) >= 3) {
+      toast('الـ3 فواتير التجريبية خلصت — قراءة الفواتير بتتفتح بالاشتراك', 'err'); return;
+    }
+    $('#rcptFile').click(); return;
+  }
+  if (el.id === 'rcptClose' || el.id === 'rcptCancel') { $('#rcptSheet').classList.remove('show'); return; }
+  if (el.id === 'rcptSave') { await rcptSaveItems(); return; }
+  if (el.dataset && el.dataset.rx != null) { el.closest('.rrow').remove(); }
+});
+
+document.addEventListener('change', async e => {
+  if (!e.target || e.target.id !== 'rcptFile') return;
+  const f = e.target.files && e.target.files[0];
+  e.target.value = '';
+  if (!f) return;
+  try {
+    const b64 = await rcptDownscale(f);
+    toast('بقرا الفاتورة…', 'ok');
+    await rcptSend(b64);
+  } catch (_) { toast('مقدرتش أقرا الصورة — جرّب تاني', 'err'); }
+});
+
 async function saveTx() {
   // ضغطتين ورا بعض (موبايل بطيء) مش لازم يسجلوا المصروف مرتين
   const nowMs = Date.now();
@@ -5730,6 +5902,19 @@ function ownerNameOf(fam) {
   }
 })();
 </script>
+<div id="rcptSheet" role="dialog" aria-modal="true" aria-labelledby="rcptTitle">
+  <div class="pan">
+    <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:8px">
+      <h2 id="rcptTitle" style="margin:0">راجع الفاتورة</h2>
+      <button type="button" class="x" id="rcptClose" aria-label="قفل">✕</button>
+    </div>
+    <div id="rcptMeta" class="mut" style="font-size:12.5px;margin-bottom:6px"></div>
+    <div id="rcptRows"></div>
+    <div id="rcptFoot" class="mut" style="margin-top:10px;font-size:12.5px"></div>
+    <button type="button" class="go" id="rcptSave" style="margin-top:10px">حفظ البنود</button>
+    <button type="button" class="btn-sec" id="rcptCancel" style="margin-top:8px;width:100%">إلغاء</button>
+  </div>
+</div>
 </body>
 </html>
 
