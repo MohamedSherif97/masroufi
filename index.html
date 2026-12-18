@@ -4955,7 +4955,8 @@ async function salOpen(prefillBaseP) {
   const lastSal = (fam.tx || []).filter(t => !t.deletedAt && t.type === 'in' && t.sal).sort((a, b) => String(b.date).localeCompare(String(a.date)))[0];
   state.sal = {
     items: info.items.map((n, i) => ({ name: n, amountP: info.amounts[n] || 0 })),
-    baseP: prefillBaseP || info.baseP || (lastSal ? Number(lastSal.amountP) || 0 : 0),
+    baseP: prefillBaseP || info.baseP || 0,
+    gotP: prefillBaseP || info.netP || (lastSal ? Number(lastSal.amountP) || 0 : 0),
     txId: info.txId,
     saved: info.saved,
     advanceP: info.advanceP || 0,
@@ -4999,7 +5000,7 @@ function salRender() {
     ${ddRowsHtml(plan)}
     ${st.saved ? '<div class="mut" style="margin-top:8px;font-size:12px">مرتب الشهر ده متسجل قبل كده — الحفظ بيعدّل نفس الحركة، مش بيعمل حركة جديدة.</div>' : ''}`;
   const btn = $('#salDeduct');
-  if (btn) { btn.disabled = false; btn.textContent = st.saved ? 'حدّث المرتب واخصم المؤكد' : 'سجّل المرتب واخصم المؤكد'; }
+  if (btn) { btn.disabled = false; btn.textContent = st.saved ? 'حدّث المرتب واخصم أقساط الشهر' : 'سجّل المرتب واخصم أقساط الشهر'; }
 }
 function salLiveNet() {
   const st = state.sal; if (!st) return;
@@ -5081,7 +5082,7 @@ async function salConfirm() {
     if (fail.length) msg += ' · ' + fail.length + ' بند ما اخصمش';
     toast(msg, fail.length ? 'err' : 'ok');
   } catch (err) {
-    if (btn) { btn.disabled = false; btn.textContent = 'سجّل المرتب واخصم المؤكد'; }
+    if (btn) { btn.disabled = false; btn.textContent = 'سجّل المرتب واخصم أقساط الشهر'; }
     toast('مش قادر أسجل المرتب: ' + (err && err.message ? err.message : 'جرّب تاني'), 'err');
   }
 }
@@ -5179,12 +5180,13 @@ async function salConfirm() {
     if (fail.length) msg += ' · ' + fail.length + ' بند ما اخصمش';
     toast(msg, fail.length ? 'err' : 'ok');
   } catch (err) {
-    if (btn) { btn.disabled = false; btn.textContent = 'سجّل المرتب واخصم المؤكد'; }
+    if (btn) { btn.disabled = false; btn.textContent = 'سجّل المرتب واخصم أقساط الشهر'; }
     toast('مش قادر أسجل المرتب: ' + (err && err.message ? err.message : 'جرّب تاني'), 'err');
   }
 }
 document.addEventListener('input', e => {
   const t = e.target; if (!t || !state.sal) return;
+  if (t.id === 'salGot') { state.sal.gotP = toPiasters(numVal(t)); return; }
   if (t.id === 'salBase') { state.sal.baseP = toPiasters(numVal(t)); salLiveNet(); }
   else if (t.id === 'salAdv') { state.sal.advanceP = toPiasters(numVal(t)); salLiveNet(); }
   else if (t.dataset && t.dataset.salAmt != null) { state.sal.items[Number(t.dataset.salAmt)].amountP = toPiasters(numVal(t)); salLiveNet(); }
@@ -5556,6 +5558,7 @@ function toast(msg, kind) {
 
 document.addEventListener('toggle', e => {
   if (!e.target) return;
+  if (e.target.id === 'salMore' && state.sal) state.sal.moreOpen = !!e.target.open;
   if (e.target.id === 'sellCalc') state.savSellOpen = !!e.target.open;
   if (e.target.id === 'buyCalc') state.savBuyCalcOpen = !!e.target.open;
   if (e.target.id === 'holdCard') state.savHoldOpen = !!e.target.open;
@@ -6454,9 +6457,9 @@ function ownerNameOf(fam) {
       <h2 id="salTitle" style="margin:0">نزل المرتب 🎉</h2>
       <button type="button" class="x" id="salClose" aria-label="قفل">✕</button>
     </div>
-    <div class="mut" style="font-size:12.5px;margin-bottom:8px">اكتب أرقام شيت الشركة زي ما هي: الأساسي، ومبلغ كل خصم، والسلفة لو فيه. التطبيق يحسب الصافي واللي قبضته، ويخصم الالتزامات اللي تحت — كله من غير حساب بإيدك.</div>
+    <div class="mut" style="font-size:12.5px;margin-bottom:8px">اكتب اللي نزل في إيدك زي ما هو في شيت الشركة. تحته الالتزامات المستحقة الشهر ده — شيل علامة أي بند مش عايزه، ودوس الزرار.</div>
     <div id="salRows"></div>
-    <button type="button" class="go" id="salDeduct" style="margin-top:10px;width:100%">سجّل المرتب واخصم المؤكد</button>
+    <button type="button" class="go" id="salDeduct" style="margin-top:10px;width:100%">سجّل المرتب واخصم أقساط الشهر</button>
     <button type="button" class="btn-sec" id="salDone" style="margin-top:8px;width:100%">بعدين — مش دلوقتي</button>
   </div>
 </div>
