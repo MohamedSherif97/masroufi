@@ -97,6 +97,7 @@ function hideInstallBanner(remember) {
   var el = document.getElementById('installBanner');
   if (el) el.classList.remove('show');
   document.body.classList.remove('has-install-banner');
+  if (document.body) document.body.style.paddingBottom = '';
   var b = document.getElementById('installBtn');
   if (b) { b.classList.remove('show'); showInstallBtn(); }
   if (remember) { try { localStorage.setItem(INSTALL_DISMISS_KEY, String(Date.now())); } catch (_) {} }
@@ -109,9 +110,23 @@ function showInstallBanner() {
   if (!el) return;
   el.classList.add('show');
   if (document.body) document.body.classList.add('has-install-banner');
+  fitInstallBannerSpace();
   var b = document.getElementById('installBtn');
   if (b) b.classList.remove('show');   // مش بنكرر الزرار مرتين
 }
+// مساحة أسفل الصفحة = ارتفاع البانر + ارتفاع الشريط + هامش، عشان البانر ما يغطيش محتوى
+function fitInstallBannerSpace() {
+  var el = document.getElementById('installBanner');
+  var nav = document.getElementById('bottomNav');
+  if (!el || !el.classList.contains('show')) {
+    document.body.style.paddingBottom = '';
+    return;
+  }
+  var h = el.getBoundingClientRect().height || 0;
+  var n = nav ? nav.getBoundingClientRect().height : 56;
+  document.body.style.paddingBottom = Math.round(h + n + 26) + 'px';
+}
+window.addEventListener('resize', fitInstallBannerSpace);
 async function installBannerGo() {
   var p = window.__installPrompt;
   if (p && typeof p.prompt === 'function') {
@@ -142,11 +157,12 @@ document.addEventListener('DOMContentLoaded', function () {
 .install-btn.show{display:inline-flex}
 #installBanner{display:none;position:fixed;left:10px;right:10px;bottom:calc(76px + env(safe-area-inset-bottom,0px));z-index:14;
   background:linear-gradient(135deg,var(--ac),#7c4dff);color:#fff;border-radius:16px;padding:12px 14px;
-  box-shadow:0 10px 28px rgba(0,0,0,.35);align-items:center;gap:10px;flex-wrap:wrap}
+  box-shadow:0 10px 28px rgba(0,0,0,.35);flex-direction:column;align-items:stretch;gap:10px}
 #installBanner.show{display:flex}
-#installBanner .ib-txt{flex:1 1 150px;min-width:0;font:700 13px 'Cairo',Tahoma,sans-serif;line-height:1.5}
-#installBanner .ib-txt small{display:block;font-weight:400;opacity:.9;font-size:11.5px;margin-top:2px}
-#installBanner button{border:0;border-radius:999px;padding:9px 16px;font:700 13px 'Cairo',Tahoma,sans-serif;cursor:pointer;white-space:nowrap}
+#installBanner .ib-txt{font:700 13.5px 'Cairo',Tahoma,sans-serif;line-height:1.5}
+#installBanner .ib-txt small{display:block;font-weight:400;opacity:.92;font-size:11.5px;margin-top:2px}
+#installBanner .ib-actions{display:flex;gap:8px}
+#installBanner .ib-actions button{flex:1 1 0;border:0;border-radius:999px;padding:10px 12px;font:700 13px 'Cairo',Tahoma,sans-serif;cursor:pointer;white-space:nowrap}
 #installBannerGo{background:#fff;color:#5b2bd6}
 #installBannerLater{background:rgba(255,255,255,.18);color:#fff}
 body.has-install-banner{padding-bottom:calc(178px + env(safe-area-inset-bottom,0px))}
@@ -364,8 +380,10 @@ nav button.has-alert .ndot{display:block;background:var(--r)}
   <div class="ib-txt">📲 ثبّت مصروفي على الموبايل
     <small>يفتح أسرع من غير متصفح، وبياناتك زي ما هي.</small>
   </div>
-  <button type="button" id="installBannerGo">ثبّت التطبيق</button>
-  <button type="button" id="installBannerLater">مش دلوقتي</button>
+  <div class="ib-actions">
+    <button type="button" id="installBannerGo">ثبّت التطبيق</button>
+    <button type="button" id="installBannerLater">مش دلوقتي</button>
+  </div>
 </div>
 
 <div id="sheet" role="dialog" aria-modal="true" aria-labelledby="sheetTitle">
