@@ -1592,7 +1592,12 @@ function backupPayload(fam) {
     data: {
       members: fam.members || [], cats: fam.cats || [], tx: (fam.tx || []).filter(t => !t.deletedAt),
       budgets: fam.budgets || [], recurring: fam.recurring || [], debts: fam.debts || [], goals: fam.goals || [],
-      savings: { holdings: s.holdings || [], moves: s.moves || [], zakat: s.zakat || null }
+      savings: { holdings: s.holdings || [], moves: s.moves || [], zakat: s.zakat || null, alert: s.alert || null },
+      settings: {
+        familyName: fam.name || '', currency: fam.currencyCode || 'EGP',
+        yellowThresholdP: Number(state.yellowThresholdP) || 0,
+        zakat: s.zakat || null, savingsAlert: s.alert || null
+      }
     }
   };
 }
@@ -1609,11 +1614,12 @@ function backupJSON(fam) {
 function importPlan(fam, data) {
   const has = (arr, id) => (arr || []).some(x => x && x.id === id);
   const s = savingsOf(fam);
-  const plan = { tx: [], debts: [], recurring: [], goals: [], holdings: [], skipped: { tx: 0, debts: 0, recurring: 0, goals: 0, holdings: 0 } };
+  const plan = { cats: [], tx: [], debts: [], recurring: [], goals: [], holdings: [], skipped: { cats: 0, tx: 0, debts: 0, recurring: 0, goals: 0, holdings: 0 }, meta: { at: data.at || data.__at || null } };
   const add = (src, target, bucket, key) => (src || []).forEach(x => {
     if (!x || !x.id) return;
     if (has(target, x.id)) plan.skipped[key]++; else plan[bucket].push(x);
   });
+  add(data.cats, fam.cats, 'cats', 'cats');
   add(data.tx, fam.tx, 'tx', 'tx');
   add(data.debts, fam.debts, 'debts', 'debts');
   add(data.recurring, fam.recurring, 'recurring', 'recurring');
@@ -1627,7 +1633,7 @@ async function onImportFile(inp) {
   try {
     const obj = JSON.parse(await f.text());
     if (!obj || obj.app !== 'masroufi' || !obj.data) { toast('الملف ده مش نسخة مصروفي', 'err'); inp.value = ''; return; }
-    state.importPlan = importPlan(activeFamily(), obj.data);
+    state.importPlan = importPlan(activeFamily(), Object.assign({}, obj.data, { __at: obj.at || null }));
     inp.value = '';
     render(false);
   } catch (e) { toast('مش قادر أقرا الملف', 'err'); inp.value = ''; }
@@ -1640,6 +1646,10 @@ async function importApply() {
   const catIds = new Set((fam.cats || []).map(c => c.id));
   const memIds = new Set((fam.members || []).map(m => m.id));
   const jobs = [];
+  (plan.cats || []).forEach(c => {
+    jobs.push({ table: 'categories', payload: { id: c.id, family_id: fam.id, name: c.name, is_archived: !!c.archived, created_by: uid, updated_by: uid } });
+    (c.subList || []).forEach(sb2 => { if (sb2 && sb2.id) jobs.push({ table: 'subcategories', payload: { id: sb2.id, family_id: fam.id, category_id: c.id, name: sb2.name, is_archived: false } }); });
+  });
   plan.tx.forEach(t => jobs.push({ table: 'transactions', payload: {
     id: t.id, family_id: fam.id, type: t.type, amount_piasters: t.amountP,
     category_id: catIds.has(t.catId) ? t.catId : null, subcategory_id: t.subId || null,
@@ -3697,13 +3707,15 @@ function vMore(fam, p, P, items) {
   </div>`;
   if (state.importPlan) {
     const p = state.importPlan;
-    const rowsDef = [['tx', 'حركة'], ['recurring', 'متكرر'], ['debts', 'دين'], ['goals', 'هدف'], ['holdings', 'حيازة']];
+    const rowsDef = [['cats', 'قسم'], ['tx', 'حركة'], ['recurring', 'متكرر'], ['debts', 'دين'], ['goals', 'هدف'], ['holdings', 'حيازة']];
     const addN = rowsDef.reduce((a, r) => a + p[r[0]].length, 0);
     const skipN = rowsDef.reduce((a, r) => a + p.skipped[r[0]], 0);
+    const atTxt = p.meta && p.meta.at ? new Date(p.meta.at).toLocaleString('ar-EG-u-nu-latn', { dateStyle: 'medium', timeStyle: 'short' }) : null;
     h += `<div class="card"><h2>📥 استيراد</h2>
+      ${atTxt ? `<div class="li" style="padding-top:0"><span class="sp mut">تاريخ الملف</span><b>${esc(atTxt)}</b></div>` : ''}
       <div class="mut">${addN ? 'هيتضاف ' + num(addN, 0) + ' سجل جديد' : 'مفيش حاجة جديدة في الملف'}${skipN ? ' · ' + num(skipN, 0) + ' موجود عندك بالفعل وهيتساب زي ما هو' : ''}.</div>
       ${rowsDef.filter(r => p[r[0]].length).map(r => `<div class="li"><span class="sp">${r[1]}</span><b>+${num(p[r[0]].length, 0)}</b></div>`).join('')}
-      <div class="mut" style="margin-top:6px">الاستيراد بيضيف الناقص بس — مش بيمسح ولا بيعدّل أي حاجة موجودة.</div>
+      <div class="note" style="margin-top:6px"><b>ده دمج مش استبدال:</b> بيضيف الناقص بس — مش بيمسح ولا بيعدّل أي حاجة موجودة عندك.</div>
       <div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:8px">
         ${addN ? '<button type="button" class="btn-ok" id="importApplyBtn">أضف ' + num(addN, 0) + ' سجل</button>' : ''}
         <button type="button" class="btn-sec" id="importCancelBtn">إلغاء</button>
