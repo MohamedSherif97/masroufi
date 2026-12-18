@@ -4862,6 +4862,8 @@ function rcptRenderReview(data) {
       <input type="text" class="ramt" inputmode="decimal" data-money value="${amt.toFixed(2)}">
       <select class="rcat">${opts}</select>
       <input type="hidden" class="rsub" value="${esc(it.subcategory || '')}">
+      <input type="hidden" class="rqty" value="${it.qty == null ? '' : it.qty}">
+      <input type="hidden" class="rup" value="${it.unit_price == null ? '' : it.unit_price}">
     </div>`;
   }).join('');
   $('#rcptRows').innerHTML = rows || '<div class="mut">مفيش بنود اتقرت</div>';
@@ -4889,12 +4891,18 @@ async function rcptSaveItems() {
   const date = today();
   const memObj = fam.members.find(m => m.id === ($('#f-mem') || {}).value) || fam.members[0];
   if (!memObj) { toast('ضيف فرد عائلة الأول من الإعدادات', 'err'); return; }
-  const items = rows.map(r => ({
-    name: (r.querySelector('.rname').value || '').trim(),
-    amtP: toPiasters(numVal(r.querySelector('.ramt'))),
-    catId: r.querySelector('.rcat').value,
-    sub: (r.querySelector('.rsub') || {}).value || ''
-  })).filter(x => x.amtP > 0);
+  const items = rows.map(r => {
+    const qtyRaw = (r.querySelector('.rqty') || {}).value || '';
+    const upRaw = (r.querySelector('.rup') || {}).value || '';
+    const qty = qtyRaw === '' ? null : Number(qtyRaw);
+    return {
+      name: (r.querySelector('.rname').value || '').trim(),
+      amtP: toPiasters(numVal(r.querySelector('.ramt'))),
+      catId: r.querySelector('.rcat').value,
+      sub: (r.querySelector('.rsub') || {}).value || '',
+      qty, unitPrice: upRaw === '' ? null : Number(upRaw)
+    };
+  }).filter(x => x.amtP > 0);
   if (!items.length) { toast('مفيش بند بمبلغ صح', 'err'); return; }
   if (rcptBusy) return;
   rcptBusy = true;
@@ -4905,7 +4913,9 @@ async function rcptSaveItems() {
       const subObj = (catObj && Array.isArray(catObj.subList)) ? catObj.subList.find(x => x.name === it.sub && x.id) : null;
       const subName = it.sub || 'أخرى';
       const idemKey = uuid();
-      const note = it.name || catObj.name;
+      // الكمية بتتحفظ في الملاحظة زي ما هي (بما فيها العشرية زي 0.53) عشان تفضل معروفة في السجل
+      const qtyTxt = (it.qty != null && it.qty !== 1) ? ' · ' + it.qty + (it.unitPrice != null ? ' × ' + it.unitPrice : '') : '';
+      const note = (it.name || catObj.name) + qtyTxt;
       const pendingTx = { id: uuid(), idempotencyKey: idemKey, type: 'out', amountP: it.amtP, cat: catObj.name, sub: subName,
         catOverride: '', subOverride: subObj ? '' : (it.sub || ''), catId: catObj.id || '', mem: memObj.name,
         date, note, sal: false, startsPeriod: false, src: null, ts: Date.now(), syncStatus: 'pending' };
