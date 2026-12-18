@@ -796,6 +796,58 @@ function readOnlyBanner() {
     <div class="mut" style="font-weight:400;margin-top:4px">بياناتك كلها هنا زي ما هي — مفيش حاجة اتغيرت. فعّل الاشتراك بـ${subPriceTxt()} من «المزيد ← الاشتراك» وكل حاجة ترجع تشتغل.</div>
   </div>`;
 }
+// آخر طلب اشتراك للعيلة — عشان المستخدم يشوف حالته بدل ما يقعد مستني في الضلمة
+async function loadSubRequest(fid) {
+  state.subReq = null;
+  if (!sb || !state.cloudUser || !fid) return;
+  try {
+    const r = await sb.from('subscription_requests')
+      .select('id, status, created_at, handled_at')
+      .eq('family_id', fid)
+      .order('created_at', { ascending: false })
+      .limit(1);
+    const row = (r && r.data && r.data[0]) || null;
+    state.subReq = row ? { id: row.id, status: row.status, createdAt: row.created_at, handledAt: row.handled_at } : null;
+  } catch (e) { state.subReq = null; }
+}
+function subReqWaLink() {
+  const u = (typeof activeUser === 'function') ? activeUser() : null;
+  const f = (typeof activeFamily === 'function') ? activeFamily() : null;
+  const msg = 'متابعة طلب اشتراك في مصروفي — الاسم: ' + ((u && u.name) || '') + (f && f.name ? ' — عائلة: ' + f.name : '') + (state.cloudUser && state.cloudUser.id ? ' — رقم المستخدم: ' + state.cloudUser.id : '');
+  return 'https://wa.me/' + ADMIN_WA + '?text=' + encodeURIComponent(msg);
+}
+// حالة طلب الاشتراك: بتفضل ظاهرة لحد ما يتفعّل أو يتنهي — مش توست بيختفي
+function subReqBanner() {
+  const r = state.subReq;
+  if (!r || !r.status) return '';
+  if (!state.cloudUser) return '';
+  const subSt = (subRow() || {}).status;
+  if (subSt === 'subscribed' || subSt === 'lifetime') return '';   // الاشتراك اتفعّل → الحالة تختفي
+  const st = String(r.status);
+  if (st === 'pending') {
+    const hrs = r.createdAt ? (Date.now() - new Date(r.createdAt).getTime()) / 3600000 : 0;
+    const day = r.createdAt ? dl(String(r.createdAt).slice(0, 10)) : '';
+    if (hrs < 24) {
+      return `<div class="card" style="border-right:4px solid var(--g);margin-bottom:10px">
+        <b style="color:var(--g)">✅ طلبك وصل — مستني التفعيل</b>
+        <div class="mut" style="margin-top:4px">استلمنا طلبك${day ? ' يوم ' + esc(day) : ''}، وهنفعّلك في أقرب وقت. هتلاقي كل بياناتك زي ما هي، والكتابة ترجع تشتغل أول ما الاشتراك يتفعّل.</div>
+      </div>`;
+    }
+    return `<div class="card" style="border-right:4px solid var(--w);margin-bottom:10px">
+      <b style="color:#7a5b00">⏳ لسه مستني التفعيل — كلّمنا على واتساب</b>
+      <div class="mut" style="margin-top:4px">طلبك من ${esc(day || 'أكتر من يوم')} ولسه ما اتفعّلش. ابعتلنا على واتساب ونظبطه على طول.</div>
+      <button type="button" class="go" data-subreq-wa="1" style="margin-top:8px;width:100%">كلّمنا على واتساب</button>
+    </div>`;
+  }
+  if (st === 'rejected') {
+    return `<div class="card" style="border-right:4px solid var(--r);margin-bottom:10px">
+      <b style="color:var(--r)">❌ الطلب ما اتمشيش — كلّمنا على واتساب</b>
+      <div class="mut" style="margin-top:4px">مش قادرين نكمّل الطلب ده زي ما هو. كلّمنا على واتساب ونشوف الحل.</div>
+      <button type="button" class="go" data-subreq-wa="1" style="margin-top:8px;width:100%">كلّمنا على واتساب</button>
+    </div>`;
+  }
+  return '';   // activated / approved / أي حالة تانية = مفيش حاجة تتعرض
+}
 async function loadSub(fid) {
   if (!sb || !state.cloudUser) { state.sub = null; state.isAdmin = false; return; }
   try {
@@ -807,6 +859,7 @@ async function loadSub(fid) {
     if (sRes && sRes.data) state.sub = { familyId: sRes.data.family_id, status: sRes.data.status, trialEndsAt: sRes.data.trial_ends_at, paidUntil: sRes.data.paid_until };
     else state.sub = null;
     state.isAdmin = !!(aRes && aRes.data);
+    await loadSubRequest(famId);
   } catch (e) { console.warn('[sub]', e); }
 }
 async function syncFromSupabase() {
@@ -3733,7 +3786,7 @@ function renderInner(preserveInput) {
   if (planBtn) planBtn.classList.toggle('has-rec', showApp && (dueRecurring(activeFamily()).length > 0 || recurringSoon(activeFamily()).length > 0));
 
   if (preserveInput && document.activeElement && document.activeElement.closest('#view')) return;
-  $('#view').innerHTML = swUpdateBanner() + readOnlyBanner() + (voiceItems && voiceItems.length && activeFamily().id === voiceFamilyId ? voiceCardHtml() : '') + (tab === 'sum' ? vSum(fam, p, P, items) : tab === 'log' ? vLog(fam, items) : tab === 'plan' ? vPlan(fam, items) : vMore(fam, p, P, items));
+  $('#view').innerHTML = swUpdateBanner() + readOnlyBanner() + subReqBanner() + (voiceItems && voiceItems.length && activeFamily().id === voiceFamilyId ? voiceCardHtml() : '') + (tab === 'sum' ? vSum(fam, p, P, items) : tab === 'log' ? vLog(fam, items) : tab === 'plan' ? vPlan(fam, items) : vMore(fam, p, P, items));
   bindDynamicInputs();
 }
 
@@ -4871,6 +4924,8 @@ document.addEventListener('click', async e => {
     const r = await sb.from('subscription_requests').insert({ user_id: state.cloudUser.id, user_name: (u && u.name) || '', family_id: (state.cloudFamily && state.cloudFamily.id) || null });
     if (r && r.error) { toast('مش قادر أسجل الطلب: ' + (r.error.message || ''), 'err'); return; }
     const msg = 'طلب اشتراك في مصروفي — رقم المستخدم: ' + state.cloudUser.id + ' — الاسم: ' + ((u && u.name) || '') + ' — المبلغ: ' + subPriceTxt();
+    state.subReq = { id: null, status: 'pending', createdAt: new Date().toISOString(), handledAt: null };
+    render(false);
     window.open('https://wa.me/' + ADMIN_WA + '?text=' + encodeURIComponent(msg), '_blank');
     toast('اتسجل الطلب — كمّل على واتساب', 'ok');
   }
@@ -4893,6 +4948,9 @@ document.addEventListener('click', async e => {
     window.open('https://wa.me/201211464380?text=' + encodeURIComponent(msg), '_blank');
   }
   else if (b.id === 'logoutBtn' || b.id === 'logoutTopBtn') { if (sb) await sb.auth.signOut(); state.cloudUser = null; state.cloudFamily = null; setupMode = 'choose'; authMode = 'login'; saveCache(); render(false); }
+  else if (d.subreqWa || b.id === 'subreqWaBtn') {
+    window.open(subReqWaLink(), '_blank');
+  }
   else if (b.id === 'goSubscribeBtn') {
     tab = 'more'; render(false);
     setTimeout(() => {
