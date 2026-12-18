@@ -81,7 +81,7 @@ var INSTALL_DISMISS_KEY = 'masroufi_install_dismissed_at';
 var INSTALL_SNOOZE_MS = 7 * 24 * 60 * 60 * 1000;   // ٧ أيام
 // لينك تحميل الـAPK المباشر (GitHub Release asset). الأساسي إنه يبقى متظبط —
 // ساعتها زرار «ثبّت التطبيق» بينزّل الـAPK على طول. لو فاضي: بنجرّب beforeinstallprompt، وبعده رسالة قايمة المتصفح.
-var INSTALL_APK_URL = 'https://github.com/MohamedSherif97/masroufi/releases/download/v1.0.2/masroufi.apk';
+var INSTALL_APK_URL = 'https://mohamedsherif97.github.io/masroufi/masroufi.apk';
 function isAndroidUA() {
   if (/[?&]android=1/.test(location.search)) return true;   // أداة اختبار (?debug=1&android=1)
   return /android/i.test(navigator.userAgent);
