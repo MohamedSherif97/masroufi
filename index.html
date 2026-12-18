@@ -3599,10 +3599,16 @@ function vSubCard(fam) {
     <div class="mut" style="margin:2px 0 0">السعر ده بيغطي العائلة كلها — أي حد فيها بيدخل بنفس الاشتراك. وأول ${num(SUB_TRIAL_DAYS, 0)} يوم مجانًا.</div>
     ${!active ? '<div class="alert-banner danger" style="margin-top:8px">التجربة خلصت — تقدر تقرأ بياناتك وتصدّرها، بس مش هتقدر تضيف أو تعدّل لحد ما تشترك.</div>' : ''}
     <div class="mut" style="margin:10px 0 4px;font-weight:700">ادفع على أي رقم من دول</div>
-    ${pay('إنستا باي', '01211464380')}${pay('فودافون كاش', '01211464380')}${pay('أورنج كاش', '01211464380')}
-    <div class="mut" style="margin:10px 0 4px;font-weight:700">طريقة التفعائلة</div>
-    <div class="mut" style="line-height:1.8">1) حوّل المبلغ على أي رقم من اللي فوق.<br>2) دوس «طلب اشتراك» وابعت صورة التحويل على واتساب.<br>3) هنفعّلك، أو هبعتلك كود تدخله هنا.</div>
-    <button type="button" class="go" id="reqSubBtn" style="margin-top:10px">📩 طلب اشتراك</button>
+    ${pay('إنستا باي', '01211464380')}${pay('أورنج كاش', '01211464380')}${pay('فودافون كاش', '01061059815')}
+    <div class="mut" style="margin:10px 0 4px;font-weight:700">إزاي تشترك</div>
+    <div class="mut" style="line-height:1.8">1) حوّل ${esc(subPriceTxt())} على أي رقم من اللي فوق.<br>2) اكتب بياناتك تحت ودوس «أنا حوّلت».<br>3) هنأكد التحويل، وتبعتلك كود تفعيل تدخله هنا فيتفعّل الاشتراك.</div>
+    <div style="margin-top:10px;padding:10px;border:1px solid var(--line);border-radius:12px">
+      <div class="row"><input id="payAmtInp" type="text" inputmode="decimal" data-money placeholder="المبلغ اللي حوّلته" value="${esc(num(fromPiasters(SUB_PRICE_P)))}"><select id="payKindInp"><option value="instapay">إنستا باي</option><option value="orange">أورنج كاش</option><option value="vodafone">فودافون كاش</option></select></div>
+      <div class="row" style="margin-top:6px"><input id="payNameInp" placeholder="اسمك" value="${esc((activeUser() || {}).name || '')}"><input id="payPhoneInp" placeholder="رقمك (اختياري)" dir="ltr" inputmode="tel"></div>
+      <input id="payNoteInp" placeholder="ملاحظة (اختياري) — مثلاً حوّلت من إنستاباي" maxlength="120" style="margin-top:6px">
+      <button type="button" class="go" id="reqSubBtn" style="margin-top:8px">✅ أنا حوّلت</button>
+      <div class="mut" style="margin-top:6px;font-size:12px">الزرار ده بيسجّل طلب وبيوصل إشعار لصاحب البرنامج — مش بيعتبر الفاتورة مدفوعة لوحده.</div>
+    </div>
     <div class="add" style="margin-top:10px"><input id="actCodeInp" placeholder="كود التفعائلة" dir="ltr"><button type="button" id="actCodeBtn">فعّل</button></div>
   </div>`;
 }
@@ -3625,7 +3631,7 @@ async function fillAdminCard() {
     // العدّاد بيعد الحسابات الحقيقية بس — عائلةات الاختبار مستثناة من الدالة نفسها
     const [stats, reqs] = await Promise.all([
       sb.rpc('app_admin_stats'),
-      sb.from('subscription_requests').select('id,user_id,user_name,family_id,created_at').eq('status', 'pending').order('created_at', { ascending: true })
+      sb.from('subscription_requests').select('id,user_id,user_name,family_id,created_at,amount_piasters,payer_phone,note,kind').eq('status', 'pending').order('created_at', { ascending: true })
     ]);
     const st = (stats && stats.data) || {};
     uEl.textContent = num(Number(st.users) || 0, 0);
@@ -3634,7 +3640,7 @@ async function fillAdminCard() {
     const rEl = document.getElementById('admReqs');
     if (rEl) {
       const list = (reqs && reqs.data) || [];
-      rEl.innerHTML = list.length ? list.map(r => `<div class="li" style="align-items:flex-start;gap:6px;flex-wrap:wrap"><span class="sp"><b dir="ltr" style="font-size:12px">${esc(r.user_id)}</b><div class="mut">${esc(r.user_name || '')} · ${dl(String(r.created_at).slice(0, 10))}</div></span><button type="button" class="btn-ok" data-activate="${esc(r.id)}" data-fid="${esc(r.family_id || '')}">فعّل</button><button type="button" class="btn-sec" data-gencode="${esc(r.user_id)}">كود</button></div>`).join('') : '<div class="mut">مفيش طلبات معلّقة.</div>';
+      rEl.innerHTML = list.length ? list.map(r => `<div class="li" style="align-items:flex-start;gap:6px;flex-wrap:wrap"><span class="sp"><b dir="ltr" style="font-size:12px">${esc(r.user_id)}</b><div class="mut">${esc(r.user_name || '')}${r.amount_piasters ? ' · ' + fmtExact(r.amount_piasters) : ''}${r.kind ? ' · ' + esc(r.kind === 'orange' ? 'أورنج كاش' : r.kind === 'vodafone' ? 'فودافون كاش' : 'إنستا باي') : ''}${r.payer_phone ? ' · ' + esc(r.payer_phone) : ''} · ${dl(String(r.created_at).slice(0, 10))}${r.note ? ' · ' + esc(r.note) : ''}</div></span><button type="button" class="btn-ok" data-activate="${esc(r.id)}" data-fid="${esc(r.family_id || '')}">فعّل</button><button type="button" class="btn-sec" data-gencode="${esc(r.user_id)}">كود</button></div>`).join('') : '<div class="mut">مفيش طلبات معلّقة.</div>';
     }
   } catch (e) { console.warn('[adm]', e); }
 }
@@ -5225,13 +5231,30 @@ document.addEventListener('click', async e => {
   else if (b.id === 'reqSubBtn') {
     if (!sb || !state.cloudUser) { toast('محتاج تدخل بحسابك الأول', 'err'); return; }
     const u = activeUser();
-    const r = await sb.from('subscription_requests').insert({ user_id: state.cloudUser.id, user_name: (u && u.name) || '', family_id: (state.cloudFamily && state.cloudFamily.id) || null });
+    const amountP = toPiasters(numVal('#payAmtInp'));
+    const kind = (($('#payKindInp') || {}).value) || 'instapay';
+    const kindTxt = kind === 'orange' ? 'أورنج كاش' : kind === 'vodafone' ? 'فودافون كاش' : 'إنستا باي';
+    const payerName = (($('#payNameInp') || {}).value || '').trim();
+    const payerPhone = (($('#payPhoneInp') || {}).value || '').trim();
+    const noteTxt = (($('#payNoteInp') || {}).value || '').trim();
+    if (!(amountP > 0)) { toast('اكتب المبلغ اللي حوّلته', 'err'); return; }
+    if (!payerName) { toast('اكتب اسمك', 'err'); return; }
+    const r = await sb.from('subscription_requests').insert({
+      user_id: state.cloudUser.id, user_name: payerName,
+      family_id: (state.cloudFamily && state.cloudFamily.id) || null,
+      amount_piasters: amountP, payer_phone: payerPhone || null, note: noteTxt || null, kind
+    });
     if (r && r.error) { toast('مش قادر أسجل الطلب: ' + (r.error.message || ''), 'err'); return; }
-    const msg = 'طلب اشتراك في مصروفي — رقم المستخدم: ' + state.cloudUser.id + ' — الاسم: ' + ((u && u.name) || '') + ' — المبلغ: ' + subPriceTxt();
+    const msg = 'حوّلت اشتراك مصروفي — ' + kindTxt + '\nالاسم: ' + payerName +
+      (payerPhone ? '\nرقمه: ' + payerPhone : '') +
+      '\nالمبلغ: ' + fmtExact(amountP) +
+      (noteTxt ? '\nملاحظة: ' + noteTxt : '') +
+      '\nرقم المستخدم: ' + state.cloudUser.id +
+      '\nرقم العيلة: ' + ((state.cloudFamily && state.cloudFamily.id) || '—');
     state.subReq = { id: null, status: 'pending', createdAt: new Date().toISOString(), handledAt: null };
     render(false);
     window.open('https://wa.me/' + ADMIN_WA + '?text=' + encodeURIComponent(msg), '_blank');
-    toast('اتسجل الطلب — كمّل على واتساب', 'ok');
+    toast('اتسجل الطلب — صاحب البرنامج هيراجعه ويبعتلك الكود', 'ok');
   }
   else if (b.id === 'actCodeBtn') {
     const code = (($('#actCodeInp') || {}).value || '').trim();
