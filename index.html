@@ -79,7 +79,9 @@ window.addEventListener('appinstalled', function () {
 // قال «مش دلوقتي» في آخر ٧ أيام. مفيش أي طلب شبكة — كله من الماركب والـCSS.
 var INSTALL_DISMISS_KEY = 'masroufi_install_dismissed_at';
 var INSTALL_SNOOZE_MS = 7 * 24 * 60 * 60 * 1000;   // ٧ أيام
-var INSTALL_APK_URL = '';   // لينك APK مباشر للـfallback (لو فاضي بنقول للمستخدم من قايمة المتصفح)
+// لينك تحميل الـAPK المباشر (GitHub Release asset). الأساسي إنه يبقى متظبط —
+// ساعتها زرار «ثبّت التطبيق» بينزّل الـAPK على طول. لو فاضي: بنجرّب beforeinstallprompt، وبعده رسالة قايمة المتصفح.
+var INSTALL_APK_URL = '';
 function isAndroidUA() {
   if (/[?&]android=1/.test(location.search)) return true;   // أداة اختبار (?debug=1&android=1)
   return /android/i.test(navigator.userAgent);
@@ -128,6 +130,8 @@ function fitInstallBannerSpace() {
 }
 window.addEventListener('resize', fitInstallBannerSpace);
 async function installBannerGo() {
+  // الأساسي: تحميل APK مباشر. الـprompt بقى احتياطي بس لو اللينك مش متظبط.
+  if (INSTALL_APK_URL) { window.location.href = INSTALL_APK_URL; return; }
   var p = window.__installPrompt;
   if (p && typeof p.prompt === 'function') {
     try { p.prompt(); } catch (_) {}
@@ -4787,6 +4791,7 @@ document.addEventListener('click', async e => {
   else if (b.id === 'save' && !voiceHold && !voiceDraft) await saveTx();
   else if (b.id === 'themeBtn') toggleTheme();
   else if (b.id === 'installBtn') {
+    if (typeof INSTALL_APK_URL !== 'undefined' && INSTALL_APK_URL) { window.location.href = INSTALL_APK_URL; return; }
     const p = window.__installPrompt;
     if (p && typeof p.prompt === 'function') {
       try { p.prompt(); } catch (_) {}
