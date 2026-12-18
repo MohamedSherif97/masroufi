@@ -956,8 +956,18 @@ async function syncFromSupabase() {
       invitations: (iRes.data || []).map(i => ({ id: i.id, userId: i.requester_user_id, name: i.requester_name, status: i.status }))
     };
     // المدخرات بجدولين لوحدهم: لو لسه مش متعملين، التطبيق بيكمّل عادي من غيرها
-    state.cloudFamily.savings = (await loadSavings(fid)) || { holdings: [], moves: [] };
-    if (prevZakat) state.cloudFamily.savings.zakat = prevZakat;
+    const loadedSav = await loadSavings(fid);
+    state.cloudFamily.savings = loadedSav || { holdings: [], moves: [] };
+    // إعداد الزكاة بيتبع العيلة: الأحدث هو اللي يكسب، ومفيش أي إعادة حساب للرقم
+    const cloudZ = loadedSav && loadedSav.zakatCloud;
+    const localTs = Number(prevZakat && prevZakat._ts) || 0;
+    const cloudTs = Number(cloudZ && cloudZ._ts) || 0;
+    if (cloudZ && cloudTs > localTs) state.cloudFamily.savings.zakat = cloudZ;
+    else if (prevZakat) {
+      state.cloudFamily.savings.zakat = prevZakat;
+      // جهاز عنده إعداد قديم من غير بصمة وقت، أو السحابة لسه فاضية → نرفعه
+      if (!cloudZ || localTs > cloudTs) { try { await savingsCfgPush(state.cloudFamily); } catch (_) {} }
+    }
     if (prevAlert) state.cloudFamily.savings.alert = prevAlert;
 
     saveCache();          // ← صورة العائلة بتتحفظ هنا، عشان الفتحة الجاية من غير نت
@@ -2520,9 +2530,26 @@ function savingsZakatCfg(fam) {
 }
 function savingsSetZakat(fam, patch) {
   const s = savingsOf(fam);
-  s.zakat = Object.assign(savingsZakatCfg(fam), patch || {});
+  // كل تغيير بياخد بصمة وقت — بيها بنعرف مين الأحدث بين الأجهزة
+  s.zakat = Object.assign(savingsZakatCfg(fam), patch || {}, { _ts: Date.now() });
   saveCache();
+  savingsCfgPush(fam);
   return s.zakat;
+}
+// إعداد المدخرات (الزكاة) بيتحفظ على العيلة نفسها، مش على الجهاز
+async function savingsCfgPush(fam) {
+  if (!sb || state.mode !== 'cloud' || !state.cloudFamily || !fam || fam.id !== state.cloudFamily.id) return false;
+  if (!state.online) return false;
+  try {
+    const z = savingsOf(fam).zakat || null;
+    const { error } = await sb.from('family_settings').upsert({
+      family_id: fam.id,
+      savings_cfg: { zakat: z },
+      updated_at: new Date().toISOString(),
+      updated_by: state.cloudUser && state.cloudUser.id ? state.cloudUser.id : null
+    }, { onConflict: 'family_id' });
+    return !error;
+  } catch (_) { return false; }
 }
 const SAVINGS_PURPOSES = ['ادخار', 'استثمار', 'تجارة', 'زينة'];
 function savingsHoldingPurpose(fam, h) {
@@ -3114,17 +3141,20 @@ async function savingsTick() {
 // ------------------------------ القراءة ------------------------------
 async function loadSavings(fid) {
   try {
-    const [hRes, mRes] = await withNetTimeout(Promise.all([
+    const [hRes, mRes, cRes] = await withNetTimeout(Promise.all([
       sb.from('savings_holdings').select('*').eq('family_id', fid).is('deleted_at', null),
-      sb.from('savings_cash_moves').select('*').eq('family_id', fid)
+      sb.from('savings_cash_moves').select('*').eq('family_id', fid),
+      sb.from('family_settings').select('savings_cfg').eq('family_id', fid).maybeSingle()
     ]), 20000);
     if ((hRes && hRes.error) || (mRes && mRes.error)) {
       console.warn('[savings]', (hRes && hRes.error) || (mRes && mRes.error));
       return null;
     }
     const prevZ = (activeFamily() && activeFamily().savings && activeFamily().savings.zakat) || null;
+    const cloudCfg = (cRes && !cRes.error && cRes.data && cRes.data.savings_cfg) ? cRes.data.savings_cfg : null;
     return {
       zakat: prevZ || undefined,
+      zakatCloud: (cloudCfg && cloudCfg.zakat && typeof cloudCfg.zakat === 'object') ? cloudCfg.zakat : null,
       holdings: (hRes.data || []).map(x => ({
         id: x.id, kind: x.kind, karat: x.karat, purity: x.purity,
         grams: Number(x.grams) || 0, label: x.label || '',
