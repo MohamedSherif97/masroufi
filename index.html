@@ -497,6 +497,17 @@ const fmtExact = p => fromPiasters(p).toLocaleString('en-US', { maximumFractionD
 const fmtExactNum = p => fromPiasters(p).toLocaleString('en-US', { maximumFractionDigits: 2 });
 // أرقام بفاصلة آلاف — الفاصلة للعرض بس، والقيمة اللي بتتحفظ تفضل رقم خام
 const num = (n, dec) => Number(n || 0).toLocaleString('en-US', { maximumFractionDigits: dec == null ? 2 : dec });
+// أرقام عربية هندية للعرض في العدّادات والنصوص (مش في الحسابات)
+const AR_DIGITS = ['٠', '١', '٢', '٣', '٤', '٥', '٦', '٧', '٨', '٩'];
+const toArDigits = v => String(v).replace(/[0-9]/g, d => AR_DIGITS[+d]);
+// صيغة عدّ الأيام بالعربي: يوم / يومين / ٣ أيام / ١١ يوم
+function daysCountAr(n) {
+  const v = Math.max(0, Math.round(Number(n) || 0));
+  if (v === 1) return 'يوم';
+  if (v === 2) return 'يومين';
+  if (v >= 3 && v <= 10) return toArDigits(v) + ' أيام';
+  return toArDigits(v) + ' يوم';
+}
 function numVal(sel) {
   const el = typeof sel === 'string' ? $(sel) : sel;
   if (!el) return NaN;
@@ -552,7 +563,7 @@ function periodMonthLabel(f, t, open) {
   if (!name) return 'الفترة';
   const refY = Number(ref.slice(0, 4));
   const curY = Number(today().slice(0, 4));
-  return refY === curY ? name : name + ' ' + refY;
+  return refY === curY ? name : name + ' ' + toArDigits(refY);
 }
 const daysBetween = (d1, d2) => {
   const [y1, m1, day1] = d1.split('-').map(Number);
@@ -724,7 +735,7 @@ const ADMIN_WA = '201211464380';
 // سعر الاشتراك: ٥٠ ج.م في الشهر (قرار محمد) — بيتغطى العائلة كلها. التجربة المجانية ١٤ يوم (default في قاعدة البيانات).
 const SUB_PRICE_P = 5000;
 const SUB_TRIAL_DAYS = 14;
-const subPriceTxt = () => fmtExact(SUB_PRICE_P) + ' في الشهر';
+const subPriceTxt = () => toArDigits(fmtExact(SUB_PRICE_P)) + ' في الشهر';
 function subRow() { return state.sub || null; }
 function subActive() {
   const s = subRow();
@@ -2060,8 +2071,8 @@ function vSum(fam, p, P, items) {
     // عدّاد التجربة ظاهر دايمًا، وبيتحوّل لتنبيه بزرار «اشترك» في آخر ٣ أيام
     if (subActive() && dLeft != null && subSt === 'trial') {
       h += dLeft <= 3
-        ? `<div class="alert-banner" style="display:flex;align-items:center;gap:10px;flex-wrap:wrap"><span>⏳ فاضل ${num(dLeft, 0)} يوم في تجربتك المجانية — اشترك عشان تكمّل تضيف وتعدّل.</span><button type="button" class="btn-ok" id="goSubscribeBtn" style="margin-inline-start:auto">اشترك بـ${subPriceTxt()}</button></div>`
-        : `<div class="mut" style="margin:0 0 8px;font-size:12.5px">⏳ فاضل ${num(dLeft, 0)} يوم في تجربتك المجانية · بعدها ${subPriceTxt()}</div>`;
+        ? `<div class="alert-banner" style="display:flex;align-items:center;gap:10px;flex-wrap:wrap"><span>⏳ فاضل ${daysCountAr(dLeft)} في تجربتك المجانية — اشترك عشان تكمّل تضيف وتعدّل.</span><button type="button" class="btn-ok" id="goSubscribeBtn" style="margin-inline-start:auto">اشترك بـ${subPriceTxt()}</button></div>`
+        : `<div class="mut" style="margin:0 0 8px;font-size:12.5px">⏳ فاضل ${daysCountAr(dLeft)} في تجربتك المجانية · بعدها ${subPriceTxt()}</div>`;
     }
   }
   h += vDebtsCard(fam);
@@ -2362,7 +2373,7 @@ function savingsAgo(ts) {
   if (m < 60) return 'قبل ' + m + ' دقيقة';
   const h = Math.floor(m / 60);
   if (h < 24) return 'قبل ' + h + ' ساعة';
-  return 'قبل ' + Math.floor(h / 24) + ' يوم';
+  return 'قبل ' + daysCountAr(Math.floor(h / 24));
 }
 function savingsQuotedText(p) {
   if (!p || !p.quotedAt) return 'مش معروف';
@@ -2503,7 +2514,7 @@ function savingsZakatCard(fam, t) {
     ? 'مفيش زكاة — لسه تحت النصاب'
     : (z.needsNisab
       ? 'محتاج تاريخ بلوغ النصاب عشان أحسب الحول'
-      : (due ? 'الزكاة المفروضة: ' + fmtExact(z.zakatP) : 'الحول لسه ما تمّ — فاضل ' + num(z.daysLeft, 0) + ' يوم'));
+      : (due ? 'الزكاة المفروضة: ' + fmtExact(z.zakatP) : 'الحول لسه ما تمّ — فاضل ' + daysCountAr(z.daysLeft)));
   const b = (key, label) => {
     const on = z.cfg.basis === key;
     return `<button type="button" class="btn-sec" data-zakat-basis="${key}" style="flex:1;padding:7px 6px;font-size:12.5px${on ? ';border-color:var(--g);color:var(--g);font-weight:800' : ''}">${label}${on ? ' ✓' : ''}</button>`;
@@ -3469,7 +3480,7 @@ function vSubCard(fam) {
   const st = !s ? 'مش معروف' : s.status === 'lifetime' ? 'مدفوع دايم' : s.status === 'subscribed' ? 'مشترك' : (active ? 'تجربة' : 'انتهت التجربة');
   const pay = (label, val) => `<div class="li"><span class="sp">${label}</span><b dir="ltr">${val}</b></div>`;
   return `<div class="card"><h2>💳 الاشتراك</h2>
-    <div class="li"><span class="sp">حالتك</span><b style="color:${active ? 'var(--g)' : 'var(--r)'}">${st}${days != null ? ' · باقي ' + num(days, 0) + ' يوم' : ''}</b></div>
+    <div class="li"><span class="sp">حالتك</span><b style="color:${active ? 'var(--g)' : 'var(--r)'}">${st}${days != null ? ' · باقي ' + daysCountAr(days) : ''}</b></div>
     <div class="li"><span class="sp">السعر</span><b>${subPriceTxt()}</b></div>
     <div class="mut" style="margin:2px 0 0">السعر ده بيغطي العائلة كلها — أي حد فيها بيدخل بنفس الاشتراك. وأول ${num(SUB_TRIAL_DAYS, 0)} يوم مجانًا.</div>
     ${!active ? '<div class="alert-banner danger" style="margin-top:8px">التجربة خلصت — تقدر تقرأ بياناتك وتصدّرها، بس مش هتقدر تضيف أو تعدّل لحد ما تشترك.</div>' : ''}
