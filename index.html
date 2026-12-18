@@ -2150,7 +2150,7 @@ function vSum(fam, p, P, items) {
 
   h += `<div class="stats-strip">
     <div class="stat-mini"><small>بتصرف في اليوم تقريباً</small><b>${fmt(dailyAvgP)}</b></div>
-    ${elapsedDays >= 3 ? `<div class="stat-mini"><small>لو كملت بنفس المعدل (تقدير)</small><b>~${fmt(projectedP)}</b></div>` : ''}
+    ${elapsedDays >= 3 ? `<div class="stat-mini"><small>آخر الشهر المتوقع</small><b>~${fmt(projectedP)}</b><div class="mut" style="font-size:11px;margin-top:2px;line-height:1.5">تقدير من صرفك من ${dl(statStart)} لحد ${dl(endRef)}</div></div>` : ''}
     ${cmpTxt ? `<div class="stat-mini"><small>مقارنة بالفترة اللي فاتت</small><b>${esc(cmpTxt)}</b></div>` : ''}
   </div>`;
 
