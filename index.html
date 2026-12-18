@@ -1160,11 +1160,27 @@ function periods(fam) {
   return rows.reverse();
 }
 // اسم الفترة اللي التاريخ ده واقع فيها (عشان التوست يقول الحقيقة)
+function monthLabelOf(date) {
+  const p = String(date || '').split('-').map(Number);
+  if (p.length < 3 || !p[0]) return null;
+  const name = new Date(Date.UTC(p[0], p[1] - 1, 15, 12)).toLocaleDateString('ar-EG-u-nu-latn', { month: 'long', timeZone: 'UTC' });
+  return name + ' ' + p[0];
+}
 function oldPeriodNote(fam, date) {
   try {
-    if (!isOldPeriod(fam, date)) return '';
-    const l = periodLabelFor(fam, date);
-    return l ? ' — بس دي فترة ' + l + ' اللي خلصت، مش الفترة الحالية' : '';
+    const d = String(date || '');
+    if (!d) return '';
+    if (isOldPeriod(fam, d)) {
+      const l = periodLabelFor(fam, d);
+      return l ? ' — بس دي فترة ' + l + ' اللي خلصت، مش الفترة الحالية' : '';
+    }
+    // مفيش فترات مربوطة بمرتب: أي شهر فات يعتبر فترة سابقة
+    const cur = periods(fam)[0];
+    if (cur && cur.f === '0000-01-01' && d < today().slice(0, 7) + '-01') {
+      const l = monthLabelOf(d);
+      return l ? ' — بس دي فترة ' + l + ' اللي خلصت، مش الشهر الحالي' : '';
+    }
+    return '';
   } catch (_) { return ''; }
 }
 function periodLabelFor(fam, date) {
@@ -3958,23 +3974,7 @@ function bindDynamicInputs() {
   if ($('#flt-sort')) $('#flt-sort').onchange = e => { filters.sort = e.target.value; render(false); };
   ['from', 'to', 'min', 'max'].forEach(k => {
     const el = $('#flt-' + k);
-    if (!el) return;
-    el.onchange = e => { filters[k] = e.target.value; render(false); };
-    if (k === 'min' || k === 'max') {
-      // المبلغ بيتطبق وهو بيكتب، مش بس لما يسيب الخانة
-      let tmr = null;
-      el.oninput = e => {
-        const v = e.target.value;
-        const pos = e.target.selectionStart;
-        clearTimeout(tmr);
-        tmr = setTimeout(() => {
-          filters[k] = v;
-          render(false);
-          const nf = $('#flt-' + k);
-          if (nf) { nf.focus(); try { nf.setSelectionRange(pos, pos); } catch (_e) {} }
-        }, 350);
-      };
-    }
+    if (el) el.onchange = e => { filters[k] = e.target.value; render(false); };
   });
   if ($('#repModeSel')) $('#repModeSel').onchange = e => { reportMode = e.target.value; render(false); };
 }
@@ -4292,7 +4292,9 @@ async function commitVoiceItems() {
     const mapped = mapVoiceNames(fam, category, item);
     if (existingCat) { mapped.catId = existingCat.id; mapped.catOverride = ''; }
     const note = ($('#vi-note-' + i)?.value || '').trim().slice(0,120);
-    const rowDate = ($('#vi-date-' + i)?.value || '').trim();
+    const viEl = $('#vi-date-' + i);
+    if (viEl && viEl.validity && viEl.validity.badInput) { toast('سطر ' + (i + 1) + ': التاريخ ده مش موجود في التقويم — راجعه', 'err'); return; }
+    const rowDate = (viEl?.value || '').trim();
     const dChk = checkTxDate(rowDate);
     if (!dChk.ok) { toast('سطر ' + (i + 1) + ': ' + dChk.msg, 'err'); return; }
     rows.push({amt,...mapped,note,date:dChk.date,id:voiceItems[i].persistId ||= uuid(),idem:voiceItems[i].persistKey ||= uuid()});
@@ -5102,7 +5104,9 @@ async function saveTx() {
   const fam = activeFamily();
   const amountP = toPiasters(numVal('#f-amt'));
   if (!(amountP > 0)) { toast('المبلغ لازم يكون أكبر من صفر', 'err'); return; }
-  const dateChk = checkTxDate($('#f-date').value);
+  const dateEl = $('#f-date');
+  if (dateEl && dateEl.validity && dateEl.validity.badInput) { toast('التاريخ ده مش موجود في التقويم — راجعه', 'err'); return; }
+  const dateChk = checkTxDate(dateEl ? dateEl.value : '');
   if (!dateChk.ok) { toast(dateChk.msg, 'err'); return; }
   const date = dateChk.date, note = $('#f-note').value.trim();
   const memObj = fam.members.find(m => m.id === $('#f-mem').value) || fam.members[0];
