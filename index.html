@@ -4874,6 +4874,14 @@ function rcptHint() {
   const el = $('#rcptHint'); if (!el) return;
   const used = rcptUsedOf(fam), left = Math.max(0, 3 - used);
   if (fam.unlimitedReceipts) { el.hidden = true; return; }
+  // القفل مش «التجربة خلصت» دايماً — اللي اشتراكه خلص ليه كلام تاني
+  if (!subActive()) {
+    el.hidden = false;
+    el.textContent = subLockKind() === 'sub'
+      ? 'قراءة الفواتير مقفولة — اشتراكك خلص. جدّده عشان تستخدمها، وتقدر تسجّل المصروف بإيدك عادي.'
+      : 'قراءة الفواتير مقفولة — التجربة خلصت. فعّل الاشتراك عشان تستخدمها، وتقدر تسجّل المصروف بإيدك عادي.';
+    return;
+  }
   el.hidden = false;
   if (left > 0) el.textContent = 'فاضل ' + left + ' فاتورة من 3 في النسخة التجريبية';
   else el.textContent = 'خلصت الـ3 فواتير التجريبية — قراءة الفواتير بتتفتح بالاشتراك. تقدر تسجّل المصروف بإيدك عادي.';
@@ -5005,6 +5013,9 @@ document.addEventListener('click', async e => {
   if (!el) return;
   if (el.id === 'rcptBtn') {
     const fam = activeFamily(); if (!fam) return;
+    if (!subActive()) {   // مفيش رفع للسيرفر أصلاً لو الحساب مقفول
+      toast(subLockKind() === 'sub' ? 'قراءة الفواتير مقفولة — اشتراكك خلص، جدّده عشان تستخدمها' : 'قراءة الفواتير مقفولة — التجربة خلصت، فعّل الاشتراك عشان تستخدمها', 'err'); return;
+    }
     if (!fam.unlimitedReceipts && rcptUsedOf(fam) >= 3) {
       toast('الـ3 فواتير التجريبية خلصت — قراءة الفواتير بتتفتح بالاشتراك', 'err'); return;
     }
