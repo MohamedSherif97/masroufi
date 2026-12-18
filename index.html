@@ -507,12 +507,12 @@ async function restoreSession() {
   if (!sb) return { user: null, networkError: false };
   const withTimeout = (p, ms) => Promise.race([p, new Promise(r => setTimeout(() => r(null), ms))]);
   try {
-    const res = await withTimeout(sb.auth.getSession(), 2500);
+    const res = await withTimeout(sb.auth.getSession(), 1200);
     const data = res && res.data;
     if (data && data.session && data.session.user) return { user: data.session.user, networkError: false };
   } catch (_) {}
   try {
-    const res = await withTimeout(sb.auth.refreshSession(), 4500);
+    const res = await withTimeout(sb.auth.refreshSession(), 2500);
     const data = res && res.data, error = res && res.error;
     if (!error && data && data.session && data.session.user) return { user: data.session.user, networkError: false };
     if (error) return { user: null, networkError: isNetworkError(error) };
@@ -5452,7 +5452,7 @@ function ownerNameOf(fam) {
     console.warn('[boot] watchdog');
     state.authChecked = true;
     try { render(false); } catch (_) {}
-  }, 8000);
+  }, 4000);
 
   try {
     loadCache();
@@ -5469,13 +5469,19 @@ function ownerNameOf(fam) {
       state.cloudUser = cachedUser || { id: null, email: '', user_metadata: { full_name: ownerNameOf(cachedFamily) } };
       state.authChecked = true;
       render(false);
+    } else if (navigator.onLine === false) {
+      // مفيش كاش ومفيش شبكة: شاشة الدخول على طول، مش «لحظة…» مستنية نت مش موجود
+      state.online = false;
+      state.authChecked = true;
+      render(false);
+      return;
     } else {
       render(false);           // شاشة "لحظة… بنفتح حسابك"
     }
 
     // ٢) الجهاز شايف إن مفيش شبكة: مفيش داعي نستنى أي طلب
     if (!sb) return;
-    if (navigator.onLine === false) { state.online = false; return; }
+    if (navigator.onLine === false) { state.online = false; state.authChecked = true; render(false); return; }
 
     // ٣) فيه شبكة: طابق مع السيرفر
     const r = await restoreSession();
