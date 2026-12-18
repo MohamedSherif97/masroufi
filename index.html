@@ -1906,7 +1906,7 @@ function vSum(fam, p, P, items) {
   const ratio = incP > 0 ? Math.min(999, Math.round((outP / incP) * 100)) : (outP > 0 ? 100 : 0);
 
   let h = swReadyHint() + `<div class="card hero">
-    <small>${netP >= 0 ? 'اللي فضل من المرتب' : 'استلفت / عجز'} · <span style="display:inline-block;max-width:55%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;vertical-align:bottom">${esc(fam.name)}</span></small>
+    <small style="display:block;font-size:14px;font-weight:800;opacity:.95;max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${esc(fam.name)}</small>
     <div class="big ${heroMoneyState(netP)}">${netP < 0 ? '−' + fmtExact(Math.abs(netP)) : fmtExact(netP)}</div>
     ${carryP > 0 ? `<div class="hero-carry">${fmtExactNum(incP)} − ${fmtExactNum(carryP)} عليك من اللي فات${outP > 0 ? ' − ' + fmtExactNum(outP) + ' مصروف' : ''} = ${netP < 0 ? '−' + fmtExactNum(Math.abs(netP)) : fmtExactNum(netP)} ج.م</div>` : ''}
     <div class="row" style="margin-top:12px">
@@ -2388,6 +2388,9 @@ function savingsZakatCard(fam, t) {
         <div class="add" style="margin-top:0"><input type="date" id="nisabFromInp" max="${today()}"><button type="button" id="zakatNisabSave">حفظ</button></div>`;
     }
   }
+  // إعدادات صغيرة تحت الخانة — الاختيارات تفضل موجودة من غير ما نعرض تفاصيل
+  h += `<div class="row" style="margin-top:10px;gap:6px">${b('gold', 'نصاب الدهب')}${b('silver', 'نصاب الفضة')}</div>
+    <button type="button" class="btn-sec" data-zakat-jewel="1" style="width:100%;margin-top:6px;padding:7px 6px;font-size:12.5px${jw ? ';border-color:var(--g);color:var(--g);font-weight:800' : ''}">الزينة المعتادة: ${jw ? 'داخلة معاك ✓' : 'مستثناة ✓'}</button>`;
   h += `</div>`;
   return h;
 }
