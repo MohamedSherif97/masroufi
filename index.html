@@ -787,7 +787,14 @@ function subDaysLeft() {
 // ------------------------------ وضع القراءة بس ------------------------------
 // الاشتراك خلص: قاعدة البيانات بترفض أي كتابة (بترجع 200 من غير صفوف)، فبنمنع الكتابة من الأول
 // وبانر واضح بدل ما كل زرار يفشل لوحده ويقول إنه نجح.
-const READONLY_MSG = 'الحساب في وضع قراءة بس — التجربة خلصت. تقدر تقرأ وتنزّل شيت أو PDF، والكتابة مقفولة لحد ما الاشتراك يتفعّل.';
+// القفل بيحصل في حالتين مختلفين: تجربة خلصت، أو اشتراك مدفوع خلص. الرسالة لازم تقول الحالة الصح
+// بدل ما تقول «التجربة خلصت» لحد دافع اشتراكه انتهى.
+function subLockKind() { const s = subRow(); return (s && s.status === 'subscribed') ? 'sub' : 'trial'; }
+function roMsg() {
+  return subLockKind() === 'sub'
+    ? 'الحساب في وضع قراءة بس — الاشتراك خلص. بياناتك كلها هنا زي ما هي، والكتابة مقفولة لحد ما تجدد الاشتراك.'
+    : 'الحساب في وضع قراءة بس — التجربة خلصت. تقدر تقرأ وتنزّل شيت أو PDF، والكتابة مقفولة لحد ما تشترك.';
+}
 function readOnlyNow() { return state.mode === 'cloud' && !!subRow() && !subActive(); }
 // الأزرار اللي بتكتب في الداتا (مش تنقّل ولا إعدادات على الموبايل)
 const WRITE_BTN_IDS = new Set([
@@ -811,8 +818,8 @@ function isWriteAction(b, d) {
 function readOnlyBanner() {
   if (!readOnlyNow()) return '';
   return `<div class="card" style="border-right:4px solid var(--w);background:var(--ws);color:#7a5b00;font-weight:700;line-height:1.7;margin-bottom:10px">
-    🔒 ${esc(READONLY_MSG)}
-    <div class="mut" style="font-weight:400;margin-top:4px">بياناتك كلها هنا زي ما هي — مفيش حاجة اتغيرت. فعّل الاشتراك بـ${subPriceTxt()} من «المزيد ← الاشتراك» وكل حاجة ترجع تشتغل.</div>
+    🔒 ${esc(roMsg())}
+    <div class="mut" style="font-weight:400;margin-top:4px">بياناتك كلها هنا زي ما هي — مفيش حاجة اتغيرت. ${subLockKind() === 'sub' ? 'جدّد' : 'فعّل'} الاشتراك بـ${subPriceTxt()} من «المزيد ← الاشتراك» وكل حاجة ترجع تشتغل.</div>
   </div>`;
 }
 // آخر طلب اشتراك للعيلة — عشان المستخدم يشوف حالته بدل ما يقعد مستني في الضلمة
@@ -840,8 +847,8 @@ function subReqBanner() {
   const r = state.subReq;
   if (!r || !r.status) return '';
   if (!state.cloudUser) return '';
-  const subSt = (subRow() || {}).status;
-  if (subSt === 'subscribed' || subSt === 'lifetime') return '';   // الاشتراك اتفعّل → الحالة تختفي
+  // الحالة تختفي بس لو الاشتراك فعّال دلوقتي — «subscribed» بتاريخ عدّى مش فعّال، وطلب التجديد لازم يبان
+  if (subActive()) return '';
   const st = String(r.status);
   if (st === 'pending') {
     const hrs = r.createdAt ? (Date.now() - new Date(r.createdAt).getTime()) / 3600000 : 0;
@@ -1057,14 +1064,14 @@ function queueWrite(item) {
 async function runCloudWrite(item) {
   if (!sb || state.mode !== 'cloud' || !state.cloudFamily) return 'local';
   // التجربة خلصت: قاعدة البيانات بترفض الكتابة أصلاً — بنقول للمستخدم السبب بدل خطأ خام
-  if (!subActive()) { toast('التجربة خلصت — فعّل الاشتراك عشان تضيف أو تعدّل', 'err'); return 'blocked'; }
+  if (!subActive()) { toast(subLockKind() === 'sub' ? 'الاشتراك خلص — جدّد عشان تضيف أو تعدّل' : 'التجربة خلصت — فعّل الاشتراك عشان تضيف أو تعدّل', 'err'); return 'blocked'; }
   if (!state.online) { queueWrite(item); return 'queued'; }
   try {
     const res = await execCloudWrite(item);
     if (res && res.error) {
       if (isDuplicateError(res.error)) return 'done';
       if (res.error.code === 'NO_ROWS') {
-        toast(READONLY_MSG, 'err');
+        toast(roMsg(), 'err');
         try { await loadSub(); } catch (_) {}
         render(false);
         return 'blocked';
@@ -1297,7 +1304,7 @@ async function writeRecurring(op, payload, match, queuedMsg) {
   if (!res || !res.error) {
     // 200 من غير صفوف = مفيش حاجة اتغيرت (وضع قراءة بس) — بنقولها صريح بدل ما نقول نجح
     if (op !== 'insert' && (!Array.isArray(res.data) || !res.data.length)) {
-      toast(READONLY_MSG, 'err');
+      toast(roMsg(), 'err');
       try { await loadSub(); } catch (_) {}
       render(false);
       return false;
@@ -3591,13 +3598,15 @@ function vPlan(fam, items) {
 // ------------------------------ كروت الاشتراك والإدارة ------------------------------
 function vSubCard(fam) {
   const s = subRow(), days = subDaysLeft(), active = subActive();
-  const st = !s ? 'مش معروف' : s.status === 'lifetime' ? 'مدفوع دايم' : s.status === 'subscribed' ? 'مشترك' : (active ? 'تجربة' : 'انتهت التجربة');
+  // «مشترك» مش صح لو paid_until عدّى — لازم تقول إن الاشتراك خلص
+  const st = !s ? 'مش معروف' : s.status === 'lifetime' ? 'مدفوع دايم' : s.status === 'subscribed' ? (active ? 'مشترك' : 'الاشتراك خلص') : (active ? 'تجربة' : 'انتهت التجربة');
   const pay = (label, val) => `<div class="li"><span class="sp">${label}</span><b dir="ltr">${val}</b></div>`;
   return `<div class="card"><h2>💳 الاشتراك</h2>
-    <div class="li"><span class="sp">حالتك</span><b style="color:${active ? 'var(--g)' : 'var(--r)'}">${st}${days != null ? ' · باقي ' + daysCountAr(days) : ''}</b></div>
+    <div class="li"><span class="sp">حالتك</span><b style="color:${active ? 'var(--g)' : 'var(--r)'}">${st}${active && days != null ? ' · باقي ' + daysCountAr(days) : ''}</b></div>
+    ${!active && s && s.status === 'subscribed' && s.paidUntil ? `<div class="mut" style="margin-top:-2px">الاشتراك كان لحد ${esc(dl(String(s.paidUntil).slice(0, 10)))}</div>` : ''}
     <div class="li"><span class="sp">السعر</span><b>${subPriceTxt()}</b></div>
     <div class="mut" style="margin:2px 0 0">السعر ده بيغطي العائلة كلها — أي حد فيها بيدخل بنفس الاشتراك. وأول ${num(SUB_TRIAL_DAYS, 0)} يوم مجانًا.</div>
-    ${!active ? '<div class="alert-banner danger" style="margin-top:8px">التجربة خلصت — تقدر تقرأ بياناتك وتصدّرها، بس مش هتقدر تضيف أو تعدّل لحد ما تشترك.</div>' : ''}
+    ${!active ? `<div class="alert-banner danger" style="margin-top:8px">${subLockKind() === 'sub' ? 'اشتراكك خلص — بياناتك كلها موجودة وتقدر تقرأها وتصدّرها، بس مش هتقدر تضيف أو تعدّل لحد ما تجدد.' : 'التجربة خلصت — تقدر تقرأ بياناتك وتصدّرها، بس مش هتقدر تضيف أو تعدّل لحد ما تشترك.'}</div>` : ''}
     <div class="mut" style="margin:10px 0 4px;font-weight:700">ادفع على أي رقم من دول</div>
     ${pay('إنستا باي', '01211464380')}${pay('أورنج كاش', '01211464380')}${pay('فودافون كاش', '01061059815')}
     <div class="mut" style="margin:10px 0 4px;font-weight:700">إزاي تشترك</div>
@@ -5102,10 +5111,10 @@ async function saveTx() {
         delete row.id; delete row.idempotency_key;
         // .select('id') عشان نعرف الصف اتغير فعلًا — في وضع قراءة بس بيرجع 200 من غير صفوف
         const r = await withNetTimeout(sb.from('transactions').update(row).eq('id', editId).eq('family_id', fam.id).select('id'), 15000);
-        upErr = (r && r.error) || ((!r || !Array.isArray(r.data) || !r.data.length) ? { code: 'NO_ROWS', message: READONLY_MSG } : null);
+        upErr = (r && r.error) || ((!r || !Array.isArray(r.data) || !r.data.length) ? { code: 'NO_ROWS', message: roMsg() } : null);
       } else {
         const r = await withNetTimeout(sb.from('transactions').upsert(cloudRow, { onConflict: 'family_id,idempotency_key' }).select('id'), 15000);
-        upErr = (r && r.error) || ((!r || !Array.isArray(r.data) || !r.data.length) ? { code: 'NO_ROWS', message: READONLY_MSG } : null);
+        upErr = (r && r.error) || ((!r || !Array.isArray(r.data) || !r.data.length) ? { code: 'NO_ROWS', message: roMsg() } : null);
       }
     } catch (e) { upErr = e; }
     if (upErr) {
@@ -5113,7 +5122,7 @@ async function saveTx() {
       if (upErr.code === 'NO_ROWS') {
         try { await loadSub(); } catch (_) {}
         render(false);
-        toast(READONLY_MSG, 'err');
+        toast(roMsg(), 'err');
         return;
       }
       // النت قطع في نص الحفظ: الحركة مبتضيعش — بتتحفظ على الموبايل وتترفع لوحدها بعدين
@@ -5165,7 +5174,7 @@ document.addEventListener('click', async e => {
   const b = e.target.closest('button'); if (!b) return;
   const d = b.dataset, fam = activeFamily();
   // وضع القراءة بس: بنمنع الكتابة قبل ما تحصل، والرسالة بتقول السبب
-  if (readOnlyNow() && isWriteAction(b, d)) { toast(READONLY_MSG, 'err'); return; }
+  if (readOnlyNow() && isWriteAction(b, d)) { toast(roMsg(), 'err'); return; }
   if (d.t === 'sav') { tab = 'plan'; planSub = 'savings'; render(false); scrollTo(0, 0); savingsOpen(); }
   else if (d.t) { tab = d.t; if (d.t === 'plan' && planSub === 'savings') planSub = 'budgets'; render(false); scrollTo(0, 0); }
   else if (d.psub) { planSub = d.psub; render(false); if (planSub === 'savings') savingsOpen(); }
@@ -5744,7 +5753,7 @@ document.addEventListener('click', async e => {
     if (!del.ok && (del.reason === 'blocked' || del.reason === 'error' || del.reason === 'offline')) {
       render(false);
       const why = del.reason === 'blocked'
-        ? 'مش قادر أرجّع البند — الحساب في وضع قراءة بس (التجربة خلصت)، فمفيش حاجة اتغيرت'
+        ? 'مش قادر أرجّع البند — الحساب في وضع قراءة بس (' + (subLockKind() === 'sub' ? 'الاشتراك خلص' : 'التجربة خلصت') + ')، فمفيش حاجة اتغيرت'
         : del.reason === 'offline'
           ? 'مفيش نت، فالتراجع ما اتنفذش — جرّب تاني والنت شغال'
           : 'مش قادر أمسح المصروف: ' + (del.message || 'السيرفر رفض') + ' — مفيش حاجة اتغيرت';
