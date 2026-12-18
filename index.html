@@ -2068,9 +2068,9 @@ function vSum(fam, p, P, items) {
   if (state.mode === 'cloud') {
     const dLeft = subDaysLeft();
     const subSt = (subRow() || {}).status;
-    // عدّاد التجربة ظاهر دايمًا، وبيتحوّل لتنبيه بزرار «اشترك» في آخر ٣ أيام
+    // عدّاد التجربة ظاهر دايمًا، وبيتحوّل لتنبيه بزرار «اشترك» في آخر يومين بس
     if (subActive() && dLeft != null && subSt === 'trial') {
-      h += dLeft <= 3
+      h += dLeft <= 2
         ? `<div class="alert-banner" style="display:flex;align-items:center;gap:10px;flex-wrap:wrap"><span>⏳ فاضل ${daysCountAr(dLeft)} في تجربتك المجانية — اشترك عشان تكمّل تضيف وتعدّل.</span><button type="button" class="btn-ok" id="goSubscribeBtn" style="margin-inline-start:auto">اشترك بـ${subPriceTxt()}</button></div>`
         : `<div class="mut" style="margin:0 0 8px;font-size:12.5px">⏳ فاضل ${daysCountAr(dLeft)} في تجربتك المجانية · بعدها ${subPriceTxt()}</div>`;
     }
