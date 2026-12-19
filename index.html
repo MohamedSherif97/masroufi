@@ -433,8 +433,10 @@ nav button.has-alert .ndot{display:block;background:var(--r)}
     </div>
     <div id="micPreview" hidden><div id="micStatus" class="mut" role="status"></div><div id="micTranscript" dir="auto"></div></div>
     <button type="button" class="btn-sec" id="rcptBtn">📷 صوّر فاتورة وقسّمها</button>
+    <button type="button" class="btn-sec" id="rcptGalBtn" style="margin-top:6px">🖼️ من الصور</button>
     <div id="rcptHint" class="mut" style="margin-top:4px;font-size:12px" hidden></div>
     <input type="file" id="rcptFile" accept="image/*" style="position:fixed;left:-9999px;top:0;width:1px;height:1px;opacity:0" tabindex="-1" aria-hidden="true">
+    <input type="file" id="rcptCam" accept="image/*" capture="environment" style="position:fixed;left:-9999px;top:0;width:1px;height:1px;opacity:0" tabindex="-1" aria-hidden="true">
 
     <button type="button" class="btn-sec" id="voiceTypeBtn" style="margin-top:8px" hidden>اكتب جملة</button>
     <section id="voicePrivacy" hidden aria-labelledby="voicePrivacyLabel">
@@ -5210,6 +5212,8 @@ const RCPT_PRIVACY = 'line';
 const RCPT_PRIVACY_LINE = 'الصورة بتتبعت لخدمة ذكاء اصطناعي تقراها وتحوّلها بنود.';
 const RCPT_ACK_KEY = 'masroufi_rcpt_privacy_ok';
 let rcptBusy = false, rcptData = null;
+// أنهي input هيتفتح: الكاميرا على طول، ولا المعرض
+let rcptTargetInput = '#rcptCam';
 
 // عيلة مفتوحة للأبد (lifetime) = قراءة الفواتير بلا عدّاد، حتى لو السيرفر ما قالهاش صريح
 function subIsLifetime() { const s = subRow(); return !!s && s.status === 'lifetime'; }
@@ -5369,9 +5373,9 @@ async function rcptSaveItems() {
 }
 
 document.addEventListener('click', async e => {
-  const el = e.target.closest ? e.target.closest('#rcptBtn,#rcptClose,#rcptCancel,#rcptSave,#rcptPrivOk,#rcptPrivNo,#rcptRows .rx') : null;
+  const el = e.target.closest ? e.target.closest('#rcptBtn,#rcptGalBtn,#rcptClose,#rcptCancel,#rcptSave,#rcptPrivOk,#rcptPrivNo,#rcptRows .rx') : null;
   if (!el) return;
-  if (el.id === 'rcptBtn') {
+  if (el.id === 'rcptBtn' || el.id === 'rcptGalBtn') {
     const fam = activeFamily(); if (!fam) return;
     if (!subActive()) {   // مفيش رفع للسيرفر أصلاً لو الحساب مقفول
       toast(subLockKind() === 'sub' ? 'قراءة الفواتير مقفولة — اشتراكك خلص، جدّده عشان تستخدمها' : 'قراءة الفواتير مقفولة — التجربة خلصت، فعّل الاشتراك عشان تستخدمها', 'err'); return;
@@ -5382,10 +5386,11 @@ document.addEventListener('click', async e => {
     if (RCPT_PRIVACY === 'paid_only' && !fam.unlimitedReceipts && !subIsLifetime()) {
       toast('قراءة الفواتير هتتفتح قريب مع الاشتراك — سجّل المصروف بإيدك دلوقتي', 'err'); return;
     }
+    rcptTargetInput = (el.id === 'rcptBtn') ? '#rcptCam' : '#rcptFile';
     if (RCPT_PRIVACY === 'line' && !rcptPrivacyOk()) { const ps = $('#rcptPrivacy'); if (ps) ps.classList.add('show'); return; }
-    $('#rcptFile').click(); return;
+    $(rcptTargetInput).click(); return;
   }
-  if (el.id === 'rcptPrivOk') { try { localStorage.setItem(RCPT_ACK_KEY, '1'); } catch (_) {} const ps = $('#rcptPrivacy'); if (ps) ps.classList.remove('show'); $('#rcptFile').click(); return; }
+  if (el.id === 'rcptPrivOk') { try { localStorage.setItem(RCPT_ACK_KEY, '1'); } catch (_) {} const ps = $('#rcptPrivacy'); if (ps) ps.classList.remove('show'); $(rcptTargetInput).click(); return; }
   if (el.id === 'rcptPrivNo') { const ps = $('#rcptPrivacy'); if (ps) ps.classList.remove('show'); return; }
   if (el.id === 'rcptClose' || el.id === 'rcptCancel') { $('#rcptSheet').classList.remove('show'); return; }
   if (el.id === 'rcptSave') { await rcptSaveItems(); return; }
@@ -5393,7 +5398,7 @@ document.addEventListener('click', async e => {
 });
 
 document.addEventListener('change', async e => {
-  if (!e.target || e.target.id !== 'rcptFile') return;
+  if (!e.target || (e.target.id !== 'rcptFile' && e.target.id !== 'rcptCam')) return;
   const f = e.target.files && e.target.files[0];
   e.target.value = '';
   if (!f) return;
