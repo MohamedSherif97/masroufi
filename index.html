@@ -800,13 +800,13 @@ function roMsg() {
 function readOnlyNow() { return state.mode === 'cloud' && !!subRow() && !subActive(); }
 // الأزرار اللي بتكتب في الداتا (مش تنقّل ولا إعدادات على الموبايل)
 const WRITE_BTN_IDS = new Set([
-  'save', 'saveFamNameBtn', 'addBudgetBtn', 'addDebtBtn', 'addGoalBtn', 'addRecBtn',
+  'save', 'saveFamNameBtn', 'addBudgetBtn', 'addDebtBtn', 'addGoalBtn', 'addRecBtn', 'budgetAdoptBtn', 'budgetSuggestSave',
   'savCashSet', 'savCashYes', 'savCashUndo', 'savAddHolding', 'savAlertSave', 'savAlertClear', 'savManualPrice',
   'zakatNisabSave', 'admGenCode', 'copyInvBtn', 'voiceSave', 'importApplyBtn', 'setupAddMemBtn', 'finishSetupBtn', 'obJoinFamBtn'
 ]);
 // نفس الحاجة للأزرار اللي بتشتغل بـ data-*
 const WRITE_DATA_KEYS = [
-  'paid', 'paidYes', 'unpaid', 'del', 'delBudget', 'delDebt', 'delGoal', 'delHolding',
+  'paid', 'paidYes', 'unpaid', 'del', 'delBudget', 'delDebt', 'delGoal', 'delHolding', 'raiseBudget',
   'invOk', 'invNo', 'remove', 'saveMem', 'toggleMem', 'setPurpose', 'purposeHolding',
   'resumeRec', 'pauseRec', 'endRec', 'clearRecDate', 'confirmRec', 'payDebt', 'payDebtGo',
   'addSave', 'addSaveGo', 'delDraft', 'archCat', 'editMem', 'editRec', 'activate', 'gencode'
@@ -3573,6 +3573,79 @@ function vSavings(fam, items) {
   return h;
 }
 
+// ===== اقتراح ميزانية من صرف العيلة نفسه =====
+// الشرط: ٧ أيام على الأقل من أول حركة + ٢٠ حركة صرف حقيقية في آخر ٢٨ يوم. مش متحقق = مفيش اقتراح خالص.
+const BUDGET_WINDOW_DAYS = 28, BUDGET_MIN_DAYS = 7, BUDGET_MIN_TX = 20;
+function dayGapUTC(a, b) {
+  const [y1, m1, d1] = a.split('-').map(Number), [y2, m2, d2] = b.split('-').map(Number);
+  return Math.round((Date.UTC(y2, m2 - 1, d2) - Date.UTC(y1, m1 - 1, d1)) / 86400000);
+}
+function budgetSuggestion(fam) {
+  if (!fam) return null;
+  const tx = (fam.tx || []).filter(t => !t.deletedAt && t.type === 'out' && t.date);
+  if (tx.length < BUDGET_MIN_TX) return null;
+  const tod = today();
+  const firstDate = tx.map(t => t.date).sort()[0];
+  const spanDays = dayGapUTC(firstDate, tod) + 1;
+  if (spanDays < BUDGET_MIN_DAYS) return null;
+  const from = addDaysUTC(tod, -(BUDGET_WINDOW_DAYS - 1));
+  const win = tx.filter(t => t.date >= from && t.date <= tod);
+  if (win.length < BUDGET_MIN_TX) return null;
+  const covered = Math.min(BUDGET_WINDOW_DAYS, spanDays);
+  const factor = 30 / covered;
+  const byCat = {};
+  win.forEach(t => { const k = t.cat || 'أخرى'; (byCat[k] = byCat[k] || { sumP: 0, n: 0 }).sumP += t.amountP; byCat[k].n++; });
+  const rows = Object.keys(byCat).map(k => ({
+    catName: k, sumP: byCat[k].sumP, n: byCat[k].n,
+    avgP: Math.round((byCat[k].sumP * factor) / 1000) * 1000
+  })).filter(r => r.avgP > 0).sort((a, b) => b.avgP - a.avgP);
+  if (!rows.length) return null;
+  const totalP = rows.reduce((a, r) => a + r.avgP, 0);
+  return { rows, totalP, covered, spanDays, n: win.length, from, to: tod };
+}
+function reasonLine(r, sug) {
+  return 'آخر ' + num(sug.covered, 0) + ' يوم: صرفت في «' + r.catName + '» ' + fmt(r.sumP) + ' في ' + num(r.n, 0) +
+    ' حركة — المتوسط ' + fmt(r.avgP) + ' في الشهر.';
+}
+function budgetSuggestHtml(fam) {
+  const sug = budgetSuggestion(fam);
+  if (!sug) return '';
+  if (state.budgetSuggestOff) return '';
+  const editing = !!state.budgetSuggestEdit;
+  let h = `<div class="card" style="border-right:4px solid var(--ac)"><h2>اقتراح ميزانية من صرفك</h2>
+    <div class="mut" style="line-height:1.8;margin-bottom:6px">بنيت الأرقام دي على آخر ${num(sug.covered, 0)} يوم من حركاتك (${num(sug.n, 0)} حركة صرف حقيقية، من غير المحذوف).</div>
+    <div class="li"><span class="sp"><b>ميزانية الشهر المقترحة</b></span><b>${fmt(sug.totalP)}</b></div>`;
+  if (editing) {
+    h += sug.rows.map(r => `<div class="li" style="border-top:1px solid var(--line)"><span class="sp"><b>${esc(r.catName)}</b><div class="mut">${reasonLine(r, sug)}</div></span><input data-bs-edit="${esc(r.catName)}" type="text" inputmode="decimal" data-money value="${num(r.avgP / 100, 0)}" style="max-width:120px"></div>`).join('');
+    h += `<div class="row" style="margin-top:10px"><button type="button" class="go" id="budgetSuggestSave">احفظ اللي عدّلته</button><button type="button" class="btn-sec" id="budgetSuggestCancel">إلغاء</button></div>`;
+  } else {
+    h += sug.rows.map(r => `<div class="li" style="border-top:1px solid var(--line)"><span class="sp"><b>${esc(r.catName)}</b><div class="mut">${reasonLine(r, sug)}</div></span><b>${fmt(r.avgP)}</b></div>`).join('');
+    h += `<button type="button" class="go" id="budgetAdoptBtn" style="margin-top:10px;width:100%">اعتمد الميزانية</button>
+      <button type="button" class="btn-sec" id="budgetEditBtn" style="margin-top:8px;width:100%">عدّلها الأول</button>
+      <button type="button" class="btn-sec" id="budgetSuggestLater" style="margin-top:8px;width:100%;font-size:13px">مش دلوقتي</button>`;
+  }
+  return h + `</div>`;
+}
+async function applyBudgets(rows) {
+  const fam = activeFamily(); if (!fam) return 0;
+  let done = 0;
+  for (const r of rows) {
+    const catObj = (fam.cats || []).find(c => c.name === r.catName);
+    if (!catObj || !(r.avgP > 0)) continue;
+    const existing = (fam.budgets || []).find(x => x.catId === catObj.id);
+    if (existing) {
+      existing.limitP = r.avgP; existing.catName = catObj.name; done++;
+      saveCache(); render(false);
+      if (state.mode === 'cloud' && sb) await cloudWriteThenSync({ table: 'budgets', op: 'update', payload: { limit_piasters: r.avgP }, match: [['id', existing.id]] }, 'اتحفظ على الموبايل وهيتـرفع لما النت يرجع');
+    } else {
+      const id = uuid();
+      fam.budgets.push({ id, catId: catObj.id, catName: catObj.name, limitP: r.avgP }); done++;
+      saveCache(); render(false);
+      if (state.mode === 'cloud' && sb) await cloudWriteThenSync({ table: 'budgets', op: 'insert', payload: { id, family_id: fam.id, category_id: catObj.id, limit_piasters: r.avgP, created_by: state.cloudUser.id } }, 'اتحفظ على الموبايل وهيتـرفع لما النت يرجع');
+    }
+  }
+  return done;
+}
 function vPlan(fam, items) {
   // تبويبات التخطيط (ميزانيات/متكرر/ديون/أهداف) تخص التخطيط بس — مش بتظهر جوه المدخرات
   let h = planSub === 'savings' ? '' : `<div class="subtabs">
@@ -3587,6 +3660,7 @@ function vPlan(fam, items) {
 
   if (planSub === 'budgets') {
     const outs = items.filter(t => t.type === 'out');
+    h += budgetSuggestHtml(fam);
     h += `<div class="card"><h2>🎯 حط سقف لمصاريف القسم</h2>
       <div class="row"><select id="b-cat">${activeCats.map(c => `<option value="${esc(c.id)}">${esc(c.name)}</option>`).join('')}</select><input id="b-lim" type="text" inputmode="decimal" data-money placeholder="الحد الشهري (ج.م)"></div>
       <button type="button" class="go i" id="addBudgetBtn" style="margin-top:10px">حفظ السقف</button></div>`;
@@ -3594,7 +3668,7 @@ function vPlan(fam, items) {
       const spentP = outs.filter(t => t.cat === b.catName).reduce((s, t) => s + t.amountP, 0);
       const remP = b.limitP - spentP, pct = Math.round((spentP / b.limitP) * 100);
       const cls = pct >= 90 ? 'danger' : pct >= 75 ? 'warn' : 'ok';
-      return `<div style="padding:10px 0;border-top:1px solid var(--line)"><div class="li" style="padding:0"><span class="sp"><b>${esc(b.catName)}</b> (${pct}%)</span><span>${fmt(spentP)} / ${fmt(b.limitP)}</span><button type="button" class="x" data-del-budget="${esc(b.id)}">✕</button></div><div class="bar ${cls}"><i style="width:${Math.min(100, pct)}%"></i></div><div class="mut" style="margin-top:4px">${remP >= 0 ? 'فاضل معاك: ' + fmt(remP) : 'عدّيت السقف بـ: ' + fmt(Math.abs(remP))}</div></div>`;
+      return `<div style="padding:10px 0;border-top:1px solid var(--line)"><div class="li" style="padding:0"><span class="sp"><b>${esc(b.catName)}</b> (${pct}%)</span><span>${fmt(spentP)} / ${fmt(b.limitP)}</span><button type="button" class="x" data-del-budget="${esc(b.id)}">✕</button></div><div class="bar ${cls}"><i style="width:${Math.min(100, pct)}%"></i></div><div class="mut" style="margin-top:4px">${remP >= 0 ? 'فاضل معاك: ' + fmt(remP) : 'عدّيت السقف بـ: ' + fmt(Math.abs(remP))}</div>${remP < 0 ? `<div class="mut" style="margin-top:6px;line-height:1.7">عدّيت سقف «${esc(b.catName)}» بـ ${fmt(Math.abs(remP))} الشهر ده. لو الصرف ده طبيعي عندك، تعديل السقف لـ ${fmt(Math.ceil(spentP / 1000) * 1000)} يخليه واقعي.</div><button type="button" class="btn-sec" data-raise-budget="${esc(b.id)}|${Math.ceil(spentP / 1000) * 1000}" style="margin-top:6px">عدّل السقف لـ ${fmt(Math.ceil(spentP / 1000) * 1000)}</button>` : ''}</div>`;
     }).join('') + `</div>`;
   } else if (planSub === 'rec') {
     const recEditing = (fam.recurring || []).find(r => r.id === recEditId) || null;
@@ -5759,6 +5833,38 @@ document.addEventListener('click', async e => {
     if (state.mode === 'cloud' && sb) { const newBudgetId = uuid(); fam.budgets.push({ id: newBudgetId, catId, catName: catObj.name, limitP }); saveCache(); render(false); await cloudWriteThenSync({ table: 'budgets', op: 'insert', payload: { id: newBudgetId, family_id: fam.id, category_id: catId, limit_piasters: limitP, created_by: state.cloudUser.id } }, 'اتحفظ على الموبايل وهيتـرفع لما النت يرجع'); announceBudgetAlerts(); }
     else { fam.budgets.push({ id: uuid(), catId, catName: catObj.name, limitP }); saveCache(); render(false); announceBudgetAlerts(); }
     toast('سقف «' + catObj.name + '» اتحفظ: ' + fmtExact(limitP), 'ok');
+  }
+  else if (b.id === 'budgetAdoptBtn') {
+    const sug = budgetSuggestion(fam);
+    if (!sug) { toast('مفيش اقتراح دلوقتي', 'err'); return; }
+    const done = await applyBudgets(sug.rows);
+    state.budgetSuggestOff = true; saveCache(); render(false);
+    announceBudgetAlerts();
+    toast('اعتمدنا ميزانية ' + done + ' قسم — إجمالي ' + fmt(sug.totalP) + ' في الشهر', 'ok');
+  }
+  else if (b.id === 'budgetEditBtn') { state.budgetSuggestEdit = true; render(false); }
+  else if (b.id === 'budgetSuggestCancel') { state.budgetSuggestEdit = false; render(false); }
+  else if (b.id === 'budgetSuggestLater') { state.budgetSuggestOff = true; saveCache(); render(false); toast('تمام — الاقتراح موجود في «التخطيط» وقت ما تحب', 'ok'); }
+  else if (b.id === 'budgetSuggestSave') {
+    const sug = budgetSuggestion(fam); if (!sug) { render(false); return; }
+    const rows = sug.rows.map(r => {
+      const inp = document.querySelector('[data-bs-edit="' + (window.CSS && CSS.escape ? CSS.escape(r.catName) : r.catName) + '"]');
+      const v = inp ? Number(String(inp.value).replace(/[^0-9.]/g, '')) : 0;
+      return { catName: r.catName, avgP: Math.round(v * 100) };
+    }).filter(r => r.avgP > 0);
+    const done = await applyBudgets(rows);
+    state.budgetSuggestEdit = false; state.budgetSuggestOff = true; saveCache(); render(false);
+    announceBudgetAlerts();
+    toast('اتحفظ سقف ' + done + ' قسم بالأرقام اللي عدّلتها', 'ok');
+  }
+  else if (d.raiseBudget) {
+    const [bid, amtStr] = String(d.raiseBudget).split('|');
+    const bg = (fam.budgets || []).find(x => x.id === bid); const newP = Number(amtStr) || 0;
+    if (bg && newP > 0) {
+      bg.limitP = newP; saveCache(); render(false);
+      if (state.mode === 'cloud' && sb) await cloudWriteThenSync({ table: 'budgets', op: 'update', payload: { limit_piasters: newP }, match: [['id', bid]] }, 'اتحفظ على الموبايل وهيتـرفع لما النت يرجع');
+      toast('سقف «' + bg.catName + '» بقى ' + fmtExact(newP), 'ok');
+    }
   }
   else if (d.delBudget) {
     if (state.mode === 'cloud' && sb) { fam.budgets = fam.budgets.filter(x => x.id !== d.delBudget); saveCache(); render(false); await cloudWriteThenSync({ table: 'budgets', op: 'delete', match: [['id', d.delBudget]] }, 'اتمسح على الموبايل وهيتـمسح من السحابة لما النت يرجع'); }
