@@ -456,6 +456,10 @@ nav button.has-alert .ndot{display:block;background:var(--r)}
       <select id="f-cat"></select>
       <label for="f-sub">البند</label>
       <select id="f-sub"></select>
+      <div class="add" id="f-sub-new-wrap" style="display:none;margin-top:6px">
+        <input id="f-sub-new" maxlength="40" placeholder="اسم البند الجديد (مثلاً: مصاريف المدرسة)">
+        <button type="button" id="f-sub-add">إضافة</button>
+      </div>
     </div>
 
     <div id="f-in" style="display:none">
@@ -4320,12 +4324,41 @@ function fillSheetSelects(selectedCat, selectedSub, selectedMem) {
     return `<option value="${esc(m.id)}"${isSel ? ' selected' : ''}>${esc(m.name)}</option>`;
   }).join('');
 }
+const NEWSUB_DRAFT_KEY = 'masroufi_newsub_draft';
+function subNewDraft(v) {
+  try { if (v === undefined) return localStorage.getItem(NEWSUB_DRAFT_KEY) || ''; if (v) localStorage.setItem(NEWSUB_DRAFT_KEY, v); else localStorage.removeItem(NEWSUB_DRAFT_KEY); } catch (_) {}
+  return v || '';
+}
+function syncSubNewUi() {
+  const sel = $('#f-sub'); const wrap = $('#f-sub-new-wrap'); if (!sel || !wrap) return;
+  const on = sel.value === '__new';
+  wrap.style.display = on ? 'flex' : 'none';
+  const inp = $('#f-sub-new');
+  if (inp && on && !inp.value) inp.value = subNewDraft();
+}
+async function addSubToFamily(c, v) {
+  if (!c || !v) return null;
+  const name = String(v).trim().replace(/\s+/g, ' ').slice(0, 40);
+  if (!name) return null;
+  if (!Array.isArray(c.subs)) c.subs = [];
+  if (!c.subs.includes(name)) {
+    c.subs.push(name);
+    if (Array.isArray(c.subList)) c.subList.push({ id: null, name });
+    saveCache();
+    if (state.mode === 'cloud' && sb && state.cloudFamily && state.cloudUser) {
+      await cloudWriteThenSync({ table: 'subcategories', op: 'insert', payload: { id: uuid(), family_id: activeFamily().id, category_id: c.id, name, is_archived: false } }, 'البند اتحفظ على الموبايل وهيتـرفع لما النت يرجع');
+    }
+  }
+  return name;
+}
 function updateSubsSelect(selectedSub) {
   const fam = activeFamily();
   const selection = $('#f-cat').value;
   const cat = selection===VOICE_ONE_OFF ? null : fam.cats.find(c => c.id === selection) || fam.cats.find(c => !c.archived);
   const subs = (cat && cat.subs && cat.subs.length) ? cat.subs : ['أخرى'];
-  $('#f-sub').innerHTML = subs.map(s => `<option value="${esc(s)}"${s === selectedSub ? ' selected' : ''}>${esc(s)}</option>`).join('');
+  $('#f-sub').innerHTML = subs.map(s => `<option value="${esc(s)}"${s === selectedSub ? ' selected' : ''}>${esc(s)}</option>`).join('') +
+    '<option value="__new">＋ بند جديد…</option>';
+  syncSubNewUi();
   if (editVoiceNames?.item && selection===(editVoiceNames.category ? VOICE_ONE_OFF : editVoiceNames.catId)) { $('#f-sub').add(new Option(editVoiceNames.item,VOICE_ONE_OFF)); if (selectedSub===editVoiceNames.item) $('#f-sub').value=VOICE_ONE_OFF; }
 }
 function setTy(t) {
@@ -5278,10 +5311,57 @@ async function rcptSend(b64) {
   rcptRenderReview(data);
 }
 
+// ===== الخصم في الفاتورة: سطر خصم مش بند مصروف =====
+const RCPT_DISC_RE = /(^|[^\p{L}])(خصم|خصومات|تخفيض|discount)([^\p{L}]|$)/iu;
+function rcptRound2(x) { return Math.round((Number(x) || 0) * 100) / 100; }
+function rcptLineTotal(it) {
+  const lt = Number(it && it.line_total);
+  if (isFinite(lt) && lt !== 0) return lt;
+  return (Number(it && it.qty) || 1) * (Number(it && it.unit_price) || 0) || 0;
+}
+function rcptIsDiscountLine(it) {
+  const n = String((it && it.name) || '').trim();
+  return RCPT_DISC_RE.test(n) || rcptLineTotal(it) < 0;
+}
+function rcptNormalizeDiscounts(data) {
+  const raw = Array.isArray(data.items) ? data.items : [];
+  const items = []; let lineDisc = 0;
+  raw.forEach(it => {
+    if (rcptIsDiscountLine(it)) {
+      const amt = Math.abs(rcptLineTotal(it));
+      const prev = items[items.length - 1];
+      if (prev) { prev.line_total = rcptRound2(Math.max(0, prev.line_total - amt)); }
+      lineDisc = rcptRound2(lineDisc + amt);
+      return;
+    }
+    items.push(Object.assign({}, it, { line_total: rcptRound2(rcptLineTotal(it)) }));
+  });
+  let sum = rcptRound2(items.reduce((a, it) => a + it.line_total, 0));
+  const tot = data.totals && data.totals.total != null ? rcptRound2(Number(data.totals.total)) : null;
+  let globalDisc = 0;
+  let diff = tot != null ? rcptRound2(sum - tot) : 0;
+  if (tot != null && diff > 0 && diff <= sum * 0.5) {
+    let left = diff;
+    items.forEach((it, i) => {
+      if (i === items.length - 1) { it.line_total = rcptRound2(Math.max(0, it.line_total - left)); left = 0; return; }
+      const share = rcptRound2(diff * (it.line_total / sum));
+      it.line_total = rcptRound2(Math.max(0, it.line_total - share));
+      left = rcptRound2(left - share);
+    });
+    globalDisc = diff;
+    sum = rcptRound2(items.reduce((a, it) => a + it.line_total, 0));
+    diff = rcptRound2(sum - tot);
+  }
+  return { items: items, sum: sum, total: tot, diff: diff, lineDisc: lineDisc, globalDisc: globalDisc };
+}
+
 function rcptRenderReview(data) {
   const fam = activeFamily();
   const cats = fam.cats || [];
   const opts = cats.map(c => `<option value="${esc(c.id)}">${esc(c.name)}</option>`).join('');
+  const norm = rcptNormalizeDiscounts(data);
+  data.items = norm.items;
+  data.rcptCheck = norm;
   const rows = (data.items || []).map((it, i) => {
     const cat = cats.find(c => c.name === (it.category || '')) || cats[0];
     const amt = Number(it.line_total || (Number(it.qty || 1) * Number(it.unit_price || 0)) || 0);
@@ -5308,9 +5388,19 @@ function rcptRenderReview(data) {
   let meta = (data.kind === 'restaurant' ? 'فاتورة مطعم' : data.kind === 'market' ? 'فاتورة سوبر ماركت' : 'فاتورة') + ' · ' + (data.items || []).length + ' بند';
   if (data.limit) meta += ' · فاضل ' + Math.max(0, data.limit - data.used) + ' فاتورة';
   $('#rcptMeta').textContent = meta;
-  $('#rcptFoot').innerHTML = 'مجموع البنود ' + fmtExact(Math.round(sum * 100)) +
-    (tot != null ? ' · الإجمالي المطبوع ' + fmtExact(Math.round(tot * 100)) : '') +
-    (tot != null && Math.abs(tot - sum) > 0.5 ? ' <b style="color:var(--r)">(مش متساويين — راجع البنود)</b>' : '');
+  const bad = norm.diff != null && Math.abs(norm.diff) > 0.05;
+  let foot = 'مجموع البنود ' + fmtExact(Math.round(norm.sum * 100)) +
+    (norm.total != null ? ' · الإجمالي المطبوع ' + fmtExact(Math.round(norm.total * 100)) : '');
+  if (norm.lineDisc > 0) foot += '<br>خصم على البنود ' + fmtExact(Math.round(norm.lineDisc * 100)) + ' اتخصم من سعر البند';
+  if (norm.globalDisc > 0) foot += '<br>خصم عام ' + fmtExact(Math.round(norm.globalDisc * 100)) + ' اتوزّع على البنود بالنسبة';
+  if (bad) foot += '<br><b style="color:var(--r)">الفرق ' + fmtExact(Math.round(Math.abs(norm.diff) * 100)) + ' — مش مطابق للمطبوع، راجع البنود قبل الحفظ</b>';
+  $('#rcptFoot').innerHTML = foot;
+  const saveBtn = $('#rcptSave');
+  if (saveBtn) {
+    saveBtn.disabled = bad;
+    saveBtn.style.opacity = bad ? '.55' : '';
+    saveBtn.textContent = bad ? 'راجع الفرق الأول' : 'حفظ البنود';
+  }
   $('#rcptSheet').classList.add('show');
 }
 
@@ -5440,7 +5530,14 @@ async function saveTx() {
   const catObj = fam.cats.find(c => c.id === $('#f-cat').value);
   const catOverride = $('#f-cat').value===VOICE_ONE_OFF ? editVoiceNames?.category || '' : '';
   const subOverride = $('#f-sub').value===VOICE_ONE_OFF ? editVoiceNames?.item || '' : '';
-  const subName = subOverride || $('#f-sub').value || 'أخرى';
+  let subName = subOverride || $('#f-sub').value || 'أخرى';
+  if (subName === '__new') {
+    const typed = (($('#f-sub-new') && $('#f-sub-new').value) || '').trim();
+    if (!typed) { toast('اكتب اسم البند الجديد الأول', 'err'); return; }
+    const catForSub = activeFamily().cats.find(c => c.id === $('#f-cat').value);
+    subName = (await addSubToFamily(catForSub, typed)) || typed;
+    subNewDraft('');
+  }
   // البند لازم يتبعت للسحابة بمعرّفه مش باسمه. من غيره بيرجع «أخرى» في السجل
   const subObj = (catObj && Array.isArray(catObj.subList))
     ? catObj.subList.find(s => s.name === subName && s.id) : null;
@@ -6419,6 +6516,23 @@ document.addEventListener('input', e => {
   if (subItem) subItem.subOverride = e.target.value;
 });
 $('#f-src').onchange = () => syncSalUi();
+$('#f-sub').addEventListener('change', () => syncSubNewUi());
+document.addEventListener('input', e => { if (e.target && e.target.id === 'f-sub-new') subNewDraft(e.target.value); });
+$('#f-sub-add').onclick = async () => {
+  const inp = $('#f-sub-new'); const v = (inp && inp.value || '').trim();
+  if (!v) { toast('اكتب اسم البند الأول', 'err'); return; }
+  const fam = activeFamily();
+  const c = fam.cats.find(x => x.id === $('#f-cat').value);
+  if (!c) { toast('اختار القسم الأول', 'err'); return; }
+  const name = await addSubToFamily(c, v);
+  if (!name) { toast('اكتب اسم البند الأول', 'err'); return; }
+  subNewDraft('');
+  if (inp) inp.value = '';
+  updateSubsSelect(name);
+  $('#f-sub').value = name;
+  syncSubNewUi();
+  toast('البند «' + name + '» اتحفظ في «' + c.name + '» — هيظهر لكل العيلة', 'ok');
+};
 $('#f-src-add').onclick = () => {
   const nw = $('#f-src-new'); const v = (nw && nw.value || '').trim();
   if (!v) { toast('اكتب اسم المصدر الأول', 'err'); return; }
