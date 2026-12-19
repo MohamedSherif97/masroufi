@@ -3099,7 +3099,13 @@ function savingsWalletP(fam) {
   const repayP = s.moves
     .filter(m => (m.kind === 'loan_repay' || m.kind === 'debt_repay') && m.date >= open.f && m.date < open.t)
     .reduce((a, m) => a + Math.max(0, Number(m.amountP) || 0), 0);
-  return incP - outP - repayP;
+  // والفلوس اللي دخلت جيبه من استلاف (من المدخرات أو دين خارجي) جزء من اللي معاه برضه.
+  // من غيرها الرصيد بيفضل سالب بعد الاستلاف، فالسداد بيتحسب على الفاضي والباقي عليه
+  // بيفضل معلّق بعد ما المرتب ينزل (كان بيظهر «متسلف 300» وهو معاه فلوس تسدد).
+  const borrowedP = s.moves
+    .filter(m => (m.kind === 'loan_out' || m.kind === 'debt_out') && m.date >= open.f && m.date < open.t)
+    .reduce((a, m) => a + Math.abs(Number(m.amountP) || 0), 0);
+  return incP - outP - repayP + borrowedP;
 }
 async function savingsReconcile(fam) {
   const s = savingsOf(fam);
