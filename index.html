@@ -330,7 +330,8 @@ nav b{font-size:20px;font-weight:400;line-height:1.1}
 #micTranscript{margin-top:4px;max-height:3.4em;overflow:auto;overflow-wrap:anywhere;line-height:1.4}
 #sheet .pan{background:var(--card);width:100%;max-width:560px;border-radius:24px 24px 0 0;padding:18px 16px calc(18px + env(safe-area-inset-bottom,0px));max-height:92vh;overflow:auto}
 #rcptSheet,#salSheet,#rcptPrivacy{position:fixed;inset:0;background:rgba(0,0,0,.52);display:none;align-items:flex-end;justify-content:center;z-index:40}
-#rcptSheet.show,#salSheet.show,#rcptPrivacy.show{display:flex}
+#quickAdd{position:fixed;inset:0;background:rgba(0,0,0,.52);display:none;align-items:flex-end;justify-content:center;z-index:70}
+#rcptSheet.show,#salSheet.show,#rcptPrivacy.show,#quickAdd.show{display:flex}
 #rcptSheet .pan,#salSheet .pan,#rcptPrivacy .pan{background:var(--card);width:100%;max-width:560px;border-radius:24px 24px 0 0;padding:18px 16px calc(18px + env(safe-area-inset-bottom,0px));max-height:92vh;overflow:auto}
 #rcptRows .rrow{display:flex;gap:6px;align-items:center;padding:7px 0;border-bottom:1px solid var(--line)}
 #rcptRows .rrow input[type=text]{flex:1;min-width:0}
@@ -1717,7 +1718,7 @@ async function importApply() {
   const memIds = new Set((fam.members || []).map(m => m.id));
   const jobs = [];
   (plan.cats || []).forEach(c => {
-    jobs.push({ table: 'categories', payload: { id: c.id, family_id: fam.id, name: c.name, is_archived: !!c.archived, created_by: uid, updated_by: uid } });
+    jobs.push({ table: 'categories', payload: { id: c.id, family_id: fam.id, name: c.name, is_archived: !!c.archived, created_by: uid } });
     (c.subList || []).forEach(sb2 => { if (sb2 && sb2.id) jobs.push({ table: 'subcategories', payload: { id: sb2.id, family_id: fam.id, category_id: c.id, name: sb2.name, is_archived: false } }); });
   });
   // قرار محمد: مفيش حركة بتاريخ مستقبل ولا بتاريخ غير صحيح — بنتخطاها في الاستيراد كمان
@@ -4589,7 +4590,7 @@ function voiceCardHtml() {
     const subExtra = it.subOverride ? `<option value="${VOICE_ONE_OFF}"${!it.subName?' selected':''}>${esc(it.subOverride)} (مقترح)</option>` : '';
     const catEdit = it.catOverride && !it.catId ? `<label for="vi-cat-name-${i}">قسم مقترح من التحليل — للحركة دي بس (مش هيتضاف لقايمة الأقسام)</label><input id="vi-cat-name-${i}" data-vcatname="${i}" maxlength="60" value="${esc(it.catOverride)}">` : '';
     const subEdit = it.subOverride && !it.subName ? `<label for="vi-sub-name-${i}">بند مقترح من التحليل — للحركة دي بس (مش هيتضاف للقايمة)</label><input id="vi-sub-name-${i}" data-vsubname="${i}" maxlength="60" value="${esc(it.subOverride)}">` : '';
-    return `<div style="border-top:1px solid var(--line);padding:10px 0"><div class="mut" style="margin-bottom:6px">${head}</div><div class="row voice-review-row"><input aria-label="المبلغ" id="vi-amt-${i}" data-vamt="${i}" type="text" inputmode="decimal" data-money value="${it.amountP ? num(fromPiasters(it.amountP)) : ''}" placeholder="المبلغ"><select aria-label="القسم" id="vi-cat-${i}" data-vcat="${i}">${it.catId || it.catOverride ? '' : '<option value="" selected>اختار القسم</option>'}${catExtra}${cats.map(c => `<option value="${esc(c.id)}"${c.id === it.catId ? ' selected' : ''}>${esc(c.name)}</option>`).join('')}</select><select aria-label="البند" id="vi-sub-${i}" data-vsub="${i}"><option value=""${it.subName ? '' : ' selected'}>اختار البند</option>${subExtra}${subs.map(s => `<option value="${esc(s)}"${s === it.subName ? ' selected' : ''}>${esc(s)}</option>`).join('')}</select></div>${catEdit}${subEdit}<label class="mut" for="vi-note-${i}">ملاحظة</label><input id="vi-note-${i}" data-vnote="${i}" maxlength="120" value="${esc(it.note)}" placeholder="تفاصيل الحركة"><label class="mut" for="vi-date-${i}">التاريخ</label><input id="vi-date-${i}" type="date" value="${it.date || voiceDate || ''}"></div>`;
+    return `<div style="border-top:1px solid var(--line);padding:10px 0"><div class="mut" style="margin-bottom:6px">${head}</div><div class="row voice-review-row"><input aria-label="المبلغ" id="vi-amt-${i}" data-vamt="${i}" type="text" inputmode="decimal" data-money value="${it.amountP ? num(fromPiasters(it.amountP)) : ''}" placeholder="المبلغ"><select aria-label="القسم" id="vi-cat-${i}" data-vcat="${i}">${it.catId || it.catOverride ? '' : '<option value="" selected>اختار القسم</option>'}${catExtra}${cats.map(c => `<option value="${esc(c.id)}"${c.id === it.catId ? ' selected' : ''}>${esc(c.name)}</option>`).join('')}<option value="__new">＋ قسم جديد…</option></select><select aria-label="البند" id="vi-sub-${i}" data-vsub="${i}"><option value=""${it.subName ? '' : ' selected'}>اختار البند</option>${subExtra}${subs.map(s => `<option value="${esc(s)}"${s === it.subName ? ' selected' : ''}>${esc(s)}</option>`).join('')}<option value="__new">＋ بند جديد…</option></select></div>${catEdit}${subEdit}<label class="mut" for="vi-note-${i}">ملاحظة</label><input id="vi-note-${i}" data-vnote="${i}" maxlength="120" value="${esc(it.note)}" placeholder="تفاصيل الحركة"><label class="mut" for="vi-date-${i}">التاريخ</label><input id="vi-date-${i}" type="date" value="${it.date || voiceDate || ''}"></div>`;
   }).join('');
   return `<div class="card" id="voiceReview" tabindex="-1" style="border:2px solid var(--ac)"><h2>شوف كده صح!</h2><div class="mut" style="margin-bottom:8px">«${esc(voiceText)}» · ${voiceDate ? dl(voiceDate) : 'التاريخ مش واضح — حدده تحت'}</div>${voiceReviewStatus ? '<p class="mut" role="status" style="margin:0 0 8px">' + esc(voiceReviewStatus) + '</p>' : ''}${lines}<button type="button" class="go" id="voiceSave" style="margin-top:10px"${voiceSaving ? ' disabled' : ''}>${voiceItems.length === 1 ? 'سجّل الحركة' : 'سجّل الكل'}</button><button type="button" class="btn-sec" id="voiceCancel" style="margin-top:8px;width:100%">إلغاء</button></div>`;
 }
@@ -5391,7 +5392,7 @@ function rcptNormalizeDiscounts(data) {
 function rcptRenderReview(data) {
   const fam = activeFamily();
   const cats = fam.cats || [];
-  const opts = cats.map(c => `<option value="${esc(c.id)}">${esc(c.name)}</option>`).join('');
+  const opts = cats.map(c => `<option value="${esc(c.id)}">${esc(c.name)}</option>`).join('') + '<option value="__new">＋ قسم جديد…</option>';
   const norm = rcptNormalizeDiscounts(data);
   data.items = norm.items;
   data.rcptCheck = norm;
@@ -5403,6 +5404,7 @@ function rcptRenderReview(data) {
       <input type="text" class="rname" value="${esc(it.name || '')}" maxlength="80">
       <input type="text" class="ramt" inputmode="decimal" data-money value="${amt.toFixed(2)}">
       <select class="rcat">${opts}</select>
+      <select class="rsubsel">${(cat.subs || ['أخرى']).map(s2 => `<option value="${esc(s2)}"${s2 === (it.subcategory || '') ? ' selected' : ''}>${esc(s2)}</option>`).join('')}${(it.subcategory && !(cat.subs || []).includes(it.subcategory)) ? `<option value="${esc(it.subcategory)}" selected>${esc(it.subcategory)}</option>` : ''}<option value="__new">＋ بند جديد…</option></select>
       <input type="hidden" class="rsub" value="${esc(it.subcategory || '')}">
       <input type="hidden" class="rqty" value="${it.qty == null ? '' : it.qty}">
       <input type="hidden" class="rup" value="${it.unit_price == null ? '' : it.unit_price}">
@@ -5451,7 +5453,7 @@ async function rcptSaveItems() {
       name: (r.querySelector('.rname').value || '').trim(),
       amtP: toPiasters(numVal(r.querySelector('.ramt'))),
       catId: r.querySelector('.rcat').value,
-      sub: (r.querySelector('.rsub') || {}).value || '',
+      sub: ((r.querySelector('.rsubsel') || {}).value && r.querySelector('.rsubsel').value !== '__new') ? r.querySelector('.rsubsel').value : ((r.querySelector('.rsub') || {}).value || ''),
       qty, unitPrice: upRaw === '' ? null : Number(upRaw)
     };
   }).filter(x => x.amtP > 0);
@@ -6557,6 +6559,86 @@ document.addEventListener('input', e => {
   if (subItem) subItem.subOverride = e.target.value;
 });
 $('#f-src').onchange = () => syncSalUi();
+let qaCtx = null;
+function qaOpen(kind, onDone, catId) {
+  const box = $('#quickAdd'); if (!box) return;
+  qaCtx = { kind: kind, onDone: onDone, catId: catId || '' };
+  $('#qaTitle').textContent = kind === 'cat' ? 'قسم جديد' : 'بند جديد';
+  const inp = $('#qaInput'); inp.value = '';
+  box.classList.add('show');
+  setTimeout(() => { try { inp.focus(); } catch (_) {} }, 50);
+}
+function qaClose() { const box = $('#quickAdd'); if (box) box.classList.remove('show'); qaCtx = null; }
+document.addEventListener('click', e => { const t = e.target; if (!t || !t.id) return; if (t.id === 'qaCancel') qaClose(); else if (t.id === 'qaSave') qaSaveClick(); });
+document.addEventListener('change', e => {
+  const t = e.target;
+  if (!t || !t.dataset) return;
+  const isCat = t.dataset.vcat !== undefined, isSub = t.dataset.vsub !== undefined;
+  if (!(isCat || isSub) || t.value !== '__new') return;
+  e.stopImmediatePropagation();
+  const i = isCat ? t.dataset.vcat : t.dataset.vsub;
+  const item = (voiceItems && voiceItems[i]) || {};
+  const rowCatSel = document.getElementById('vi-cat-' + i);
+  if (isCat) {
+    const firstReal = rowCatSel ? (rowCatSel.querySelector('option:not([value="__new"])') || {}).value : '';
+    t.value = item.catId || firstReal || '';
+    qaOpen('cat', (name, id) => { item.catId = id; item.catOverride = ''; item.subName = ''; item.subOverride = ''; render(false); });
+  } else {
+    t.value = item.subName || '';
+    const catId = (rowCatSel && rowCatSel.value && rowCatSel.value !== '__new') ? rowCatSel.value : (item.catId || '');
+    qaOpen('sub', (name) => { item.subName = name; item.subOverride = ''; render(false); }, catId);
+  }
+}, true);
+document.addEventListener('change', e => {
+  const t = e.target; if (!t || !t.classList) return;
+  const row = t.closest('#rcptRows .rrow'); if (!row) return;
+  const fam = activeFamily();
+  if (t.classList.contains('rcat') && t.value === '__new') {
+    const firstReal = (t.querySelector('option:not([value="__new"])') || {}).value || '';
+    t.value = firstReal;
+    qaOpen('cat', (name, id) => {
+      document.querySelectorAll('#rcptRows .rcat').forEach(sel => {
+        if (![...sel.options].some(o => o.value === id)) sel.insertBefore(new Option(name, id), sel.querySelector('option[value="__new"]'));
+      });
+      row.querySelector('.rcat').value = id;
+      const c = fam.cats.find(x => x.id === id);
+      const subSel = row.querySelector('.rsubsel');
+      if (subSel && c) subSel.innerHTML = (c.subs || ['أخرى']).map(s2 => `<option value="${esc(s2)}">${esc(s2)}</option>`).join('') + '<option value="__new">＋ بند جديد…</option>';
+    });
+    return;
+  }
+  if (t.classList.contains('rsubsel') && t.value === '__new') {
+    const catSel = row.querySelector('.rcat');
+    const catId = catSel ? catSel.value : '';
+    t.value = (t.options.length > 1 ? t.options[0].value : 'أخرى');
+    qaOpen('sub', (name) => {
+      const sel = row.querySelector('.rsubsel');
+      if (sel && ![...sel.options].some(o => o.value === name)) sel.insertBefore(new Option(name, name), sel.querySelector('option[value="__new"]'));
+      if (sel) sel.value = name;
+    }, catId);
+  }
+});
+async function qaSaveClick() {
+  if (!qaCtx) return;
+  const inp = $('#qaInput'); const v = (inp && inp.value || '').trim();
+  if (!v) { toast('اكتب الاسم الأول', 'err'); return; }
+  const ctx = qaCtx;
+  let name = null, newId = '';
+  if (ctx.kind === 'cat') {
+    name = await addCatToFamily(v);
+    const c = activeFamily().cats.find(x => x.name === name && !x.archived);
+    newId = c ? c.id : '';
+    if (name && typeof ctx.onDone === 'function') ctx.onDone(name, newId);
+  } else {
+    const c = activeFamily().cats.find(x => x.id === ctx.catId);
+    if (!c) { toast('اختار القسم الأول', 'err'); return; }
+    name = await addSubToFamily(c, v);
+    if (name && typeof ctx.onDone === 'function') ctx.onDone(name, c.id);
+  }
+  if (!name) { toast('مش قادر أحفظ الاسم ده', 'err'); return; }
+  qaClose();
+  toast((ctx.kind === 'cat' ? 'القسم «' : 'البند «') + name + '» اتحفظ — هيظهر لكل العيلة', 'ok');
+};
 $('#f-cat').addEventListener('change', () => syncCatNewUi());
 document.addEventListener('input', e => { if (e.target && e.target.id === 'f-cat-new') catNewDraft(e.target.value); });
 $('#f-cat-add').onclick = async () => {
@@ -6714,6 +6796,17 @@ function ownerNameOf(fam) {
     <div class="mut" style="font-size:12.5px;margin-bottom:8px">دي المتكررة اللي عليك. اللي دفعته بيتحسب مصروف وبيختفي من القايمة لحد الشهر الجاي، واللي مش عايزه بيتوقف خالص.</div>
     <div id="salRows"></div>
     <button type="button" class="btn-sec" id="salDone" style="margin-top:10px;width:100%">تمام، بعدين</button>
+  </div>
+</div>
+<div id="quickAdd" role="dialog" aria-modal="true" aria-labelledby="qaTitle">
+  <div class="pan">
+    <h2 id="qaTitle" style="margin:0 0 10px">قسم جديد</h2>
+    <input id="qaInput" maxlength="40" placeholder="الاسم" autocomplete="off">
+    <div style="display:flex;gap:8px;margin-top:10px">
+      <button type="button" class="go" id="qaSave" style="flex:1">حفظ</button>
+      <button type="button" class="btn-sec" id="qaCancel" style="flex:1">إلغاء</button>
+    </div>
+    <div class="mut" style="margin-top:8px;font-size:12px">هيتحفظ للعيلة كلها ويظهر على كل الأجهزة.</div>
   </div>
 </div>
 <div id="rcptPrivacy" role="dialog" aria-modal="true" aria-labelledby="rcptPrivTitle">
