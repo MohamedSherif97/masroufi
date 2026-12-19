@@ -3462,7 +3462,8 @@ function vSavings(fam, items) {
         <div style="font-weight:800;font-size:16px;margin-top:2px;color:#7CF7B0">${fmtExact(t.otherP)}</div>
       </div>` : ''}
     </div>
-    ${gMove ? `<div style="margin-top:8px;background:rgba(255,255,255,.12);border-radius:12px;padding:8px 10px;display:flex;justify-content:space-between;align-items:center"><span style="font-size:12.5px">🤝 قبض جمعية · ${esc(dl(gMove.date))}</span><b style="color:#7CF7B0">+${fmtExact(Number(gMove.amountP) || 0)}</b></div>` : ''}
+        <div style="font-size:11px;opacity:.85;margin-top:8px;line-height:1.6">«المرتب» = اللي فاضل من قبضك بعد المصروف واللي رجّعته للمدخرات.${salaryP <= 0 ? '<br>مفيش فاضل منه دلوقتي — سجّل مرتب الشهر من + ← «دخل» ← النوع «مرتب».' : ''}</div>
+${gMove ? `<div style="margin-top:8px;background:rgba(255,255,255,.12);border-radius:12px;padding:8px 10px;display:flex;justify-content:space-between;align-items:center"><span style="font-size:12.5px">🤝 قبض جمعية · ${esc(dl(gMove.date))}</span><b style="color:#7CF7B0">+${fmtExact(Number(gMove.amountP) || 0)}</b></div>` : ''}
     ${(t.loanP > 0 || t.extP > 0) ? `<div style="display:flex;gap:8px;margin-top:8px;flex-wrap:wrap">
       ${t.loanP > 0 ? `<div style="flex:1;min-width:130px;background:rgba(255,255,255,.12);border-radius:12px;padding:8px 6px;text-align:center"><div style="font-size:11.5px;opacity:.9">متسلف (هيرجع مع المرتب)</div><div style="font-weight:800;margin-top:2px;color:#FFD36B">${fmtExact(t.loanP)}</div></div>` : ''}
       ${t.extP > 0 ? `<div style="flex:1;min-width:130px;background:rgba(255,255,255,.12);border-radius:12px;padding:8px 6px;text-align:center"><div style="font-size:11.5px;opacity:.9">دين عليّا لحد تاني</div><div style="font-weight:800;margin-top:2px;color:#FFD36B">${fmtExact(t.extP)}</div></div>` : ''}
