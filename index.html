@@ -5320,11 +5320,11 @@ function rcptHint() {
 
 async function rcptDownscale(file) {
   const bmp = await createImageBitmap(file);
-  const max = 1500, sc = Math.min(1, max / Math.max(bmp.width, bmp.height));
+  const max = 2400, sc = Math.min(1, max / Math.max(bmp.width, bmp.height));
   const c = document.createElement('canvas');
   c.width = Math.round(bmp.width * sc); c.height = Math.round(bmp.height * sc);
   c.getContext('2d').drawImage(bmp, 0, 0, c.width, c.height);
-  return c.toDataURL('image/jpeg', 0.8).split(',')[1];
+  return c.toDataURL('image/jpeg', 0.92).split(',')[1];
 }
 
 async function rcptSend(b64) {
