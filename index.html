@@ -329,9 +329,9 @@ nav b{font-size:20px;font-weight:400;line-height:1.1}
 #micPreview{margin:7px 0 0;padding:8px 10px;border:1px solid var(--line);border-radius:10px;font-size:13px}
 #micTranscript{margin-top:4px;max-height:3.4em;overflow:auto;overflow-wrap:anywhere;line-height:1.4}
 #sheet .pan{background:var(--card);width:100%;max-width:560px;border-radius:24px 24px 0 0;padding:18px 16px calc(18px + env(safe-area-inset-bottom,0px));max-height:92vh;overflow:auto}
-#rcptSheet,#salSheet{position:fixed;inset:0;background:rgba(0,0,0,.52);display:none;align-items:flex-end;justify-content:center;z-index:40}
-#rcptSheet.show,#salSheet.show{display:flex}
-#rcptSheet .pan,#salSheet .pan{background:var(--card);width:100%;max-width:560px;border-radius:24px 24px 0 0;padding:18px 16px calc(18px + env(safe-area-inset-bottom,0px));max-height:92vh;overflow:auto}
+#rcptSheet,#salSheet,#rcptPrivacy{position:fixed;inset:0;background:rgba(0,0,0,.52);display:none;align-items:flex-end;justify-content:center;z-index:40}
+#rcptSheet.show,#salSheet.show,#rcptPrivacy.show{display:flex}
+#rcptSheet .pan,#salSheet .pan,#rcptPrivacy .pan{background:var(--card);width:100%;max-width:560px;border-radius:24px 24px 0 0;padding:18px 16px calc(18px + env(safe-area-inset-bottom,0px));max-height:92vh;overflow:auto}
 #rcptRows .rrow{display:flex;gap:6px;align-items:center;padding:7px 0;border-bottom:1px solid var(--line)}
 #rcptRows .rrow input[type=text]{flex:1;min-width:0}
 #rcptRows .rrow .ramt{width:74px;text-align:left}
@@ -4912,11 +4912,17 @@ document.addEventListener('click', async e => {
 
 // ===== قراءة الفواتير من صورة (Gemini flash-lite عن طريق edge function) =====
 const RCPT_KEY = 'masroufi_receipt_used';
+// الخصوصية: صورة الفاتورة بتتبعت لخدمة ذكاء اصطناعي (Gemini عن طريق edge function) تقراها.
+// 'line' = سطر تأكيد واضح قبل ما الكاميرا تفتح | 'paid_only' = الخاصية للاشتراك المدفوع بس
+const RCPT_PRIVACY = 'line';
+const RCPT_PRIVACY_LINE = 'الصورة بتتبعت لخدمة ذكاء اصطناعي تقراها وتحوّلها بنود.';
+const RCPT_ACK_KEY = 'masroufi_rcpt_privacy_ok';
 let rcptBusy = false, rcptData = null;
 
 function rcptUsedOf(fam) {
   try { const m = JSON.parse(localStorage.getItem(RCPT_KEY) || '{}'); return Number(m[fam.id] || 0); } catch (_) { return 0; }
 }
+function rcptPrivacyOk() { try { return localStorage.getItem(RCPT_ACK_KEY) === '1'; } catch (_) { return true; } }
 function rcptSetUsed(fam, used) {
   try { const m = JSON.parse(localStorage.getItem(RCPT_KEY) || '{}'); m[fam.id] = Number(used) || 0; localStorage.setItem(RCPT_KEY, JSON.stringify(m)); } catch (_) {}
 }
@@ -4924,6 +4930,14 @@ function rcptSetUsed(fam, used) {
 function rcptHint() {
   const fam = activeFamily(); if (!fam) return;
   const el = $('#rcptHint'); if (!el) return;
+  const btn = $('#rcptBtn');
+  if (RCPT_PRIVACY === 'paid_only' && !fam.unlimitedReceipts) {
+    if (btn) btn.style.display = 'none';
+    el.hidden = false;
+    el.textContent = 'قراءة الفواتير هتتفتح قريب مع الاشتراك — دلوقتي تقدر تسجّل المصروف بإيدك عادي.';
+    return;
+  }
+  if (btn) btn.style.display = '';
   const used = rcptUsedOf(fam), left = Math.max(0, 3 - used);
   if (fam.unlimitedReceipts) { el.hidden = true; return; }
   // القفل مش «التجربة خلصت» دايماً — اللي اشتراكه خلص ليه كلام تاني
@@ -5061,7 +5075,7 @@ async function rcptSaveItems() {
 }
 
 document.addEventListener('click', async e => {
-  const el = e.target.closest ? e.target.closest('#rcptBtn,#rcptClose,#rcptCancel,#rcptSave,#rcptRows .rx') : null;
+  const el = e.target.closest ? e.target.closest('#rcptBtn,#rcptClose,#rcptCancel,#rcptSave,#rcptPrivOk,#rcptPrivNo,#rcptRows .rx') : null;
   if (!el) return;
   if (el.id === 'rcptBtn') {
     const fam = activeFamily(); if (!fam) return;
@@ -5071,8 +5085,14 @@ document.addEventListener('click', async e => {
     if (!fam.unlimitedReceipts && rcptUsedOf(fam) >= 3) {
       toast('الـ3 فواتير التجريبية خلصت — قراءة الفواتير بتتفتح بالاشتراك', 'err'); return;
     }
+    if (RCPT_PRIVACY === 'paid_only' && !fam.unlimitedReceipts) {
+      toast('قراءة الفواتير هتتفتح قريب مع الاشتراك — سجّل المصروف بإيدك دلوقتي', 'err'); return;
+    }
+    if (RCPT_PRIVACY === 'line' && !rcptPrivacyOk()) { const ps = $('#rcptPrivacy'); if (ps) ps.classList.add('show'); return; }
     $('#rcptFile').click(); return;
   }
+  if (el.id === 'rcptPrivOk') { try { localStorage.setItem(RCPT_ACK_KEY, '1'); } catch (_) {} const ps = $('#rcptPrivacy'); if (ps) ps.classList.remove('show'); $('#rcptFile').click(); return; }
+  if (el.id === 'rcptPrivNo') { const ps = $('#rcptPrivacy'); if (ps) ps.classList.remove('show'); return; }
   if (el.id === 'rcptClose' || el.id === 'rcptCancel') { $('#rcptSheet').classList.remove('show'); return; }
   if (el.id === 'rcptSave') { await rcptSaveItems(); return; }
   if (el.dataset && el.dataset.rx != null) { el.closest('.rrow').remove(); }
@@ -6185,6 +6205,14 @@ function ownerNameOf(fam) {
     <div class="mut" style="font-size:12.5px;margin-bottom:8px">دي المتكررة اللي عليك. اللي دفعته بيتحسب مصروف وبيختفي من القايمة لحد الشهر الجاي، واللي مش عايزه بيتوقف خالص.</div>
     <div id="salRows"></div>
     <button type="button" class="btn-sec" id="salDone" style="margin-top:10px;width:100%">تمام، بعدين</button>
+  </div>
+</div>
+<div id="rcptPrivacy" role="dialog" aria-modal="true" aria-labelledby="rcptPrivTitle">
+  <div class="pan">
+    <h2 id="rcptPrivTitle" style="margin:0 0 8px">قبل ما تصوّر الفاتورة</h2>
+    <p class="mut" style="line-height:1.8;margin:0 0 12px">الصورة بتتبعت لخدمة ذكاء اصطناعي تقراها وتحوّلها بنود.</p>
+    <button type="button" class="go" id="rcptPrivOk" style="width:100%">تمام، صوّر</button>
+    <button type="button" class="btn-sec" id="rcptPrivNo" style="width:100%;margin-top:8px">إلغاء</button>
   </div>
 </div>
 <div id="rcptSheet" role="dialog" aria-modal="true" aria-labelledby="rcptTitle">
