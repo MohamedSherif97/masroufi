@@ -800,7 +800,7 @@ function roMsg() {
 function readOnlyNow() { return state.mode === 'cloud' && !!subRow() && !subActive(); }
 // الأزرار اللي بتكتب في الداتا (مش تنقّل ولا إعدادات على الموبايل)
 const WRITE_BTN_IDS = new Set([
-  'save', 'saveFamNameBtn', 'addBudgetBtn', 'addDebtBtn', 'addGoalBtn', 'addRecBtn', 'budgetAdoptBtn', 'budgetSuggestSave',
+  'save', 'saveFamNameBtn', 'addBudgetBtn', 'addDebtBtn', 'addGoalBtn', 'addRecBtn', 'planAdoptBtn', 'planSaveBtn',
   'savCashSet', 'savCashYes', 'savCashUndo', 'savAddHolding', 'savAlertSave', 'savAlertClear', 'savManualPrice',
   'zakatNisabSave', 'admGenCode', 'copyInvBtn', 'voiceSave', 'importApplyBtn', 'setupAddMemBtn', 'finishSetupBtn', 'obJoinFamBtn'
 ]);
@@ -917,10 +917,11 @@ async function syncFromSupabase() {
       sb.from('debts').select('*').eq('family_id', fid),
       sb.from('savings_goals').select('*').eq('family_id', fid),
       sb.from('invitations').select('*').eq('family_id', fid),
-      sb.from('paid_obligations').select('obl_key, cycle, tx_id, meta').eq('family_id', fid)
+      sb.from('paid_obligations').select('obl_key, cycle, tx_id, meta').eq('family_id', fid),
+      sb.from('family_settings').select('plan_cfg').eq('family_id', fid).maybeSingle()
     ]), 20000);
     if (rows.some(r => r && r.error)) return syncFailed((rows.find(r => r && r.error) || {}).error);
-    const [fRes, mRes, cRes, sRes, tRes, bRes, rRes, dRes, gRes, iRes, pRes] = rows;
+    const [fRes, mRes, cRes, sRes, tRes, bRes, rRes, dRes, gRes, iRes, pRes, plRes] = rows;
     __mark('sync-rows');
     state.paidCloud = new Map(((pRes && pRes.data) || []).map(r => [fid + '|' + r.obl_key, Object.assign({ cycle: String(r.cycle || ''), txId: r.tx_id || null }, (r.meta && typeof r.meta === 'object') ? r.meta : {})]));
 
@@ -962,7 +963,8 @@ async function syncFromSupabase() {
       })),
       debts: (dRes.data || []).map(d => ({ id: d.id, direction: d.direction, person: d.person_name, totalP: d.total_piasters, paidP: d.paid_piasters, date: d.debt_date, dueDate: d.due_date, reason: d.reason || 'cash', item: d.item_desc || '', instalP: Number(d.installment_piasters) || 0, note: d.note || '' })),
       goals: (gRes.data || []).map(g => ({ id: g.id, title: g.title, targetP: g.target_piasters, savedP: g.saved_piasters, targetDate: g.target_date })),
-      invitations: (iRes.data || []).map(i => ({ id: i.id, userId: i.requester_user_id, name: i.requester_name, status: i.status }))
+      invitations: (iRes.data || []).map(i => ({ id: i.id, userId: i.requester_user_id, name: i.requester_name, status: i.status })),
+      plan: (plRes && plRes.data && plRes.data.plan_cfg) || null
     };
     // المدخرات بجدولين لوحدهم: لو لسه مش متعملين، التطبيق بيكمّل عادي من غيرها
     const loadedSav = await loadSavings(fid);
@@ -3573,58 +3575,158 @@ function vSavings(fam, items) {
   return h;
 }
 
-// ===== اقتراح ميزانية من صرف العيلة نفسه =====
-// الشرط: ٧ أيام على الأقل من أول حركة + ٢٠ حركة صرف حقيقية في آخر ٢٨ يوم. مش متحقق = مفيش اقتراح خالص.
-const BUDGET_WINDOW_DAYS = 28, BUDGET_MIN_DAYS = 7, BUDGET_MIN_TX = 20;
-function dayGapUTC(a, b) {
+// ===== خطة الشهر: تتولّد بالـ AI من أرقام العيلة الحقيقية + اعتماد + متابعة =====
+// كل رقم هنا محسوب من حركات العيلة نفسها. مفيش أي رقم ثابت.
+// نافذة الاقتراح الاحتياطي: آخر 20 يوم. شرط الكفاية: 7 أيام من أول حركة + 20 حركة صرف حقيقية.
+const PLAN_WINDOW_DAYS = 20, PLAN_MIN_DAYS = 7, PLAN_MIN_TX = 20;
+const PLAN_MONTH = () => today().slice(0, 7);
+function planDayGap(a, b) {
   const [y1, m1, d1] = a.split('-').map(Number), [y2, m2, d2] = b.split('-').map(Number);
   return Math.round((Date.UTC(y2, m2 - 1, d2) - Date.UTC(y1, m1 - 1, d1)) / 86400000);
 }
-function budgetSuggestion(fam) {
-  if (!fam) return null;
-  const tx = (fam.tx || []).filter(t => !t.deletedAt && t.type === 'out' && t.date);
-  if (tx.length < BUDGET_MIN_TX) return null;
+function planSpendWindow(fam) {
   const tod = today();
-  const firstDate = tx.map(t => t.date).sort()[0];
-  const spanDays = dayGapUTC(firstDate, tod) + 1;
-  if (spanDays < BUDGET_MIN_DAYS) return null;
-  const from = addDaysUTC(tod, -(BUDGET_WINDOW_DAYS - 1));
-  const win = tx.filter(t => t.date >= from && t.date <= tod);
-  if (win.length < BUDGET_MIN_TX) return null;
-  const covered = Math.min(BUDGET_WINDOW_DAYS, spanDays);
-  const factor = 30 / covered;
+  const allOut = (fam.tx || []).filter(t => !t.deletedAt && t.type === 'out' && t.date && t.date <= tod);
+  const first = allOut.length ? allOut.map(t => t.date).sort()[0] : null;
+  const spanDays = first ? planDayGap(first, tod) + 1 : 0;
+  const from = addDaysUTC(tod, -(PLAN_WINDOW_DAYS - 1));
+  const win = allOut.filter(t => t.date >= from);
+  const covered = Math.max(1, Math.min(PLAN_WINDOW_DAYS, spanDays || 1));
   const byCat = {};
-  win.forEach(t => { const k = t.cat || 'أخرى'; (byCat[k] = byCat[k] || { sumP: 0, n: 0 }).sumP += t.amountP; byCat[k].n++; });
-  const rows = Object.keys(byCat).map(k => ({
-    catName: k, sumP: byCat[k].sumP, n: byCat[k].n,
-    avgP: Math.round((byCat[k].sumP * factor) / 1000) * 1000
-  })).filter(r => r.avgP > 0).sort((a, b) => b.avgP - a.avgP);
+  win.forEach(t => { const k = t.cat || 'أخرى'; const o = byCat[k] || (byCat[k] = { sumP: 0, n: 0 }); o.sumP += (t.amountP || 0); o.n++; });
+  const rows = Object.keys(byCat).map(k => ({ catName: k, spentP: byCat[k].sumP, n: byCat[k].n, capP: Math.round((byCat[k].sumP * (30 / covered)) / 1000) * 1000 }))
+    .filter(r => r.capP > 0).sort((a, b) => b.capP - a.capP);
+  return { rows, covered, spanDays, n: win.length, totalOut: allOut.length, from, to: tod,
+    enough: allOut.length >= PLAN_MIN_TX && spanDays >= PLAN_MIN_DAYS && win.length >= PLAN_MIN_TX };
+}
+function planSpent30(fam) {
+  const from = addDaysUTC(today(), -29), tod = today(), m = {};
+  (fam.tx || []).filter(t => !t.deletedAt && t.type === 'out' && t.date >= from && t.date <= tod)
+    .forEach(t => { const k = t.cat || 'أخرى'; m[k] = (m[k] || 0) + (t.amountP || 0); });
+  return m;
+}
+// الدخل المتوقع: دخلك المسجل في الفترة الحالية، ولو مفيش، متوسط آخر 3 فترات فيها دخل.
+// الجمعية مش دخل شهري ثابت، فمش داخلة في التوقع.
+function planIncome(fam) {
+  const sumIn = arr => arr.filter(t => t.type === 'in' && t.src !== 'جمعية').reduce((a, t) => a + (t.amountP || 0), 0);
+  const P = periods(fam);
+  const cur = P.find(x => x.open) || P[0];
+  const curP = cur ? sumIn(itemsInPeriod(fam, cur)) : 0;
+  if (curP > 0) return { p: curP, basis: 'recorded' };
+  const prev = P.filter(x => x !== cur && x.f !== '0000-01-01').slice(0, 3).map(x => sumIn(itemsInPeriod(fam, x))).filter(v => v > 0);
+  if (prev.length) return { p: Math.round(prev.reduce((a, b) => a + b, 0) / prev.length), basis: 'history', n: prev.length };
+  return { p: 0, basis: null };
+}
+// الفترة الحالية: بدايتها ونهايتها والأيام اللي عدّت واللي اتصرف فيها
+function planCurrentPeriod(fam) {
+  const P = periods(fam);
+  const cur = P.find(x => x.open) || P[0];
+  const realStart = !!(cur && cur.f && cur.f !== '0000-01-01');
+  const startD = realStart ? cur.f : (today().slice(0, 7) + '-01');
+  const endD = cur && realStart && !cur.open ? dayBefore(cur.t) : null;
+  const elapsed = Math.max(1, planDayGap(startD, today()) + 1);
+  const days = Math.max(elapsed, endD ? planDayGap(startD, endD) + 1 : 30);
+  const items = itemsInPeriod(fam, cur);
+  const spentP = items.filter(t => t.type === 'out').reduce((a, t) => a + (t.amountP || 0), 0);
+  return { cur, items, startD, elapsed, days, spentP };
+}
+// ملخص أرقام بس للموديل — مفيش أسماء أشخاص ولا تفاصيل شخصية
+function planSummaryForAI(fam) {
+  const tod = today();
+  const tx = (fam.tx || []).filter(t => !t.deletedAt && t.date && t.date <= tod);
+  const from30 = addDaysUTC(tod, -29), from60 = addDaysUTC(tod, -59), toPrev = addDaysUTC(tod, -30);
+  const out30 = tx.filter(t => t.type === 'out' && t.date >= from30);
+  const outPrev = tx.filter(t => t.type === 'out' && t.date >= from60 && t.date <= toPrev);
+  const cats = {}, prev = {};
+  out30.forEach(t => { const k = t.cat || 'أخرى'; const o = cats[k] || (cats[k] = { sumP: 0, n: 0 }); o.sumP += (t.amountP || 0); o.n++; });
+  outPrev.forEach(t => { const k = t.cat || 'أخرى'; prev[k] = (prev[k] || 0) + (t.amountP || 0); });
+  const inc = planIncome(fam), prog = planCurrentPeriod(fam);
+  const recs = (fam.recurring || []).filter(r => r.active !== false);
+  const totalOut30 = out30.reduce((a, t) => a + (t.amountP || 0), 0);
+  return {
+    currency: 'EGP', month_days: prog.days, days_elapsed: prog.elapsed, window_days: 30,
+    income_monthly: Math.round((inc.p || 0) / 100), income_basis: inc.basis || 'none',
+    family_size: (fam.members || []).filter(m => !m.archived).length,
+    total_spent_30d: Math.round(totalOut30 / 100), daily_avg: Math.round(totalOut30 / 100 / 30),
+    categories: Object.keys(cats).map(k => ({ name: k, spent_30d: Math.round(cats[k].sumP / 100), count_30d: cats[k].n, spent_prev_30d: Math.round((prev[k] || 0) / 100) }))
+      .sort((a, b) => b.spent_30d - a.spent_30d).slice(0, 10),
+    recurring_monthly_total: Math.round(recs.reduce((a, r) => a + (r.amountP || 0), 0) / 100), recurring_count: recs.length
+  };
+}
+async function fetchAIPlan(fam) {
+  try {
+    if (!sb || state.mode !== 'cloud') return null;
+    const sess = await sb.auth.getSession();
+    const token = sess && sess.data && sess.data.session && sess.data.session.access_token;
+    if (!token) return null;
+    const ctl = new AbortController();
+    const timer = setTimeout(() => { try { ctl.abort(); } catch (_) {} }, 26000);
+    const res = await fetch(SUPABASE_URL + '/functions/v1/suggest-plan', {
+      method: 'POST', signal: ctl.signal, cache: 'no-store', redirect: 'error',
+      headers: { authorization: 'Bearer ' + token, apikey: SUPABASE_KEY, 'content-type': 'application/json' },
+      body: JSON.stringify({ summary: planSummaryForAI(fam) })
+    });
+    clearTimeout(timer);
+    if (!res.ok) return null;
+    const d = await res.json();
+    if (!d || !d.plan || !Array.isArray(d.plan.caps) || !d.plan.caps.length) return null;
+    return { model: d.model || '', plan: d.plan };
+  } catch (_) { return null; }
+}
+// بنتحقق من أرقام الموديل: قسم موجود عندنا، والسقف مش أقل من 80% من صرفه الحقيقي (خطة قابلة للتنفيذ)
+function planFromAI(fam, ai) {
+  const spent30 = planSpent30(fam);
+  const rows = [];
+  (ai.plan.caps || []).forEach(c => {
+    const name = String((c && c.name) || '').trim();
+    const cat = (fam.cats || []).find(x => x.name === name);
+    if (!cat) return;
+    let capP = Math.round((Number(c.cap) || 0) * 100);
+    if (!(capP > 0)) return;
+    const floorP = Math.round((spent30[name] || 0) * 0.8);
+    if (capP < floorP) capP = floorP;
+    capP = Math.round(capP / 5000) * 5000;
+    if (!(capP > 0)) return;
+    rows.push({ catName: name, capP, reason: String(c.reason || '').slice(0, 240) });
+  });
   if (!rows.length) return null;
-  const totalP = rows.reduce((a, r) => a + r.avgP, 0);
-  return { rows, totalP, covered, spanDays, n: win.length, from, to: tod };
+  return { month: PLAN_MONTH(), source: 'ai', model: ai.model || '', rows,
+    why: (ai.plan.why || []).slice(0, 4).map(String), steps: (ai.plan.steps || []).slice(0, 4).map(String), createdAt: Date.now() };
 }
-function reasonLine(r, sug) {
-  return 'آخر ' + num(sug.covered, 0) + ' يوم: صرفت في «' + r.catName + '» ' + fmt(r.sumP) + ' في ' + num(r.n, 0) +
-    ' حركة — المتوسط ' + fmt(r.avgP) + ' في الشهر.';
+// خطة احتياطية من غير AI: نفس الحسبة من آخر 20 يوم — المستخدم مش بيشوف رسالة فشل
+function planFromAvg(fam) {
+  const win = planSpendWindow(fam);
+  if (!win.enough || !win.rows.length) return null;
+  const rows = win.rows.map(r => ({ catName: r.catName, capP: r.capP,
+    reason: 'صرفت ' + fmt(r.spentP) + ' في آخر ' + num(win.covered, 0) + ' يوم في ' + num(r.n, 0) + ' حركة، فالسقف ' + fmt(r.capP) + '.' }));
+  return { month: PLAN_MONTH(), source: 'avg', model: '', rows, why: [], steps: [], createdAt: Date.now() };
 }
-function budgetSuggestHtml(fam) {
-  const sug = budgetSuggestion(fam);
-  if (!sug) return '';
-  if (state.budgetSuggestOff) return '';
-  const editing = !!state.budgetSuggestEdit;
-  let h = `<div class="card" style="border-right:4px solid var(--ac)"><h2>اقتراح ميزانية من صرفك</h2>
-    <div class="mut" style="line-height:1.8;margin-bottom:6px">بنيت الأرقام دي على آخر ${num(sug.covered, 0)} يوم من حركاتك (${num(sug.n, 0)} حركة صرف حقيقية، من غير المحذوف).</div>
-    <div class="li"><span class="sp"><b>ميزانية الشهر المقترحة</b></span><b>${fmt(sug.totalP)}</b></div>`;
-  if (editing) {
-    h += sug.rows.map(r => `<div class="li" style="border-top:1px solid var(--line)"><span class="sp"><b>${esc(r.catName)}</b><div class="mut">${reasonLine(r, sug)}</div></span><input data-bs-edit="${esc(r.catName)}" type="text" inputmode="decimal" data-money value="${num(r.avgP / 100, 0)}" style="max-width:120px"></div>`).join('');
-    h += `<div class="row" style="margin-top:10px"><button type="button" class="go" id="budgetSuggestSave">احفظ اللي عدّلته</button><button type="button" class="btn-sec" id="budgetSuggestCancel">إلغاء</button></div>`;
-  } else {
-    h += sug.rows.map(r => `<div class="li" style="border-top:1px solid var(--line)"><span class="sp"><b>${esc(r.catName)}</b><div class="mut">${reasonLine(r, sug)}</div></span><b>${fmt(r.avgP)}</b></div>`).join('');
-    h += `<button type="button" class="go" id="budgetAdoptBtn" style="margin-top:10px;width:100%">اعتمد الميزانية</button>
-      <button type="button" class="btn-sec" id="budgetEditBtn" style="margin-top:8px;width:100%">عدّلها الأول</button>
-      <button type="button" class="btn-sec" id="budgetSuggestLater" style="margin-top:8px;width:100%;font-size:13px">مش دلوقتي</button>`;
-  }
-  return h + `</div>`;
+async function savePlanCloud(fam, plan) {
+  if (state.mode !== 'cloud' || !sb) return;
+  try {
+    const payload = { plan_cfg: plan, updated_at: new Date().toISOString(), updated_by: state.cloudUser && state.cloudUser.id ? state.cloudUser.id : null };
+    const up = await sb.from('family_settings').update(payload).eq('family_id', fam.id).select('family_id');
+    if (up && !up.error && up.data && up.data.length) return;
+    await sb.from('family_settings').insert(Object.assign({ family_id: fam.id }, payload));
+  } catch (_) {}
+}
+function ensurePlan(fam) {
+  if (!fam) return;
+  const mk = PLAN_MONTH();
+  if (fam.plan && fam.plan.month === mk) return;
+  if (state.planLoading === mk || state.planTried === mk) return;
+  if (!planSpendWindow(fam).enough) return;
+  state.planLoading = mk;
+  render(false);
+  (async () => {
+    let plan = null;
+    const ai = await fetchAIPlan(fam);
+    if (ai) plan = planFromAI(fam, ai);
+    if (!plan) plan = planFromAvg(fam);
+    state.planLoading = null; state.planTried = mk;
+    if (plan) { fam.plan = plan; saveCache(); await savePlanCloud(fam, plan); }
+    render(false);
+  })();
 }
 async function applyBudgets(rows) {
   const fam = activeFamily(); if (!fam) return 0;
@@ -3646,6 +3748,87 @@ async function applyBudgets(rows) {
   }
   return done;
 }
+function planWhyHtml(plan) {
+  const why = (plan.why || []).filter(Boolean), steps = (plan.steps || []).filter(Boolean);
+  if (!why.length && !steps.length) return '';
+  let h = `<div style="margin-top:12px;padding-top:10px;border-top:1px solid var(--line)"><div style="font-weight:800;margin-bottom:6px">ليه الخطة دي؟</div>`;
+  if (why.length) h += why.map(w => `<div class="mut" style="line-height:1.9">· ${esc(w)}</div>`).join('');
+  if (steps.length) {
+    h += `<div style="font-weight:800;margin:10px 0 6px">خطوات عملية</div>`;
+    h += steps.map((s, i) => `<div class="mut" style="line-height:1.9">${num(i + 1, 0)}. ${esc(s)}</div>`).join('');
+  }
+  return h + `</div>`;
+}
+function planCardHtml(fam) {
+  const mk = PLAN_MONTH();
+  const budgets = fam.budgets || [];
+  const hasPlan = budgets.length > 0;
+  if (!hasPlan && state.planSkipMonth === mk) return '';
+  const inc = planIncome(fam);
+  const prog = planCurrentPeriod(fam);
+  const plan = (fam.plan && fam.plan.month === mk) ? fam.plan : null;
+  const loading = state.planLoading === mk;
+  const win = planSpendWindow(fam);
+  const editing = !!state.planEdit;
+  const showSuggest = !!plan && (!hasPlan || !!state.planSuggestOpen);
+  let h = '';
+
+  if (hasPlan) {
+    const totalP = budgets.reduce((a, b) => a + (b.limitP || 0), 0);
+    const projectedP = Math.round(prog.spentP * (prog.days / prog.elapsed));
+    h += `<div class="card" style="border-right:4px solid var(--g)"><h2>خطة الشهر شغالة</h2>
+      <div class="mut" style="line-height:1.8;margin-bottom:6px">سقف الشهر ${fmt(totalP)} · صرفت لحد دلوقتي ${fmt(prog.spentP)} في ${num(prog.elapsed, 0)} يوم من ${num(prog.days, 0)}.</div>`;
+    h += budgets.map(b => {
+      const spentP = prog.items.filter(t => t.type === 'out' && t.cat === b.catName).reduce((a, t) => a + (t.amountP || 0), 0);
+      const pct = b.limitP > 0 ? Math.round((spentP / b.limitP) * 100) : 0;
+      const cls = pct >= 90 ? 'danger' : pct >= 75 ? 'warn' : 'ok';
+      return `<div style="padding:10px 0;border-top:1px solid var(--line)"><div class="li" style="padding:0"><span class="sp"><b>${esc(b.catName)}</b> (${num(pct, 0)}%)</span><span>${fmt(spentP)} / ${fmt(b.limitP)}</span></div><div class="bar ${cls}"><i style="width:${Math.min(100, pct)}%"></i></div></div>`;
+    }).join('');
+    if (inc.p > 0) {
+      const saveP = inc.p - projectedP;
+      h += `<div class="li" style="border-top:1px solid var(--line);margin-top:6px"><span class="sp"><b>المتوقع توفيره لو كمل بنفس المعدل</b><div class="mut">لو فضل صرفك على نفس المعدل، هتوصل ${fmt(projectedP)} آخر الفترة.</div></span><b style="color:${saveP >= 0 ? 'var(--g)' : 'var(--r)'}">${saveP >= 0 ? fmt(saveP) : '−' + fmt(Math.abs(saveP))}</b></div>`;
+    } else {
+      h += `<div class="note" style="margin-top:8px">سجّل دخلك عشان نحسب هتوفر كام.</div>`;
+    }
+    if (!showSuggest) h += `<button type="button" class="btn-sec" id="planRefreshBtn" style="margin-top:10px;width:100%">حدّث الخطة من آخر بياناتي</button>`;
+    h += `</div>`;
+  }
+
+  if (loading) {
+    h += `<div class="card" style="border-right:4px solid var(--ac)"><h2>خطة الشهر</h2>
+      <div class="mut" style="line-height:1.9">بنجهّز خطتك من صرفك الحقيقي… ثواني.</div></div>`;
+  } else if (showSuggest) {
+    const totalPlanP = plan.rows.reduce((a, r) => a + r.capP, 0);
+    const saveP = inc.p > 0 ? inc.p - totalPlanP : null;
+    const spent30 = planSpent30(fam);
+    h += `<div class="card" style="border-right:4px solid var(--ac)"><h2>${hasPlan ? 'اقتراح خطة تانية' : 'خطة الشهر'}</h2>
+      <div class="mut" style="line-height:1.8;margin-bottom:6px">${plan.source === 'ai' ? 'مبنية على صرفك الحقيقي في آخر 30 يوم، ومظبوطة عشان تكون قابلة للتنفيذ.' : 'مبنية على صرفك الحقيقي في آخر ' + num(win.covered, 0) + ' يوم.'}</div>
+      <div class="li" style="border-top:1px solid var(--line)"><span class="sp"><b>الدخل المتوقع للشهر</b><div class="mut">${inc.p > 0 ? (inc.basis === 'recorded' ? 'دخلك المسجل في الفترة الحالية' : 'متوسط دخلك في آخر ' + num(inc.n, 0) + ' فترة') : 'لسه مفيش دخل مسجل'}</div></span><b>${inc.p > 0 ? fmt(inc.p) : '—'}</b></div>
+      <div class="li"><span class="sp"><b>إجمالي الخطة</b><div class="mut">مجموع سقوف ${num(plan.rows.length, 0)} قسم</div></span><b>${fmt(totalPlanP)}</b></div>`;
+    if (saveP !== null) {
+      h += `<div class="li"><span class="sp"><b>المتوقع توفيره</b><div class="mut">الدخل المتوقع ناقص إجمالي الخطة</div></span><b style="color:${saveP >= 0 ? 'var(--g)' : 'var(--r)'}">${saveP >= 0 ? fmt(saveP) : '−' + fmt(Math.abs(saveP))}</b></div>`;
+    } else {
+      h += `<div class="note" style="margin-top:8px">سجّل دخلك عشان نحسب هتوفر كام.</div>`;
+    }
+    if (editing) {
+      h += plan.rows.map(r => `<div class="li" style="border-top:1px solid var(--line)"><span class="sp"><b>${esc(r.catName)}</b><div class="mut">صرفت ${fmt(spent30[r.catName] || 0)} في آخر 30 يوم</div></span><input data-plan-edit="${esc(r.catName)}" type="text" inputmode="decimal" data-money value="${num(r.capP / 100, 0)}" style="max-width:120px"></div>`).join('');
+      h += `<div class="row" style="margin-top:10px"><button type="button" class="go" id="planSaveBtn">احفظ الخطة</button><button type="button" class="btn-sec" id="planCancelBtn">إلغاء</button></div>`;
+    } else {
+      h += plan.rows.map(r => `<div class="li" style="border-top:1px solid var(--line);align-items:flex-start"><span class="sp"><b>${esc(r.catName)}</b><div class="mut" style="line-height:1.8">صرفت ${fmt(spent30[r.catName] || 0)} في آخر 30 يوم</div>${r.reason ? `<div class="mut" style="line-height:1.8;font-size:12px">${esc(r.reason)}</div>` : ''}</span><span style="text-align:left;flex:0 0 auto"><b>${fmt(r.capP)}</b><div class="mut" style="font-size:11px">السقف</div></span></div>`).join('');
+      h += planWhyHtml(plan);
+      h += `<button type="button" class="go" id="planAdoptBtn" style="margin-top:12px;width:100%">اعتمد الخطة</button>
+        <button type="button" class="btn-sec" id="planEditBtn" style="margin-top:8px;width:100%">عدّل الخطة</button>
+        ${hasPlan ? '<button type="button" class="btn-sec" id="planSuggestClose" style="margin-top:8px;width:100%">إلغاء</button>' : '<button type="button" class="btn-sec" id="planLaterBtn" style="margin-top:8px;width:100%;font-size:13px">مش دلوقتي</button>'}`;
+    }
+    h += `</div>`;
+  } else if (!hasPlan) {
+    h += `<div class="card" style="border-right:4px solid var(--ac)"><h2>خطة الشهر</h2>
+      <div class="mut" style="line-height:1.8;margin-bottom:6px">لسه بنجمع بيانات كفاية عشان نبنيلك خطة من صرفك الحقيقي. محتاجين ${PLAN_MIN_TX} حركة صرف على الأقل خلال ${PLAN_MIN_DAYS} أيام.</div>
+      <div class="li" style="border-top:1px solid var(--line)"><span class="sp">حركات صرف مسجلة في آخر ${PLAN_WINDOW_DAYS} يوم</span><b>${num(win.n, 0)} من ${PLAN_MIN_TX}</b></div>
+      <div class="li"><span class="sp">أيام من أول حركة صرف</span><b>${num(win.spanDays, 0)} من ${PLAN_MIN_DAYS}</b></div></div>`;
+  }
+  return h;
+}
 function vPlan(fam, items) {
   // تبويبات التخطيط (ميزانيات/متكرر/ديون/أهداف) تخص التخطيط بس — مش بتظهر جوه المدخرات
   let h = planSub === 'savings' ? '' : `<div class="subtabs">
@@ -3660,7 +3843,8 @@ function vPlan(fam, items) {
 
   if (planSub === 'budgets') {
     const outs = items.filter(t => t.type === 'out');
-    h += budgetSuggestHtml(fam);
+    h += planCardHtml(fam);
+    setTimeout(() => { try { ensurePlan(fam); } catch (_) {} }, 0);
     h += `<div class="card"><h2>🎯 حط سقف لمصاريف القسم</h2>
       <div class="row"><select id="b-cat">${activeCats.map(c => `<option value="${esc(c.id)}">${esc(c.name)}</option>`).join('')}</select><input id="b-lim" type="text" inputmode="decimal" data-money placeholder="الحد الشهري (ج.م)"></div>
       <button type="button" class="go i" id="addBudgetBtn" style="margin-top:10px">حفظ السقف</button></div>`;
@@ -5834,28 +6018,37 @@ document.addEventListener('click', async e => {
     else { fam.budgets.push({ id: uuid(), catId, catName: catObj.name, limitP }); saveCache(); render(false); announceBudgetAlerts(); }
     toast('سقف «' + catObj.name + '» اتحفظ: ' + fmtExact(limitP), 'ok');
   }
-  else if (b.id === 'budgetAdoptBtn') {
-    const sug = budgetSuggestion(fam);
-    if (!sug) { toast('مفيش اقتراح دلوقتي', 'err'); return; }
-    const done = await applyBudgets(sug.rows);
-    state.budgetSuggestOff = true; saveCache(); render(false);
+  else if (b.id === 'planAdoptBtn') {
+    const plan = (fam.plan && fam.plan.month === PLAN_MONTH()) ? fam.plan : null;
+    if (!plan || !plan.rows.length) { toast('مفيش خطة جاهزة دلوقتي', 'err'); return; }
+    const totalP = plan.rows.reduce((a, r) => a + r.capP, 0);
+    const done = await applyBudgets(plan.rows.map(r => ({ catName: r.catName, avgP: r.capP })));
+    state.planEdit = false; state.planSuggestOpen = false; saveCache(); render(false);
     announceBudgetAlerts();
-    toast('اعتمدنا ميزانية ' + done + ' قسم — إجمالي ' + fmt(sug.totalP) + ' في الشهر', 'ok');
+    toast('الخطة اتعمدت: ' + done + ' قسم — سقف الشهر ' + fmt(totalP), 'ok');
   }
-  else if (b.id === 'budgetEditBtn') { state.budgetSuggestEdit = true; render(false); }
-  else if (b.id === 'budgetSuggestCancel') { state.budgetSuggestEdit = false; render(false); }
-  else if (b.id === 'budgetSuggestLater') { state.budgetSuggestOff = true; saveCache(); render(false); toast('تمام — الاقتراح موجود في «التخطيط» وقت ما تحب', 'ok'); }
-  else if (b.id === 'budgetSuggestSave') {
-    const sug = budgetSuggestion(fam); if (!sug) { render(false); return; }
-    const rows = sug.rows.map(r => {
-      const inp = document.querySelector('[data-bs-edit="' + (window.CSS && CSS.escape ? CSS.escape(r.catName) : r.catName) + '"]');
+  else if (b.id === 'planEditBtn') { state.planEdit = true; render(false); }
+  else if (b.id === 'planCancelBtn') { state.planEdit = false; render(false); }
+  else if (b.id === 'planSaveBtn') {
+    const plan = (fam.plan && fam.plan.month === PLAN_MONTH()) ? fam.plan : null;
+    if (!plan || !plan.rows.length) { render(false); return; }
+    const rows = plan.rows.map(r => {
+      const inp = document.querySelector('[data-plan-edit="' + (window.CSS && CSS.escape ? CSS.escape(r.catName) : r.catName) + '"]');
       const v = inp ? Number(String(inp.value).replace(/[^0-9.]/g, '')) : 0;
       return { catName: r.catName, avgP: Math.round(v * 100) };
     }).filter(r => r.avgP > 0);
+    if (!rows.length) { toast('اكتب سقف واحد على الأقل', 'err'); return; }
     const done = await applyBudgets(rows);
-    state.budgetSuggestEdit = false; state.budgetSuggestOff = true; saveCache(); render(false);
+    const totalP = rows.reduce((a, r) => a + r.avgP, 0);
+    state.planEdit = false; state.planSuggestOpen = false; saveCache(); render(false);
     announceBudgetAlerts();
-    toast('اتحفظ سقف ' + done + ' قسم بالأرقام اللي عدّلتها', 'ok');
+    toast('الخطة اتحفظت: ' + done + ' قسم — سقف الشهر ' + fmt(totalP), 'ok');
+  }
+  else if (b.id === 'planLaterBtn') { state.planSkipMonth = PLAN_MONTH(); state.planEdit = false; saveCache(); render(false); toast('تمام — الكارت هيرجع أول الشهر الجاي', 'ok'); }
+  else if (b.id === 'planSuggestClose') { state.planSuggestOpen = false; state.planEdit = false; render(false); }
+  else if (b.id === 'planRefreshBtn') {
+    fam.plan = null; state.planTried = null; state.planLoading = null; state.planSuggestOpen = false; state.planEdit = false;
+    saveCache(); render(false); toast('بنجهّز خطة جديدة من آخر بياناتك…', 'ok');
   }
   else if (d.raiseBudget) {
     const [bid, amtStr] = String(d.raiseBudget).split('|');
