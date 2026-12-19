@@ -5371,7 +5371,8 @@ function rcptNormalizeDiscounts(data) {
     items.push(Object.assign({}, it, { line_total: rcptRound2(rcptLineTotal(it)) }));
   });
   let sum = rcptRound2(items.reduce((a, it) => a + it.line_total, 0));
-  const tot = data.totals && data.totals.total != null ? rcptRound2(Number(data.totals.total)) : null;
+  let tot = data.totals && data.totals.total != null ? rcptRound2(Number(data.totals.total)) : null;
+  if (tot != null && !(tot > 0)) tot = null;
   // الخصم العام مابيتوزّعش على البنود: بيظهر سطر لوحده وبيتخصم من الإجمالي
   let globalDisc = 0, diff = 0;
   if (tot != null) {
