@@ -4353,7 +4353,7 @@ async function addCatToFamily(v) {
   saveCache();
   if (state.mode === 'cloud' && sb && state.cloudFamily && state.cloudUser) {
     const uid = state.cloudUser.id;
-    await cloudWriteThenSync({ table: 'categories', op: 'insert', payload: { id: id, family_id: fam.id, name: name, is_archived: false, created_by: uid, updated_by: uid } }, 'القسم اتحفظ على الموبايل وهيتـرفع لما النت يرجع');
+    await cloudWriteThenSync({ table: 'categories', op: 'insert', payload: { id: id, family_id: fam.id, name: name, is_archived: false, created_by: uid } }, 'القسم اتحفظ على الموبايل وهيتـرفع لما النت يرجع');
   }
   return name;
 }
