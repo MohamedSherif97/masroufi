@@ -3780,7 +3780,7 @@ function planCardHtml(fam) {
     const totalP = budgets.reduce((a, b) => a + (b.limitP || 0), 0);
     const projectedP = Math.round(prog.spentP * (prog.days / prog.elapsed));
     h += `<div class="card" style="border-right:4px solid var(--g)"><h2>خطة الشهر شغالة</h2>
-      <div class="mut" style="line-height:1.8;margin-bottom:6px">سقف الشهر ${fmt(totalP)} · صرفت لحد دلوقتي ${fmt(prog.spentP)} في ${num(prog.elapsed, 0)} يوم من ${num(prog.days, 0)}.</div>`;
+      <div class="mut" style="line-height:1.8;margin-bottom:6px">سقف الشهر ${fmt(totalP)} · صرفت لحد دلوقتي ${fmt(prog.spentP)} · فاضل ${num(Math.max(0, prog.days - prog.elapsed), 0)} يوم في الشهر.</div>`;
     h += budgets.map(b => {
       const spentP = prog.items.filter(t => t.type === 'out' && t.cat === b.catName).reduce((a, t) => a + (t.amountP || 0), 0);
       const pct = b.limitP > 0 ? Math.round((spentP / b.limitP) * 100) : 0;
@@ -3826,9 +3826,11 @@ function planCardHtml(fam) {
     h += `</div>`;
   } else if (!hasPlan) {
     h += `<div class="card" style="border-right:4px solid var(--ac)"><h2>خطة الشهر</h2>
-      <div class="mut" style="line-height:1.8;margin-bottom:6px">لسه بنجمع بيانات كفاية عشان نبنيلك خطة من صرفك الحقيقي. محتاجين ${PLAN_MIN_TX} حركة صرف على الأقل خلال ${PLAN_MIN_DAYS} أيام.</div>
-      <div class="li" style="border-top:1px solid var(--line)"><span class="sp">حركات صرف مسجلة في آخر ${PLAN_WINDOW_DAYS} يوم</span><b>${num(win.n, 0)} من ${PLAN_MIN_TX}</b></div>
-      <div class="li"><span class="sp">أيام من أول حركة صرف</span><b>${num(win.spanDays, 0)} من ${PLAN_MIN_DAYS}</b></div></div>`;
+      <div class="mut" style="line-height:1.8;margin-bottom:6px">لسه بنجمع بيانات كافية عشان نبنيلك خطة من صرفك الحقيقي. محتاجين ${PLAN_MIN_TX} حركة صرف على الأقل خلال ${PLAN_MIN_DAYS} أيام.</div>
+      <div class="li" style="border-top:1px solid var(--line);align-items:flex-start"><span class="sp">حركات صرف مسجلة في آخر ${PLAN_WINDOW_DAYS} يوم<div class="mut" style="font-size:12px">محتاجين ${PLAN_MIN_TX} حركة على الأقل</div></span><b>${num(win.n, 0)} ${win.n === 1 ? 'حركة' : win.n === 2 ? 'حركتين' : (win.n >= 3 && win.n <= 10) ? 'حركات' : 'حركة'}</b></div>
+      <div class="bar ok"><i style="width:${Math.min(100, Math.round((win.n / PLAN_MIN_TX) * 100))}%"></i></div>
+      <div class="li" style="align-items:flex-start"><span class="sp">أيام من أول حركة صرف<div class="mut" style="font-size:12px">محتاجين ${PLAN_MIN_DAYS} أيام على الأقل</div></span><b>${num(win.spanDays, 0)} ${win.spanDays === 1 ? 'يوم' : win.spanDays === 2 ? 'يومين' : (win.spanDays >= 3 && win.spanDays <= 10) ? 'أيام' : 'يوم'}</b></div>
+      <div class="bar ok"><i style="width:${Math.min(100, Math.round((win.spanDays / PLAN_MIN_DAYS) * 100))}%"></i></div></div>`;
   }
   return h;
 }
