@@ -1465,8 +1465,11 @@ function budgetAlertList(fam, items) {
     const level = pct >= 100 ? 100 : pct >= 90 ? 90 : pct >= 75 ? 75 : 0;
     if (!level) return;
     const leftP = Math.max(0, b.limitP - spentP);
+    const overP = spentP - b.limitP;
     const text = level === 100
-      ? `عدّيت ميزانية «${b.catName}» — صرفت ${fmt(spentP)} من ${fmt(b.limitP)} (${pct}%)`
+      ? (overP > 0
+        ? `عدّيت ميزانية «${b.catName}» — صرفت ${fmt(spentP)} من ${fmt(b.limitP)} (${pct}%)`
+        : `وصلت سقف «${b.catName}» — صرفت ${fmt(spentP)} من ${fmt(b.limitP)} بالظبط`)
       : level === 90
         ? `ميزانية «${b.catName}» على وش خلاص — استهلكت ${pct}% وفاضل ${fmt(leftP)}`
         : `استهلكت ${pct}% من ميزانية «${b.catName}» — فاضل ${fmt(leftP)}`;
@@ -3852,7 +3855,7 @@ function vPlan(fam, items) {
       const spentP = outs.filter(t => t.cat === b.catName).reduce((s, t) => s + t.amountP, 0);
       const remP = b.limitP - spentP, pct = Math.round((spentP / b.limitP) * 100);
       const cls = pct >= 90 ? 'danger' : pct >= 75 ? 'warn' : 'ok';
-      return `<div style="padding:10px 0;border-top:1px solid var(--line)"><div class="li" style="padding:0"><span class="sp"><b>${esc(b.catName)}</b> (${pct}%)</span><span>${fmt(spentP)} / ${fmt(b.limitP)}</span><button type="button" class="x" data-del-budget="${esc(b.id)}">✕</button></div><div class="bar ${cls}"><i style="width:${Math.min(100, pct)}%"></i></div><div class="mut" style="margin-top:4px">${remP >= 0 ? 'فاضل معاك: ' + fmt(remP) : 'عدّيت السقف بـ: ' + fmt(Math.abs(remP))}</div>${remP < 0 ? `<div class="mut" style="margin-top:6px;line-height:1.7">عدّيت سقف «${esc(b.catName)}» بـ ${fmt(Math.abs(remP))} الشهر ده. لو الصرف ده طبيعي عندك، تعديل السقف لـ ${fmt(Math.ceil(spentP / 1000) * 1000)} يخليه واقعي.</div><button type="button" class="btn-sec" data-raise-budget="${esc(b.id)}|${Math.ceil(spentP / 1000) * 1000}" style="margin-top:6px">عدّل السقف لـ ${fmt(Math.ceil(spentP / 1000) * 1000)}</button>` : ''}</div>`;
+      return `<div style="padding:10px 0;border-top:1px solid var(--line)"><div class="li" style="padding:0"><span class="sp"><b>${esc(b.catName)}</b> (${pct}%)</span><span>${fmt(spentP)} / ${fmt(b.limitP)}</span><button type="button" class="x" data-del-budget="${esc(b.id)}">✕</button></div><div class="bar ${cls}"><i style="width:${Math.min(100, pct)}%"></i></div><div class="mut" style="margin-top:4px">${remP > 0 ? 'فاضل معاك: ' + fmt(remP) : remP === 0 ? 'وصلت السقف بالظبط' : 'عدّيت السقف بـ: ' + fmt(Math.abs(remP))}</div>${remP < 0 ? `<div class="mut" style="margin-top:6px;line-height:1.7">عدّيت سقف «${esc(b.catName)}» بـ ${fmt(Math.abs(remP))} الشهر ده. لو الصرف ده طبيعي عندك، تعديل السقف لـ ${fmt(Math.ceil(spentP / 1000) * 1000)} يخليه واقعي.</div><button type="button" class="btn-sec" data-raise-budget="${esc(b.id)}|${Math.ceil(spentP / 1000) * 1000}" style="margin-top:6px">عدّل السقف لـ ${fmt(Math.ceil(spentP / 1000) * 1000)}</button>` : ''}</div>`;
     }).join('') + `</div>`;
   } else if (planSub === 'rec') {
     const recEditing = (fam.recurring || []).find(r => r.id === recEditId) || null;
