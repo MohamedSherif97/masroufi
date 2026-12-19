@@ -1468,11 +1468,11 @@ function budgetAlertList(fam, items) {
     const overP = spentP - b.limitP;
     const text = level === 100
       ? (overP > 0
-        ? `عدّيت ميزانية «${b.catName}» — صرفت ${fmt(spentP)} من ${fmt(b.limitP)} (${pct}%)`
-        : `وصلت سقف «${b.catName}» — صرفت ${fmt(spentP)} من ${fmt(b.limitP)} بالظبط`)
+        ? `صرفت أكتر من ميزانية «${b.catName}» — ${fmt(spentP)} من ${fmt(b.limitP)} (${pct}%)`
+        : `خلصت ميزانية «${b.catName}» بالظبط — ${fmt(spentP)} من ${fmt(b.limitP)}`)
       : level === 90
-        ? `ميزانية «${b.catName}» على وش خلاص — استهلكت ${pct}% وفاضل ${fmt(leftP)}`
-        : `استهلكت ${pct}% من ميزانية «${b.catName}» — فاضل ${fmt(leftP)}`;
+        ? `ميزانية «${b.catName}» قرّبت تخلص — صرفت ${pct}% وفاضلك ${fmt(leftP)}`
+        : `صرفت ${pct}% من ميزانية «${b.catName}» — فاضلك ${fmt(leftP)}`;
     out.push({ budgetId: b.id, catName: b.catName, level, pct, spentP, limitP: b.limitP, leftP, text });
   });
   return out.sort((a, b) => b.level - a.level);
@@ -3701,7 +3701,7 @@ function planFromAvg(fam) {
   const win = planSpendWindow(fam);
   if (!win.enough || !win.rows.length) return null;
   const rows = win.rows.map(r => ({ catName: r.catName, capP: r.capP,
-    reason: 'صرفت ' + fmt(r.spentP) + ' في آخر ' + num(win.covered, 0) + ' يوم في ' + num(r.n, 0) + ' حركة، فالسقف ' + fmt(r.capP) + '.' }));
+    reason: 'صرفت ' + fmt(r.spentP) + ' في آخر ' + num(win.covered, 0) + ' يوم على ' + num(r.n, 0) + ' مصروف، فخليت ميزانيتك ' + fmt(r.capP) + '.' }));
   return { month: PLAN_MONTH(), source: 'avg', model: '', rows, why: [], steps: [], createdAt: Date.now() };
 }
 async function savePlanCloud(fam, plan) {
@@ -3757,7 +3757,7 @@ function planWhyHtml(plan) {
   let h = `<div style="margin-top:12px;padding-top:10px;border-top:1px solid var(--line)"><div style="font-weight:800;margin-bottom:6px">ليه الخطة دي؟</div>`;
   if (why.length) h += why.map(w => `<div class="mut" style="line-height:1.9">· ${esc(w)}</div>`).join('');
   if (steps.length) {
-    h += `<div style="font-weight:800;margin:10px 0 6px">خطوات عملية</div>`;
+    h += `<div style="font-weight:800;margin:10px 0 6px">خطوات تقدري تعمليها</div>`;
     h += steps.map((s, i) => `<div class="mut" style="line-height:1.9">${num(i + 1, 0)}. ${esc(s)}</div>`).join('');
   }
   return h + `</div>`;
@@ -3779,57 +3779,57 @@ function planCardHtml(fam) {
   if (hasPlan) {
     const totalP = budgets.reduce((a, b) => a + (b.limitP || 0), 0);
     const projectedP = Math.round(prog.spentP * (prog.days / prog.elapsed));
-    h += `<div class="card" style="border-right:4px solid var(--g)"><h2>خطة الشهر شغالة</h2>
-      <div class="mut" style="line-height:1.8;margin-bottom:6px">سقف الشهر ${fmt(totalP)} · صرفت لحد دلوقتي ${fmt(prog.spentP)} · فاضل ${num(Math.max(0, prog.days - prog.elapsed), 0)} يوم في الشهر.</div>`;
+    h += `<div class="card" style="border-right:4px solid var(--g)"><h2>خطة الشهر ماشية</h2>
+      <div class="mut" style="line-height:1.8;margin-bottom:6px">خطتك للشهر ${fmt(totalP)} · صرفت لحد دلوقتي ${fmt(prog.spentP)} · فاضل ${num(Math.max(0, prog.days - prog.elapsed), 0)} يوم في الشهر.</div>`;
     h += budgets.map(b => {
       const spentP = prog.items.filter(t => t.type === 'out' && t.cat === b.catName).reduce((a, t) => a + (t.amountP || 0), 0);
       const pct = b.limitP > 0 ? Math.round((spentP / b.limitP) * 100) : 0;
       const cls = pct >= 90 ? 'danger' : pct >= 75 ? 'warn' : 'ok';
-      return `<div style="padding:10px 0;border-top:1px solid var(--line)"><div class="li" style="padding:0"><span class="sp"><b>${esc(b.catName)}</b> (${num(pct, 0)}%)</span><span>${fmt(spentP)} / ${fmt(b.limitP)}</span></div><div class="bar ${cls}"><i style="width:${Math.min(100, pct)}%"></i></div></div>`;
+      return `<div style="padding:10px 0;border-top:1px solid var(--line)"><div class="li" style="padding:0"><span class="sp"><b>${esc(b.catName)}</b><div class="mut">صرفت ${fmt(spentP)} من ${fmt(b.limitP)}</div></span><b>${num(pct, 0)}%</b></div><div class="bar ${cls}"><i style="width:${Math.min(100, pct)}%"></i></div></div>`;
     }).join('');
     if (inc.p > 0) {
       const saveP = inc.p - projectedP;
-      h += `<div class="li" style="border-top:1px solid var(--line);margin-top:6px"><span class="sp"><b>المتوقع توفيره لو كمل بنفس المعدل</b><div class="mut">لو فضل صرفك على نفس المعدل، هتوصل ${fmt(projectedP)} آخر الفترة.</div></span><b style="color:${saveP >= 0 ? 'var(--g)' : 'var(--r)'}">${saveP >= 0 ? fmt(saveP) : '−' + fmt(Math.abs(saveP))}</b></div>`;
+      h += `<div class="li" style="border-top:1px solid var(--line);margin-top:6px"><span class="sp"><b>هتوفر قد إيه لو كمّلت بنفس الصرف</b><div class="mut">لو صرفك فضل زي ما هو، هتخلص الشهر على ${fmt(projectedP)}.</div></span><b style="color:${saveP >= 0 ? 'var(--g)' : 'var(--r)'}">${saveP >= 0 ? fmt(saveP) : '−' + fmt(Math.abs(saveP))}</b></div>`;
     } else {
-      h += `<div class="note" style="margin-top:8px">سجّل دخلك عشان نحسب هتوفر كام.</div>`;
+      h += `<div class="note" style="margin-top:8px">سجّل دخلك، وبعدها نقولك هتوفر كام.</div>`;
     }
-    if (!showSuggest) h += `<button type="button" class="btn-sec" id="planRefreshBtn" style="margin-top:10px;width:100%">حدّث الخطة من آخر بياناتي</button>`;
+    if (!showSuggest) h += `<button type="button" class="btn-sec" id="planRefreshBtn" style="margin-top:10px;width:100%">اعمل خطة جديدة على آخر بياناتي</button>`;
     h += `</div>`;
   }
 
   if (loading) {
     h += `<div class="card" style="border-right:4px solid var(--ac)"><h2>خطة الشهر</h2>
-      <div class="mut" style="line-height:1.9">بنجهّز خطتك من صرفك الحقيقي… ثواني.</div></div>`;
+      <div class="mut" style="line-height:1.9">بنجهّز لك خطة على مصاريفك… ثواني.</div></div>`;
   } else if (showSuggest) {
     const totalPlanP = plan.rows.reduce((a, r) => a + r.capP, 0);
     const saveP = inc.p > 0 ? inc.p - totalPlanP : null;
     const spent30 = planSpent30(fam);
-    h += `<div class="card" style="border-right:4px solid var(--ac)"><h2>${hasPlan ? 'اقتراح خطة تانية' : 'خطة الشهر'}</h2>
-      <div class="mut" style="line-height:1.8;margin-bottom:6px">${plan.source === 'ai' ? 'مبنية على صرفك الحقيقي في آخر 30 يوم، ومظبوطة عشان تكون قابلة للتنفيذ.' : 'مبنية على صرفك الحقيقي في آخر ' + num(win.covered, 0) + ' يوم.'}</div>
-      <div class="li" style="border-top:1px solid var(--line)"><span class="sp"><b>الدخل المتوقع للشهر</b><div class="mut">${inc.p > 0 ? (inc.basis === 'recorded' ? 'دخلك المسجل في الفترة الحالية' : 'متوسط دخلك في آخر ' + num(inc.n, 0) + ' فترة') : 'لسه مفيش دخل مسجل'}</div></span><b>${inc.p > 0 ? fmt(inc.p) : '—'}</b></div>
-      <div class="li"><span class="sp"><b>إجمالي الخطة</b><div class="mut">مجموع سقوف ${num(plan.rows.length, 0)} قسم</div></span><b>${fmt(totalPlanP)}</b></div>`;
+    h += `<div class="card" style="border-right:4px solid var(--ac)"><h2>${hasPlan ? 'خطة تانية' : 'خطة الشهر'}</h2>
+      <div class="mut" style="line-height:1.8;margin-bottom:6px">${plan.source === 'ai' ? 'مبنية على اللي اتصرف فعلاً في آخر شهر، وبأرقام تقدري تنفذيها.' : 'مبنية على اللي اتصرف فعلاً في آخر ' + num(win.covered, 0) + ' يوم.'}</div>
+      <div class="li" style="border-top:1px solid var(--line)"><span class="sp"><b>دخلك في الشهر</b><div class="mut">${inc.p > 0 ? (inc.basis === 'recorded' ? 'ده اللي سجلته الشهر ده' : 'متوسط دخلك في آخر ' + num(inc.n, 0) + ' شهر') : 'لسه مسجلتش دخل'}</div></span><b>${inc.p > 0 ? fmt(inc.p) : '—'}</b></div>
+      <div class="li"><span class="sp"><b>خطتك كلها</b><div class="mut">مجموع اللي حددته لـ ${num(plan.rows.length, 0)} قسم</div></span><b>${fmt(totalPlanP)}</b></div>`;
     if (saveP !== null) {
-      h += `<div class="li"><span class="sp"><b>المتوقع توفيره</b><div class="mut">الدخل المتوقع ناقص إجمالي الخطة</div></span><b style="color:${saveP >= 0 ? 'var(--g)' : 'var(--r)'}">${saveP >= 0 ? fmt(saveP) : '−' + fmt(Math.abs(saveP))}</b></div>`;
+      h += `<div class="li"><span class="sp"><b>هتوفر قد إيه</b><div class="mut">دخلك ناقص خطتك</div></span><b style="color:${saveP >= 0 ? 'var(--g)' : 'var(--r)'}">${saveP >= 0 ? fmt(saveP) : '−' + fmt(Math.abs(saveP))}</b></div>`;
     } else {
-      h += `<div class="note" style="margin-top:8px">سجّل دخلك عشان نحسب هتوفر كام.</div>`;
+      h += `<div class="note" style="margin-top:8px">سجّل دخلك، وبعدها نقولك هتوفر كام.</div>`;
     }
     if (editing) {
       h += plan.rows.map(r => `<div class="li" style="border-top:1px solid var(--line)"><span class="sp"><b>${esc(r.catName)}</b><div class="mut">صرفت ${fmt(spent30[r.catName] || 0)} في آخر 30 يوم</div></span><input data-plan-edit="${esc(r.catName)}" type="text" inputmode="decimal" data-money value="${num(r.capP / 100, 0)}" style="max-width:120px"></div>`).join('');
-      h += `<div class="row" style="margin-top:10px"><button type="button" class="go" id="planSaveBtn">احفظ الخطة</button><button type="button" class="btn-sec" id="planCancelBtn">إلغاء</button></div>`;
+      h += `<div class="row" style="margin-top:10px"><button type="button" class="go" id="planSaveBtn">احفظ</button><button type="button" class="btn-sec" id="planCancelBtn">إلغاء</button></div>`;
     } else {
-      h += plan.rows.map(r => `<div class="li" style="border-top:1px solid var(--line);align-items:flex-start"><span class="sp"><b>${esc(r.catName)}</b><div class="mut" style="line-height:1.8">صرفت ${fmt(spent30[r.catName] || 0)} في آخر 30 يوم</div>${r.reason ? `<div class="mut" style="line-height:1.8;font-size:12px">${esc(r.reason)}</div>` : ''}</span><span style="text-align:left;flex:0 0 auto"><b>${fmt(r.capP)}</b><div class="mut" style="font-size:11px">السقف</div></span></div>`).join('');
+      h += plan.rows.map(r => `<div class="li" style="border-top:1px solid var(--line);align-items:flex-start"><span class="sp"><b>${esc(r.catName)}</b><div class="mut" style="line-height:1.8">صرفت ${fmt(spent30[r.catName] || 0)} في آخر 30 يوم</div>${r.reason ? `<div class="mut" style="line-height:1.8;font-size:12px">${esc(r.reason)}</div>` : ''}</span><span style="text-align:left;flex:0 0 auto"><b>${fmt(r.capP)}</b><div class="mut" style="font-size:11px">خطتك</div></span></div>`).join('');
       h += planWhyHtml(plan);
-      h += `<button type="button" class="go" id="planAdoptBtn" style="margin-top:12px;width:100%">اعتمد الخطة</button>
-        <button type="button" class="btn-sec" id="planEditBtn" style="margin-top:8px;width:100%">عدّل الخطة</button>
+      h += `<button type="button" class="go" id="planAdoptBtn" style="margin-top:12px;width:100%">موافق، امشي عليها</button>
+        <button type="button" class="btn-sec" id="planEditBtn" style="margin-top:8px;width:100%">عايز أعدّلها</button>
         ${hasPlan ? '<button type="button" class="btn-sec" id="planSuggestClose" style="margin-top:8px;width:100%">إلغاء</button>' : '<button type="button" class="btn-sec" id="planLaterBtn" style="margin-top:8px;width:100%;font-size:13px">مش دلوقتي</button>'}`;
     }
     h += `</div>`;
   } else if (!hasPlan) {
     h += `<div class="card" style="border-right:4px solid var(--ac)"><h2>خطة الشهر</h2>
-      <div class="mut" style="line-height:1.8;margin-bottom:6px">لسه بنجمع بيانات كافية عشان نبنيلك خطة من صرفك الحقيقي. محتاجين ${PLAN_MIN_TX} حركة صرف على الأقل خلال ${PLAN_MIN_DAYS} أيام.</div>
-      <div class="li" style="border-top:1px solid var(--line);align-items:flex-start"><span class="sp">حركات صرف مسجلة في آخر ${PLAN_WINDOW_DAYS} يوم<div class="mut" style="font-size:12px">محتاجين ${PLAN_MIN_TX} حركة على الأقل</div></span><b>${num(win.n, 0)} ${win.n === 1 ? 'حركة' : win.n === 2 ? 'حركتين' : (win.n >= 3 && win.n <= 10) ? 'حركات' : 'حركة'}</b></div>
+      <div class="mut" style="line-height:1.8;margin-bottom:6px">لسه محتاجين نشوف مصاريفك أكتر. سجّل ${PLAN_MIN_TX} مصروف على الأقل، ويكون عدّى ${PLAN_MIN_DAYS} أيام من أول واحد، وبعدها نعملك خطة على مقاسك.</div>
+      <div class="li" style="border-top:1px solid var(--line);align-items:flex-start"><span class="sp">المصاريف اللي سجلتها في آخر ${PLAN_WINDOW_DAYS} يوم<div class="mut" style="font-size:12px">محتاجين ${PLAN_MIN_TX} على الأقل</div></span><b>${num(win.n, 0)} ${win.n === 1 ? 'حركة' : win.n === 2 ? 'حركتين' : (win.n >= 3 && win.n <= 10) ? 'حركات' : 'حركة'}</b></div>
       <div class="bar ok"><i style="width:${Math.min(100, Math.round((win.n / PLAN_MIN_TX) * 100))}%"></i></div>
-      <div class="li" style="align-items:flex-start"><span class="sp">أيام من أول حركة صرف<div class="mut" style="font-size:12px">محتاجين ${PLAN_MIN_DAYS} أيام على الأقل</div></span><b>${num(win.spanDays, 0)} ${win.spanDays === 1 ? 'يوم' : win.spanDays === 2 ? 'يومين' : (win.spanDays >= 3 && win.spanDays <= 10) ? 'أيام' : 'يوم'}</b></div>
+      <div class="li" style="align-items:flex-start"><span class="sp">أيام من أول مصروف سجلته<div class="mut" style="font-size:12px">محتاجين ${PLAN_MIN_DAYS} أيام على الأقل</div></span><b>${num(win.spanDays, 0)} ${win.spanDays === 1 ? 'يوم' : win.spanDays === 2 ? 'يومين' : (win.spanDays >= 3 && win.spanDays <= 10) ? 'أيام' : 'يوم'}</b></div>
       <div class="bar ok"><i style="width:${Math.min(100, Math.round((win.spanDays / PLAN_MIN_DAYS) * 100))}%"></i></div></div>`;
   }
   return h;
@@ -3850,14 +3850,14 @@ function vPlan(fam, items) {
     const outs = items.filter(t => t.type === 'out');
     h += planCardHtml(fam);
     setTimeout(() => { try { ensurePlan(fam); } catch (_) {} }, 0);
-    h += `<div class="card"><h2>🎯 حط سقف لمصاريف القسم</h2>
-      <div class="row"><select id="b-cat">${activeCats.map(c => `<option value="${esc(c.id)}">${esc(c.name)}</option>`).join('')}</select><input id="b-lim" type="text" inputmode="decimal" data-money placeholder="الحد الشهري (ج.م)"></div>
-      <button type="button" class="go i" id="addBudgetBtn" style="margin-top:10px">حفظ السقف</button></div>`;
-    h += !(fam.budgets || []).length ? `<div class="card empty">لسه محطيتش سقف مصاريف لأي قسم.</div>` : `<div class="card"><h2>📊 متابعة الميزانيات</h2>` + fam.budgets.map(b => {
+    h += `<div class="card"><h2>🎯 حدد ميزانية لكل قسم</h2>
+      <div class="row"><select id="b-cat">${activeCats.map(c => `<option value="${esc(c.id)}">${esc(c.name)}</option>`).join('')}</select><input id="b-lim" type="text" inputmode="decimal" data-money placeholder="ميزانية الشهر (ج.م)"></div>
+      <button type="button" class="go i" id="addBudgetBtn" style="margin-top:10px">احفظ</button></div>`;
+    h += !(fam.budgets || []).length ? `<div class="card empty">لسه محددتش ميزانية لأي قسم.</div>` : `<div class="card"><h2>📊 ميزانياتك</h2>` + fam.budgets.map(b => {
       const spentP = outs.filter(t => t.cat === b.catName).reduce((s, t) => s + t.amountP, 0);
       const remP = b.limitP - spentP, pct = Math.round((spentP / b.limitP) * 100);
       const cls = pct >= 90 ? 'danger' : pct >= 75 ? 'warn' : 'ok';
-      return `<div style="padding:10px 0;border-top:1px solid var(--line)"><div class="li" style="padding:0"><span class="sp"><b>${esc(b.catName)}</b> (${pct}%)</span><span>${fmt(spentP)} / ${fmt(b.limitP)}</span><button type="button" class="x" data-del-budget="${esc(b.id)}">✕</button></div><div class="bar ${cls}"><i style="width:${Math.min(100, pct)}%"></i></div><div class="mut" style="margin-top:4px">${remP > 0 ? 'فاضل معاك: ' + fmt(remP) : remP === 0 ? 'وصلت السقف بالظبط' : 'عدّيت السقف بـ: ' + fmt(Math.abs(remP))}</div>${remP < 0 ? `<div class="mut" style="margin-top:6px;line-height:1.7">عدّيت سقف «${esc(b.catName)}» بـ ${fmt(Math.abs(remP))} الشهر ده. لو الصرف ده طبيعي عندك، تعديل السقف لـ ${fmt(Math.ceil(spentP / 1000) * 1000)} يخليه واقعي.</div><button type="button" class="btn-sec" data-raise-budget="${esc(b.id)}|${Math.ceil(spentP / 1000) * 1000}" style="margin-top:6px">عدّل السقف لـ ${fmt(Math.ceil(spentP / 1000) * 1000)}</button>` : ''}</div>`;
+      return `<div style="padding:10px 0;border-top:1px solid var(--line)"><div class="li" style="padding:0"><span class="sp"><b>${esc(b.catName)}</b> (${pct}%)</span><span>${fmt(spentP)} / ${fmt(b.limitP)}</span><button type="button" class="x" data-del-budget="${esc(b.id)}">✕</button></div><div class="bar ${cls}"><i style="width:${Math.min(100, pct)}%"></i></div><div class="mut" style="margin-top:4px">${remP > 0 ? 'فاضلك ' + fmt(remP) : remP === 0 ? 'خلصت الميزانية بالظبط' : 'صرفت أكتر من الميزانية بـ ' + fmt(Math.abs(remP))}</div>${remP < 0 ? `<div class="mut" style="margin-top:6px;line-height:1.7">صرفت أكتر من ميزانية «${esc(b.catName)}» بـ ${fmt(Math.abs(remP))} الشهر ده. لو الصرف ده طبيعي، خلّي الميزانية ${fmt(Math.ceil(spentP / 1000) * 1000)}.</div><button type="button" class="btn-sec" data-raise-budget="${esc(b.id)}|${Math.ceil(spentP / 1000) * 1000}" style="margin-top:6px">خلّيها ${fmt(Math.ceil(spentP / 1000) * 1000)}</button>` : ''}</div>`;
     }).join('') + `</div>`;
   } else if (planSub === 'rec') {
     const recEditing = (fam.recurring || []).find(r => r.id === recEditId) || null;
@@ -6009,19 +6009,19 @@ document.addEventListener('click', async e => {
   else if (b.id === 'addBudgetBtn') {
     const catId = $('#b-cat').value, catObj = fam.cats.find(c => c.id === catId), limitP = toPiasters(numVal('#b-lim'));
     if (!catObj) { toast('اختار القسم الأول', 'err'); return; }
-    if (!(limitP > 0)) { toast('اكتب سقف الميزانية الأول', 'err'); return; }
+    if (!(limitP > 0)) { toast('اكتب الميزانية الأول', 'err'); return; }
     // سقف واحد لكل قسم: لو موجود بنستبدله بدل ما نضيف صف تاني
     const existing = (fam.budgets || []).find(x => x.catId === catId);
     if (existing) {
       existing.limitP = limitP; existing.catName = catObj.name; saveCache(); render(false);
       if (state.mode === 'cloud' && sb) await cloudWriteThenSync({ table: 'budgets', op: 'update', payload: { limit_piasters: limitP }, match: [['id', existing.id]] }, 'اتحفظ على الموبايل وهيتـرفع لما النت يرجع');
       announceBudgetAlerts();
-      toast('سقف «' + catObj.name + '» اتحدّث لـ' + fmtExact(limitP), 'ok');
+      toast('ميزانية «' + catObj.name + '» بقت ' + fmtExact(limitP), 'ok');
       return;
     }
     if (state.mode === 'cloud' && sb) { const newBudgetId = uuid(); fam.budgets.push({ id: newBudgetId, catId, catName: catObj.name, limitP }); saveCache(); render(false); await cloudWriteThenSync({ table: 'budgets', op: 'insert', payload: { id: newBudgetId, family_id: fam.id, category_id: catId, limit_piasters: limitP, created_by: state.cloudUser.id } }, 'اتحفظ على الموبايل وهيتـرفع لما النت يرجع'); announceBudgetAlerts(); }
     else { fam.budgets.push({ id: uuid(), catId, catName: catObj.name, limitP }); saveCache(); render(false); announceBudgetAlerts(); }
-    toast('سقف «' + catObj.name + '» اتحفظ: ' + fmtExact(limitP), 'ok');
+    toast('ميزانية «' + catObj.name + '» اتحفظت: ' + fmtExact(limitP), 'ok');
   }
   else if (b.id === 'planAdoptBtn') {
     const plan = (fam.plan && fam.plan.month === PLAN_MONTH()) ? fam.plan : null;
@@ -6030,7 +6030,7 @@ document.addEventListener('click', async e => {
     const done = await applyBudgets(plan.rows.map(r => ({ catName: r.catName, avgP: r.capP })));
     state.planEdit = false; state.planSuggestOpen = false; saveCache(); render(false);
     announceBudgetAlerts();
-    toast('الخطة اتعمدت: ' + done + ' قسم — سقف الشهر ' + fmt(totalP), 'ok');
+    toast('تمام، ماشي على الخطة: ' + done + ' قسم — خطتك للشهر ' + fmt(totalP), 'ok');
   }
   else if (b.id === 'planEditBtn') { state.planEdit = true; render(false); }
   else if (b.id === 'planCancelBtn') { state.planEdit = false; render(false); }
@@ -6042,14 +6042,14 @@ document.addEventListener('click', async e => {
       const v = inp ? Number(String(inp.value).replace(/[^0-9.]/g, '')) : 0;
       return { catName: r.catName, avgP: Math.round(v * 100) };
     }).filter(r => r.avgP > 0);
-    if (!rows.length) { toast('اكتب سقف واحد على الأقل', 'err'); return; }
+    if (!rows.length) { toast('اكتب ميزانية واحدة على الأقل', 'err'); return; }
     const done = await applyBudgets(rows);
     const totalP = rows.reduce((a, r) => a + r.avgP, 0);
     state.planEdit = false; state.planSuggestOpen = false; saveCache(); render(false);
     announceBudgetAlerts();
-    toast('الخطة اتحفظت: ' + done + ' قسم — سقف الشهر ' + fmt(totalP), 'ok');
+    toast('تمام، الخطة اتحفظت: ' + done + ' قسم — خطتك للشهر ' + fmt(totalP), 'ok');
   }
-  else if (b.id === 'planLaterBtn') { state.planSkipMonth = PLAN_MONTH(); state.planEdit = false; saveCache(); render(false); toast('تمام — الكارت هيرجع أول الشهر الجاي', 'ok'); }
+  else if (b.id === 'planLaterBtn') { state.planSkipMonth = PLAN_MONTH(); state.planEdit = false; saveCache(); render(false); toast('تمام — هنرجعلك بالخطة أول الشهر الجاي', 'ok'); }
   else if (b.id === 'planSuggestClose') { state.planSuggestOpen = false; state.planEdit = false; render(false); }
   else if (b.id === 'planRefreshBtn') {
     fam.plan = null; state.planTried = null; state.planLoading = null; state.planSuggestOpen = false; state.planEdit = false;
@@ -6061,7 +6061,7 @@ document.addEventListener('click', async e => {
     if (bg && newP > 0) {
       bg.limitP = newP; saveCache(); render(false);
       if (state.mode === 'cloud' && sb) await cloudWriteThenSync({ table: 'budgets', op: 'update', payload: { limit_piasters: newP }, match: [['id', bid]] }, 'اتحفظ على الموبايل وهيتـرفع لما النت يرجع');
-      toast('سقف «' + bg.catName + '» بقى ' + fmtExact(newP), 'ok');
+      toast('ميزانية «' + bg.catName + '» بقت ' + fmtExact(newP), 'ok');
     }
   }
   else if (d.delBudget) {
