@@ -3807,7 +3807,7 @@ function planCardHtml(fam) {
     h += `<div class="card" style="border-right:4px solid var(--ac)"><h2>${hasPlan ? 'خطة تانية' : 'خطة الشهر'}</h2>
       <div class="mut" style="line-height:1.8;margin-bottom:6px">${plan.source === 'ai' ? 'مبنية على اللي اتصرف فعلاً في آخر شهر، وبأرقام تقدري تنفذيها.' : 'مبنية على اللي اتصرف فعلاً في آخر ' + num(win.covered, 0) + ' يوم.'}</div>
       <div class="li" style="border-top:1px solid var(--line)"><span class="sp"><b>دخلك في الشهر</b><div class="mut">${inc.p > 0 ? (inc.basis === 'recorded' ? 'ده اللي سجلته الشهر ده' : 'متوسط دخلك في آخر ' + num(inc.n, 0) + ' شهر') : 'لسه مسجلتش دخل'}</div></span><b>${inc.p > 0 ? fmt(inc.p) : '—'}</b></div>
-      <div class="li"><span class="sp"><b>خطتك كلها</b><div class="mut">مجموع اللي حددته لـ ${num(plan.rows.length, 0)} قسم</div></span><b>${fmt(totalPlanP)}</b></div>`;
+      <div class="li"><span class="sp"><b>خطتك كلها</b><div class="mut">مجموع اللي حددته لـ ${num(plan.rows.length, 0)} ${plan.rows.length === 1 ? 'قسم' : plan.rows.length === 2 ? 'قسمين' : (plan.rows.length >= 3 && plan.rows.length <= 10) ? 'أقسام' : 'قسم'}</div></span><b>${fmt(totalPlanP)}</b></div>`;
     if (saveP !== null) {
       h += `<div class="li"><span class="sp"><b>هتوفر قد إيه</b><div class="mut">دخلك ناقص خطتك</div></span><b style="color:${saveP >= 0 ? 'var(--g)' : 'var(--r)'}">${saveP >= 0 ? fmt(saveP) : '−' + fmt(Math.abs(saveP))}</b></div>`;
     } else {
@@ -3817,7 +3817,7 @@ function planCardHtml(fam) {
       h += plan.rows.map(r => `<div class="li" style="border-top:1px solid var(--line)"><span class="sp"><b>${esc(r.catName)}</b><div class="mut">صرفت ${fmt(spent30[r.catName] || 0)} في آخر 30 يوم</div></span><input data-plan-edit="${esc(r.catName)}" type="text" inputmode="decimal" data-money value="${num(r.capP / 100, 0)}" style="max-width:120px"></div>`).join('');
       h += `<div class="row" style="margin-top:10px"><button type="button" class="go" id="planSaveBtn">احفظ</button><button type="button" class="btn-sec" id="planCancelBtn">إلغاء</button></div>`;
     } else {
-      h += plan.rows.map(r => `<div class="li" style="border-top:1px solid var(--line);align-items:flex-start"><span class="sp"><b>${esc(r.catName)}</b><div class="mut" style="line-height:1.8">صرفت ${fmt(spent30[r.catName] || 0)} في آخر 30 يوم</div>${r.reason ? `<div class="mut" style="line-height:1.8;font-size:12px">${esc(r.reason)}</div>` : ''}</span><span style="text-align:left;flex:0 0 auto"><b>${fmt(r.capP)}</b><div class="mut" style="font-size:11px">خطتك</div></span></div>`).join('');
+      h += plan.rows.map(r => `<div class="li" style="border-top:1px solid var(--line);align-items:flex-start"><span class="sp"><b>${esc(r.catName)}</b><div class="mut" style="line-height:1.8${r.reason ? ';font-size:12px' : ''}">${r.reason ? esc(r.reason) : 'صرفت ' + fmt(spent30[r.catName] || 0) + ' في آخر 30 يوم'}</div></span><span style="text-align:left;flex:0 0 auto"><b>${fmt(r.capP)}</b><div class="mut" style="font-size:11px">خطتك</div></span></div>`).join('');
       h += planWhyHtml(plan);
       h += `<button type="button" class="go" id="planAdoptBtn" style="margin-top:12px;width:100%">موافق، امشي عليها</button>
         <button type="button" class="btn-sec" id="planEditBtn" style="margin-top:8px;width:100%">عايز أعدّلها</button>
@@ -3826,10 +3826,10 @@ function planCardHtml(fam) {
     h += `</div>`;
   } else if (!hasPlan) {
     h += `<div class="card" style="border-right:4px solid var(--ac)"><h2>خطة الشهر</h2>
-      <div class="mut" style="line-height:1.8;margin-bottom:6px">لسه محتاجين نشوف مصاريفك أكتر. سجّل ${PLAN_MIN_TX} مصروف على الأقل، ويكون عدّى ${PLAN_MIN_DAYS} أيام من أول واحد، وبعدها نعملك خطة على مقاسك.</div>
-      <div class="li" style="border-top:1px solid var(--line);align-items:flex-start"><span class="sp">المصاريف اللي سجلتها في آخر ${PLAN_WINDOW_DAYS} يوم<div class="mut" style="font-size:12px">محتاجين ${PLAN_MIN_TX} على الأقل</div></span><b>${num(win.n, 0)} ${win.n === 1 ? 'حركة' : win.n === 2 ? 'حركتين' : (win.n >= 3 && win.n <= 10) ? 'حركات' : 'حركة'}</b></div>
+      <div class="mut" style="line-height:1.8;margin-bottom:6px">سجّل ${PLAN_MIN_TX} مصروف على الأقل، ويكون عدّى ${PLAN_MIN_DAYS} أيام من أول واحد، وبعدها نعملك خطة على مقاسك.</div>
+      <div class="li" style="border-top:1px solid var(--line);align-items:flex-start"><span class="sp">مصاريفك في آخر ${PLAN_WINDOW_DAYS} يوم<div class="mut" style="font-size:12px">محتاجين ${PLAN_MIN_TX} على الأقل</div></span><b>${num(win.n, 0)} ${win.n === 1 ? 'حركة' : win.n === 2 ? 'حركتين' : (win.n >= 3 && win.n <= 10) ? 'حركات' : 'حركة'}</b></div>
       <div class="bar ok"><i style="width:${Math.min(100, Math.round((win.n / PLAN_MIN_TX) * 100))}%"></i></div>
-      <div class="li" style="align-items:flex-start"><span class="sp">أيام من أول مصروف سجلته<div class="mut" style="font-size:12px">محتاجين ${PLAN_MIN_DAYS} أيام على الأقل</div></span><b>${num(win.spanDays, 0)} ${win.spanDays === 1 ? 'يوم' : win.spanDays === 2 ? 'يومين' : (win.spanDays >= 3 && win.spanDays <= 10) ? 'أيام' : 'يوم'}</b></div>
+      <div class="li" style="align-items:flex-start"><span class="sp">أيام من أول مصروف<div class="mut" style="font-size:12px">محتاجين ${PLAN_MIN_DAYS} أيام على الأقل</div></span><b>${num(win.spanDays, 0)} ${win.spanDays === 1 ? 'يوم' : win.spanDays === 2 ? 'يومين' : (win.spanDays >= 3 && win.spanDays <= 10) ? 'أيام' : 'يوم'}</b></div>
       <div class="bar ok"><i style="width:${Math.min(100, Math.round((win.spanDays / PLAN_MIN_DAYS) * 100))}%"></i></div></div>`;
   }
   return h;
