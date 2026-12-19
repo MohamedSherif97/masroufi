@@ -403,7 +403,7 @@ nav button.has-alert .ndot{display:block;background:var(--r)}
   <button type="button" data-t="plan"><b>🎯</b>التخطيط<i class="ndot"></i></button>
   <button type="button" id="fab" aria-label="سجل حركة جديدة">+</button>
   <button type="button" data-t="sav"><b>💰</b>المدخرات</button>
-  <button type="button" data-t="more"><b>☰</b>المزيد</button>
+  <button type="button" data-t="more"><b>☰</b>المزيد<i class="ndot"></i></button>
 </nav>
 
 <div id="installBanner" role="region" aria-label="تثبيت التطبيق">
@@ -3735,7 +3735,17 @@ function vMore(fam, p, P, items) {
   }</div>${state.isAdmin ? '' : '<button type="button" class="btn-sec" id="contactUsBtn" style="width:100%;margin-top:8px">💬 تواصل معنا على واتساب</button>'}</div>`;
   // كارت الاشتراك لكل عضو في العائلة — أي حد يطلب أو يفعّل، التفعائلة بيغطي العائلة كلها
   if (state.isAdmin && moreSub === 'admin') return h + vAdminCard();
-  if (state.mode === 'cloud') h += vSubCard(fam);
+  // لوحة الاشتراك بقت آخر حاجة في التبويب — أول حاجة العميل يشوفها حسابه وعيلته
+  const subHtml = state.mode === 'cloud' ? vSubCard(fam) : '';
+  // طلبات الانضمام فوق كل حاجة — صاحب العيلة لازم يشوف إن حد مستني
+  if (state.mode === 'cloud' && isOwner()) {
+    const pendTop = (fam.invitations || []).filter(i => i.status === 'pending');
+    if (pendTop.length) {
+      h += `<div class="card" style="border-right:4px solid var(--w)"><h2>🔔 ${pendTop.length === 1 ? 'حد مستني موافقتك' : pendTop.length + ' طلبات انضمام مستنية'}</h2>
+        ${pendTop.map(inv => `<div class="li"><span class="sp"><b>${esc(inv.name)}</b></span><button type="button" class="btn-ok" data-inv-ok="${esc(inv.id)}">اقبل</button><button type="button" class="btn-no" data-inv-no="${esc(inv.id)}">ارفض</button></div>`).join('')}
+        <div class="mut" style="margin-top:6px">لما تقبل، هيشوف عيلتك وبياناتها على حسابه.</div></div>`;
+    }
+  }
 
   if (moreSub === 'reports') {
     const repItems = reportMode === 'period' ? items : fam.tx.filter(t => !t.deletedAt);
@@ -3771,7 +3781,7 @@ function vMore(fam, p, P, items) {
         ${moveRows.length ? `<tr><td colspan="2" style="padding-top:14px;font-weight:800">حركات تانية (مش مصاريف)</td></tr>` + moveRows.map(r => `<tr><td>${esc(r.label)} (${num(r.count, 0)})</td><td style="color:${r.totalP < 0 ? 'var(--r)' : 'var(--g)'};font-weight:700">${r.totalP < 0 ? '−' + fmtExact(Math.abs(r.totalP)) : '+' + fmtExact(r.totalP)}</td></tr>`).join('') : ''}
         ${holdList.length ? `<tr><td>حيازات مضافة (${num(holdList.length, 0)})</td><td>${fmtExact(holdValP)}</td></tr>` : ''}
       </tbody></table>
-      <div class="mut" style="margin-top:8px;line-height:1.7">السلف وردّها وأقساط الدين وتعديل السيولة تحويلات — مش مصاريف حقيقية، فمش داخلة في «إجمالي اللي اتصرف» ولا في الصافي، وبتظهر بأرقامها لوحدها.</div></div>`;
+      <div class="mut" style="margin-top:8px;line-height:1.7">السلف وردّها وأقساط الدين وتعديل السيولة تحويلات — مش مصاريف حقيقية، فمش داخلة في «إجمالي اللي اتصرف» ولا في الصافي، وبتظهر بأرقامها لوحدها.</div></div>` + subHtml;
   }
 
   if (moreSub === 'fam') {
@@ -3782,7 +3792,7 @@ function vMore(fam, p, P, items) {
         ${state.mode === 'cloud' ? `<button type="button" class="btn-sec" id="logoutBtn">تسجيل الخروج</button>` : `<button type="button" class="btn-sec" id="goCloudBtn">دخول بحسابك</button>`}
       </div></div>
       <div class="card"><h2>🔗 كود دعوة العائلة: ${esc(fam.inviteCode)}</h2><button type="button" class="btn-sec" id="copyInvBtn">انسخ الكود</button></div>
-      ${owner ? `<div class="card"><h2>🔔 طلبات الانضمام (${pendingInvs.length})</h2>${!pendingInvs.length ? `<div class="mut">مفيش طلبات مستنية موافقتك دلوقتي.</div>` : pendingInvs.map(inv => `<div class="li"><span class="sp"><b>${esc(inv.name)}</b></span><button type="button" class="btn-ok" data-inv-ok="${esc(inv.id)}">اقبل</button><button type="button" class="btn-no" data-inv-no="${esc(inv.id)}">ارفض</button></div>`).join('')}</div>` : ''}`;
+      ${owner ? `<div class="card"><h2>🔔 طلبات الانضمام</h2><div class="mut">${pendingInvs.length ? 'فيه ' + pendingInvs.length + ' طلب مستني فوق في أول الصفحة.' : 'مفيش طلبات مستنية موافقتك دلوقتي.'}</div></div>` : ''}` + subHtml;
   }
 
   const owner = isOwner(), activeCats = fam.cats.filter(c => !c.archived);
@@ -3846,7 +3856,7 @@ function vMore(fam, p, P, items) {
     h += `<div class="card"><div class="li" style="padding-top:0"><h2 class="sp" style="margin:0">${esc(c.name)}</h2><button type="button" class="x" data-arch-cat="${esc(c.id)}">🗑</button></div><div>${c.subs.map((s, si) => `<span class="chip">${esc(s)}<button type="button" class="x" data-ds="${esc(c.id)}|${si}">✕</button></span>`).join('')}</div><div class="add"><input id="ns-${esc(c.id)}" placeholder="بند جديد"><button type="button" data-as="${esc(c.id)}">إضافة</button></div></div>`;
   });
   h += `<div class="card"><h2>➕ قسم جديد</h2><div class="add" style="margin:0"><input id="nc" placeholder="مثلاً: الأقساط"><button type="button" data-ac>إضافة</button></div></div>`;
-  return h;
+  return h + subHtml;
 }
 
 function render(preserveInput) {
@@ -3911,6 +3921,12 @@ function renderInner(preserveInput) {
   document.querySelectorAll('nav [data-t]').forEach(b => b.classList.toggle('on', b.dataset.t === tab || (b.dataset.t === 'sav' && tab === 'plan' && planSub === 'savings')));
   const planBtn = document.querySelector('nav [data-t="plan"]');
   if (planBtn) planBtn.classList.toggle('has-alert', showApp && currentBudgetAlerts().length > 0);
+  const moreBtn = document.querySelector('#bottomNav [data-t="more"]');
+  if (moreBtn) {
+    const famM = activeFamily();
+    const pendM = showApp && famM && isOwner() ? (famM.invitations || []).filter(i => i.status === 'pending').length : 0;
+    moreBtn.classList.toggle('has-alert', pendM > 0);
+  }
   if (planBtn) planBtn.classList.toggle('has-rec', showApp && (dueRecurring(activeFamily()).length > 0 || recurringSoon(activeFamily()).length > 0));
 
   if (preserveInput && document.activeElement && document.activeElement.closest('#view')) return;
