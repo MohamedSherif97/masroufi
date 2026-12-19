@@ -3751,14 +3751,18 @@ async function applyBudgets(rows) {
   }
   return done;
 }
+// الموديل بيكتب الأرقام من غير فواصل (2400) — نوحدها كلها زي باقي البرنامج
+function planNumFmt(txt) {
+  return String(txt || '').replace(/(^|[^\d,.٠-٩])(\d{4,})(?![\d,.])/g, (m, pre, n) => pre + Number(n).toLocaleString('en-US'));
+}
 function planWhyHtml(plan) {
   const why = (plan.why || []).filter(Boolean), steps = (plan.steps || []).filter(Boolean);
   if (!why.length && !steps.length) return '';
   let h = `<div style="margin-top:12px;padding-top:10px;border-top:1px solid var(--line)"><div style="font-weight:800;margin-bottom:6px">ليه الخطة دي؟</div>`;
-  if (why.length) h += why.map(w => `<div class="mut" style="line-height:1.9">· ${esc(w)}</div>`).join('');
+  if (why.length) h += why.map(w => `<div class="mut" style="line-height:1.9">· ${esc(planNumFmt(w))}</div>`).join('');
   if (steps.length) {
     h += `<div style="font-weight:800;margin:10px 0 6px">خطوات تقدري تعمليها</div>`;
-    h += steps.map((s, i) => `<div class="mut" style="line-height:1.9">${num(i + 1, 0)}. ${esc(s)}</div>`).join('');
+    h += steps.map((s, i) => `<div class="mut" style="line-height:1.9">${num(i + 1, 0)}. ${esc(planNumFmt(s))}</div>`).join('');
   }
   return h + `</div>`;
 }
@@ -3789,7 +3793,7 @@ function planCardHtml(fam) {
     }).join('');
     if (inc.p > 0) {
       const saveP = inc.p - projectedP;
-      h += `<div class="li" style="border-top:1px solid var(--line);margin-top:6px"><span class="sp"><b>هتوفر قد إيه لو كمّلت بنفس الصرف</b><div class="mut">لو صرفك فضل زي ما هو، هتخلص الشهر على ${fmt(projectedP)}.</div></span><b style="color:${saveP >= 0 ? 'var(--g)' : 'var(--r)'}">${saveP >= 0 ? fmt(saveP) : '−' + fmt(Math.abs(saveP))}</b></div>`;
+      h += `<div class="li" style="border-top:1px solid var(--line);margin-top:6px"><span class="sp"><b>لو كمّلت بصرفك الحالي، هتوفر</b><div class="mut">ولو صرفك فضل زي ما هو، هتخلص الشهر على ${fmt(projectedP)}.</div></span><b style="color:${saveP >= 0 ? 'var(--g)' : 'var(--r)'}">${saveP >= 0 ? fmt(saveP) : '−' + fmt(Math.abs(saveP))}</b></div>`;
     } else {
       h += `<div class="note" style="margin-top:8px">سجّل دخلك، وبعدها نقولك هتوفر كام.</div>`;
     }
@@ -3809,7 +3813,7 @@ function planCardHtml(fam) {
       <div class="li" style="border-top:1px solid var(--line)"><span class="sp"><b>دخلك في الشهر</b><div class="mut">${inc.p > 0 ? (inc.basis === 'recorded' ? 'ده اللي سجلته الشهر ده' : 'متوسط دخلك في آخر ' + num(inc.n, 0) + ' شهر') : 'لسه مسجلتش دخل'}</div></span><b>${inc.p > 0 ? fmt(inc.p) : '—'}</b></div>
       <div class="li"><span class="sp"><b>خطتك كلها</b><div class="mut">مجموع اللي حددته لـ ${num(plan.rows.length, 0)} ${plan.rows.length === 1 ? 'قسم' : plan.rows.length === 2 ? 'قسمين' : (plan.rows.length >= 3 && plan.rows.length <= 10) ? 'أقسام' : 'قسم'}</div></span><b>${fmt(totalPlanP)}</b></div>`;
     if (saveP !== null) {
-      h += `<div class="li"><span class="sp"><b>هتوفر قد إيه</b><div class="mut">دخلك ناقص خطتك</div></span><b style="color:${saveP >= 0 ? 'var(--g)' : 'var(--r)'}">${saveP >= 0 ? fmt(saveP) : '−' + fmt(Math.abs(saveP))}</b></div>`;
+      h += `<div class="li"><span class="sp"><b>لو مشيت على الخطة، هتوفر</b><div class="mut">دخلك ناقص خطتك</div></span><b style="color:${saveP >= 0 ? 'var(--g)' : 'var(--r)'}">${saveP >= 0 ? fmt(saveP) : '−' + fmt(Math.abs(saveP))}</b></div>`;
     } else {
       h += `<div class="note" style="margin-top:8px">سجّل دخلك، وبعدها نقولك هتوفر كام.</div>`;
     }
@@ -3817,7 +3821,7 @@ function planCardHtml(fam) {
       h += plan.rows.map(r => `<div class="li" style="border-top:1px solid var(--line)"><span class="sp"><b>${esc(r.catName)}</b><div class="mut">صرفت ${fmt(spent30[r.catName] || 0)} في آخر 30 يوم</div></span><input data-plan-edit="${esc(r.catName)}" type="text" inputmode="decimal" data-money value="${num(r.capP / 100, 0)}" style="max-width:120px"></div>`).join('');
       h += `<div class="row" style="margin-top:10px"><button type="button" class="go" id="planSaveBtn">احفظ</button><button type="button" class="btn-sec" id="planCancelBtn">إلغاء</button></div>`;
     } else {
-      h += plan.rows.map(r => `<div class="li" style="border-top:1px solid var(--line);align-items:flex-start"><span class="sp"><b>${esc(r.catName)}</b><div class="mut" style="line-height:1.8${r.reason ? ';font-size:12px' : ''}">${r.reason ? esc(r.reason) : 'صرفت ' + fmt(spent30[r.catName] || 0) + ' في آخر 30 يوم'}</div></span><span style="text-align:left;flex:0 0 auto"><b>${fmt(r.capP)}</b><div class="mut" style="font-size:11px">خطتك</div></span></div>`).join('');
+      h += plan.rows.map(r => `<div class="li" style="border-top:1px solid var(--line);align-items:flex-start"><span class="sp"><b>${esc(r.catName)}</b><div class="mut" style="line-height:1.8${r.reason ? ';font-size:12px' : ''}">${r.reason ? esc(planNumFmt(r.reason)) : 'صرفت ' + fmt(spent30[r.catName] || 0) + ' في آخر 30 يوم'}</div></span><span style="text-align:left;flex:0 0 auto"><b>${fmt(r.capP)}</b><div class="mut" style="font-size:11px">خطتك</div></span></div>`).join('');
       h += planWhyHtml(plan);
       h += `<button type="button" class="go" id="planAdoptBtn" style="margin-top:12px;width:100%">موافق، امشي عليها</button>
         <button type="button" class="btn-sec" id="planEditBtn" style="margin-top:8px;width:100%">عايز أعدّلها</button>
