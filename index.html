@@ -5276,8 +5276,8 @@ const RCPT_KEY = 'masroufi_receipt_used';
 // الخصوصية: صورة الفاتورة بتتبعت لخدمة ذكاء اصطناعي (Gemini عن طريق edge function) تقراها.
 // 'line' = سطر تأكيد واضح قبل ما الكاميرا تفتح | 'paid_only' = الخاصية للاشتراك المدفوع بس
 const RCPT_PRIVACY = 'line';
-const RCPT_PRIVACY_LINE = 'الصورة بتتبعت لخدمة ذكاء اصطناعي تقراها وتحوّلها بنود.';
-const RCPT_ACK_KEY = 'masroufi_rcpt_privacy_ok';
+const RCPT_PRIVACY_LINE = 'قراءة الفواتير بالصور بتتم على خدمة Gemini من جوجل، والخطة المجانية بتسمح باستخدام الصور لتحسين الخدمة ومراجعتها بشريًا.';
+const RCPT_ACK_KEY = 'masroufi_rcpt_privacy_ok_v2';
 let rcptBusy = false, rcptData = null;
 // أنهي input هيتفتح: الكاميرا على طول، ولا المعرض
 let rcptTargetInput = '#rcptCam';
@@ -6819,9 +6819,9 @@ function ownerNameOf(fam) {
 <div id="rcptPrivacy" role="dialog" aria-modal="true" aria-labelledby="rcptPrivTitle">
   <div class="pan">
     <h2 id="rcptPrivTitle" style="margin:0 0 8px">قبل ما تصوّر الفاتورة</h2>
-    <p class="mut" style="line-height:1.8;margin:0 0 12px">الصورة بتتبعت لخدمة ذكاء اصطناعي تقراها وتحوّلها بنود.</p>
-    <button type="button" class="go" id="rcptPrivOk" style="width:100%">تمام، صوّر</button>
-    <button type="button" class="btn-sec" id="rcptPrivNo" style="width:100%;margin-top:8px">إلغاء</button>
+    <p class="mut" style="line-height:1.9;margin:0 0 12px">قراءة الفواتير بالصور بتتم على خدمة Gemini من جوجل.<br>الحساب الحالي على الخطة المجانية، والخطة دي بتسمح لجوجل تستخدم الصور لتحسين خدماتها وممكن يراجعها شخص. فمتخلّيش صور فيها بيانات حساسة زيادة عن اللازم.</p>
+    <button type="button" class="go" id="rcptPrivOk" style="width:100%">موافق، كمّل</button>
+    <button type="button" class="btn-sec" id="rcptPrivNo" style="width:100%;margin-top:8px">لأ</button>
   </div>
 </div>
 <div id="rcptSheet" role="dialog" aria-modal="true" aria-labelledby="rcptTitle">
