@@ -778,7 +778,7 @@ const ADMIN_WA = '201211464380';
 const SUB_PRICE_P = 5000;
 const SUB_TRIAL_DAYS = 14;
 // رقم الإصدار الظاهر في الإعدادات — بيتغير مع كل نشرة (قاعدة محمد: الإصدار لازم يبان في الشاشة)
-const APP_VERSION = 'v181';
+const APP_VERSION = 'v182';
 const subPriceTxt = () => toArDigits(fmtExact(SUB_PRICE_P)) + ' في الشهر';
 function subRow() { return state.sub || null; }
 function subActive() {
@@ -3481,34 +3481,35 @@ function vSavings(fam, items) {
   const frozenP = t.goldP + t.silverP;
   // «المرتب» = الفلوس اللي في إيده دلوقتي (دخل الفترة − مصروفها − السداد + اللي استلافه)
   const salaryP = Math.round(savingsWalletP(fam));
-  // إجمالي الكارت = المجمّد + البنك + المرتب
-  const grandP = t.totalP + salaryP;
+  // إجمالي الكارت = الأصول بس: المجمّد + البنك + العملات + أصول تانية.
+  // «المرتب» كاش في إيدك وهو أصلاً محسوب جوه البنك، فماينفعش يتحسب مرتين
+  const grandP = t.totalP;
   // آخر قبض جمعية — بيتعرض على الكارت نفسه عشان يبان من غير ما يفتح «آخر الحركات»
   const gMove = (s.moves || []).filter(m => m.kind === 'sweep' && /جمعية/.test(m.note || ''))
     .sort((a, b) => String(b.date || '').localeCompare(String(a.date || '')))[0] || null;
   let h = `<div class="card hero">
     <small>فلوسك المحوّشة${priceOld ? ' <span style="font-weight:700">· تقديري (بسعر قديم)</span>' : ''}</small>
-    <div style="font-size:11.5px;opacity:.85;margin-top:2px">المجمّد + اللي في البنك + المرتب اللي في إيدك</div>
+    <div style="font-size:11.5px;opacity:.85;margin-top:2px">المجمّد + اللي في البنك + أصول تانية · من غير المرتب</div>
     <div class="big" style="color:#7CF7B0">${fmtExact(grandP)}</div>
     <div style="display:flex;gap:8px;margin-top:12px;flex-wrap:wrap">
-      <div style="flex:1;min-width:96px;background:rgba(255,255,255,.16);border-radius:14px;padding:9px 8px;text-align:center">
+      <div style="flex:1;min-width:0;background:rgba(255,255,255,.16);border-radius:14px;padding:9px 6px;text-align:center">
         <div style="font-size:11.5px;opacity:.9">مجمّد</div>
-        <div style="font-weight:800;font-size:16px;margin-top:2px;color:#7CF7B0">${fmtExact(frozenP)}</div>
+        <div style="font-weight:800;font-size:14.5px;margin-top:2px;color:#7CF7B0;white-space:nowrap">${fmtExact(frozenP)}</div>
       </div>
-      <div style="flex:1;min-width:96px;background:rgba(255,255,255,.16);border-radius:14px;padding:9px 8px;text-align:center">
+      <div style="flex:1;min-width:0;background:rgba(255,255,255,.16);border-radius:14px;padding:9px 6px;text-align:center">
         <div style="font-size:11.5px;opacity:.9">البنك${t.fxP ? ' (كاش + عملات)' : ''}</div>
-        <div style="font-weight:800;font-size:16px;margin-top:2px;color:#7CF7B0">${fmtExact(t.cashP + t.fxP)}</div>
+        <div style="font-weight:800;font-size:14.5px;margin-top:2px;color:#7CF7B0;white-space:nowrap">${fmtExact(t.cashP + t.fxP)}</div>
       </div>
-      <div style="flex:1;min-width:96px;background:rgba(255,255,255,.16);border-radius:14px;padding:9px 8px;text-align:center">
+      <div style="flex:1;min-width:0;background:rgba(255,255,255,.16);border-radius:14px;padding:9px 6px;text-align:center">
         <div style="font-size:11.5px;opacity:.9">المرتب</div>
-        <div style="font-weight:800;font-size:16px;margin-top:2px;color:${salaryP < 0 ? '#FFB4B4' : '#7CF7B0'}">${fmtExact(salaryP)}</div>
+        <div style="font-weight:800;font-size:14.5px;margin-top:2px;color:${salaryP < 0 ? '#FFB4B4' : '#7CF7B0'};white-space:nowrap">${fmtExact(salaryP)}</div>
       </div>
-      ${t.otherP ? `<div style="flex:1;min-width:96px;background:rgba(255,255,255,.16);border-radius:14px;padding:9px 8px;text-align:center">
+      ${t.otherP ? `<div style="flex:1;min-width:0;background:rgba(255,255,255,.16);border-radius:14px;padding:9px 6px;text-align:center">
         <div style="font-size:11.5px;opacity:.9">أصول تانية</div>
-        <div style="font-weight:800;font-size:16px;margin-top:2px;color:#7CF7B0">${fmtExact(t.otherP)}</div>
+        <div style="font-weight:800;font-size:14.5px;margin-top:2px;color:#7CF7B0;white-space:nowrap">${fmtExact(t.otherP)}</div>
       </div>` : ''}
     </div>
-        <div style="font-size:11px;opacity:.85;margin-top:8px;line-height:1.6">«المرتب» = اللي فاضل من قبضك بعد المصروف واللي رجّعته للمدخرات.${salaryP <= 0 ? '<br>مفيش فاضل منه دلوقتي — سجّل مرتب الشهر من + ← «دخل» ← النوع «مرتب».' : ''}</div>
+        <div style="font-size:11px;opacity:.85;margin-top:8px;line-height:1.6">«المرتب» = اللي فاضل من قبضك بعد المصروف واللي رجّعته للمدخرات، وبره الإجمالي فوق عشان مايتحسبش مرتين.${salaryP <= 0 ? '<br>مفيش فاضل منه دلوقتي — سجّل مرتب الشهر من + ← «دخل» ← النوع «مرتب».' : ''}</div>
 ${gMove ? `<div style="margin-top:8px;background:rgba(255,255,255,.12);border-radius:12px;padding:8px 10px;display:flex;justify-content:space-between;align-items:center"><span style="font-size:12.5px">🤝 قبض جمعية · ${esc(dl(gMove.date))}</span><b style="color:#7CF7B0">+${fmtExact(Number(gMove.amountP) || 0)}</b></div>` : ''}
     ${(t.loanP > 0 || t.extP > 0) ? `<div style="display:flex;gap:8px;margin-top:8px;flex-wrap:wrap">
       ${t.loanP > 0 ? `<div style="flex:1;min-width:130px;background:rgba(255,255,255,.12);border-radius:12px;padding:8px 6px;text-align:center"><div style="font-size:11.5px;opacity:.9">متسلف (هيرجع مع المرتب)</div><div style="font-weight:800;margin-top:2px;color:#FFD36B">${fmtExact(t.loanP)}</div></div>` : ''}
