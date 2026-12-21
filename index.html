@@ -4793,18 +4793,16 @@ const VOICE_SERVER_CATALOG = new Map([
   ['الترفيه', ['خروجات', 'اشتراكات', 'أخرى']],
   ['أخرى', ['متفرقات']],
 ]);
+// الشجرة الحقيقية بتاعة العيلة: كل قسم وكل بنوده — مش قائمة ثابتة
+// (كانت قائمة ثابتة، فأي بند محمد يضيفه زي «لبس» مكانش بيوصل للموديل، فيخترع قسم جديد)
 function buildVoiceCatalog(fam) {
-  return [...VOICE_AI_LABELS].filter(([label]) => VOICE_SERVER_CATALOG.has(label)).flatMap(([label, items]) => {
-    const matching = (fam.cats || []).filter(c => !c.archived && normAr(c.name) === normAr(label));
-    if (matching.length !== 1) return [];
-    const cat = matching[0];
-    const allowed = VOICE_SERVER_CATALOG.get(label) || [];
-    const pairs = items.filter(item => allowed.includes(item)).flatMap(item => {
-      const matchingSubs = (cat.subs || []).filter(v => normAr(v) === normAr(item));
-      return matchingSubs.length === 1 ? [{label:item, local:matchingSubs[0]}] : [];
+  return ((fam && fam.cats) || [])
+    .filter(c => c && !c.archived && typeof c.name === 'string' && c.name.trim())
+    .slice(0, 40)
+    .map(c => {
+      const subs = (c.subs || []).filter(v => typeof v === 'string' && v.trim()).slice(0, 80);
+      return {label: c.name, id: c.id, pairs: subs.map(v => ({label: v, local: v}))};
     });
-    return [{label, id:cat.id, pairs}];
-  });
 }
 function cloudVoiceText(raw) {
   const text = String(raw || '').normalize('NFKC').replace(/[\p{Cc}\p{Cf}]/gu, ' ').replace(/\s+/g,' ').trim();
@@ -4895,7 +4893,7 @@ async function queryVoiceAI(transcript, draft) {
     if (draft.abort.signal.aborted) return {rows:null,error:'تم إلغاء طلب التحليل.'};
     if (!session?.access_token) return {rows:null,error:'جلسة الدخول غير متاحة.'};
     if (session.user?.id !== draft.userId) return {rows:null,error:'جلسة الدخول اتغيرت أثناء التحليل.'};
-    const categories = draft.catalog.slice(0, 6).map(c => ({label:c.label, items:c.pairs.map(i => i.label)}));
+    const categories = draft.catalog.map(c => ({label:c.label, items:c.pairs.map(i => i.label)}));
     const result = await fetch(SUPABASE_URL + '/functions/v1/parse-voice-v2', {
       method:'POST', signal:draft.abort.signal, cache:'no-store', redirect:'error',
       headers:{authorization:'Bearer ' + session.access_token, apikey:SUPABASE_KEY, 'content-type':'application/json'},
