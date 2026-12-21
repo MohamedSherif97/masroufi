@@ -778,7 +778,10 @@ const ADMIN_WA = '201211464380';
 const SUB_PRICE_P = 5000;
 const SUB_TRIAL_DAYS = 14;
 // رقم الإصدار الظاهر في الإعدادات — بيتغير مع كل نشرة (قاعدة محمد: الإصدار لازم يبان في الشاشة)
-const APP_VERSION = 'v184';
+const APP_VERSION = 'v185';
+// تنبيهات الميزانية مقفولة مؤقتًا بقرار ٢٢ ديسمبر ٢٠٢٦: أرقامها مضخمة لحد ما مشكلة
+// الفترات تتظبط (كل التاريخ بيتحسب على إنه الشهر الحالي). الرجوع بسطر واحد: خليها true.
+const BUDGET_ALERTS = false;
 const subPriceTxt = () => toArDigits(fmtExact(SUB_PRICE_P)) + ' في الشهر';
 function subRow() { return state.sub || null; }
 function subActive() {
@@ -2283,7 +2286,7 @@ function vSum(fam, p, P, items) {
   </div>`;
 
   // كارت المدخرات اتشال من الملخص
-  computeBudgetAlerts(fam, items).forEach(a => {
+  if (BUDGET_ALERTS) computeBudgetAlerts(fam, items).forEach(a => {
     h += `<div class="alert-banner ${a.level === 'danger' ? 'danger' : ''}">⚠️ ${esc(a.text)}</div>`;
   });
   const dueRec = (fam.recurring || []).filter(r => r.active !== false && r.nextDueDate && r.nextDueDate <= today());
