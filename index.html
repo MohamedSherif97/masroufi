@@ -1427,10 +1427,40 @@ function checkRecurringReminders() {
   });
   return fresh;
 }
+// تذكير الديون: نفس منطق المتكرر — إشعار واحد لكل دين لكل ميعاد، لما الميعاد يقرب أو يعدّي
+function checkDebtReminders() {
+  const fam = activeFamily();
+  if (!fam) return [];
+  const t = today(), horizon = addDaysUTC(t, REC_REMINDER_DAYS);
+  const due = (fam.debts || []).filter(d => d && d.dueDate && (Number(d.totalP) || 0) - (Number(d.paidP) || 0) > 0 && d.dueDate <= horizon);
+  if (!state.debtNotified) state.debtNotified = {};
+  const fresh = due.filter(d => state.debtNotified[d.id] !== d.dueDate);
+  if (!fresh.length) return [];
+  if (!('Notification' in window) || Notification.permission !== 'granted') return fresh;
+  fresh.forEach(d => { state.debtNotified[d.id] = d.dueDate; });
+  saveCache();
+  fresh.forEach(d => {
+    const rem = (Number(d.totalP) || 0) - (Number(d.paidP) || 0);
+    const left = Math.round((Date.parse(d.dueDate + 'T00:00:00Z') - Date.parse(t + 'T00:00:00Z')) / 86400000);
+    const when = left > 1 ? `ميعاده بعد ${left} يوم` : left === 1 ? 'ميعاده بكرة' : left === 0 ? 'ميعاده النهاردة' : `متأخر ${Math.abs(left)} يوم`;
+    const who = d.direction === 'borrowed' ? 'عليك لـ' : 'ليك عند';
+    try {
+      new Notification('مصروفي — دين ' + (d.person || ''), {
+        body: `${fmtExact(rem)} · ${who} ${d.person || ''} · ${when} · افتح التطبيق وسجّل دفعة`,
+        tag: 'debt-' + d.id + '-' + d.dueDate
+      });
+    } catch (_) {}
+  });
+  return fresh;
+}
+function checkAllReminders() {
+  try { checkRecurringReminders(); } catch (e) { console.error('[recurring]', e); }
+  try { checkDebtReminders(); } catch (e) { console.error('[debts]', e); }
+}
 function askNotificationPermission() {
   if (!('Notification' in window)) return;
   if (Notification.permission !== 'default') return;
-  try { Notification.requestPermission().then(result => { if (result === 'granted') checkRecurringReminders(); }).catch(() => {}); } catch (_) {}
+  try { Notification.requestPermission().then(result => { if (result === 'granted') checkAllReminders(); }).catch(() => {}); } catch (_) {}
 }
 // سلسلة الفترات: عجز أي فترة بيتحصّل من أول دخل في الفترة اللي بعدها، مرة واحدة بس.
 // كل ده محسوب من الحركات نفسها (مش مخزّن)، فمستحيل يتخصم مرتين بعد reload أو بعد رفع الطابور.
@@ -6712,9 +6742,9 @@ function setupAuthListener() {
 function afterBoot() {
   __mark('after-boot');
   try { announceBudgetAlerts(); } catch (e) { console.error('[alerts]', e); }
-  try { checkRecurringReminders(); } catch (e) { console.error('[recurring]', e); }
-  document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') { render(false); checkRecurringReminders(); } });
-  if (!window.__recurringReminderInterval) window.__recurringReminderInterval = setInterval(() => { try { checkRecurringReminders(); } catch (e) { console.error('[recurring]', e); } }, 60 * 60 * 1000);
+  checkAllReminders();
+  document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') { render(false); checkAllReminders(); } });
+  if (!window.__recurringReminderInterval) window.__recurringReminderInterval = setInterval(() => { checkAllReminders(); }, 60 * 60 * 1000);
   bindVoiceHold();
 }
 
