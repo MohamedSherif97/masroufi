@@ -778,7 +778,7 @@ const ADMIN_WA = '201211464380';
 const SUB_PRICE_P = 5000;
 const SUB_TRIAL_DAYS = 14;
 // رقم الإصدار الظاهر في الإعدادات — بيتغير مع كل نشرة (قاعدة محمد: الإصدار لازم يبان في الشاشة)
-const APP_VERSION = 'v188';
+const APP_VERSION = 'v189';
 // تنبيهات الميزانية مقفولة مؤقتًا بقرار ٢٢ ديسمبر ٢٠٢٦: أرقامها مضخمة لحد ما مشكلة
 // الفترات تتظبط (كل التاريخ بيتحسب على إنه الشهر الحالي). الرجوع بسطر واحد: خليها true.
 const BUDGET_ALERTS = false;
@@ -5817,7 +5817,7 @@ document.addEventListener('click', async e => {
   // وضع القراءة بس: بنمنع الكتابة قبل ما تحصل، والرسالة بتقول السبب
   if (readOnlyNow() && isWriteAction(b, d)) { toast(roMsg(), 'err'); return; }
   if (d.t === 'sav') { tab = 'plan'; planSub = 'savings'; render(false); scrollTo(0, 0); savingsOpen(); }
-  else if (b.id === 'savAutoLink') { filters.type = 'loan'; tab = 'log'; render(false); scrollTo(0, 0); }
+  else if (b.id === 'savAutoLink') { state.savMovOpen = true; render(false); const mc = document.getElementById('movCard'); if (mc) { mc.open = true; mc.scrollIntoView({ block: 'start' }); } }
   else if (d.t) { tab = d.t; if (d.t === 'plan' && planSub === 'savings') planSub = 'budgets'; render(false); scrollTo(0, 0); }
   else if (d.psub) { planSub = d.psub; render(false); if (planSub === 'savings') savingsOpen(); }
   else if (d.gosavings) { tab = 'plan'; planSub = 'savings'; render(false); scrollTo(0, 0); savingsOpen(); }
