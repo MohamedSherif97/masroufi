@@ -778,7 +778,7 @@ const ADMIN_WA = '201211464380';
 const SUB_PRICE_P = 5000;
 const SUB_TRIAL_DAYS = 14;
 // رقم الإصدار الظاهر في الإعدادات — بيتغير مع كل نشرة (قاعدة محمد: الإصدار لازم يبان في الشاشة)
-const APP_VERSION = 'v185';
+const APP_VERSION = 'v186';
 // تنبيهات الميزانية مقفولة مؤقتًا بقرار ٢٢ ديسمبر ٢٠٢٦: أرقامها مضخمة لحد ما مشكلة
 // الفترات تتظبط (كل التاريخ بيتحسب على إنه الشهر الحالي). الرجوع بسطر واحد: خليها true.
 const BUDGET_ALERTS = false;
@@ -3519,6 +3519,12 @@ function vSavings(fam, items) {
   // إجمالي الكارت = الأصول بس: المجمّد + البنك + العملات + أصول تانية.
   // «المرتب» كاش في إيدك وهو أصلاً محسوب جوه البنك، فماينفعش يتحسب مرتين
   const grandP = t.totalP;
+  // تعديلات التطبيق التلقائية على المدخرات (استلاف/رد) في آخر ٧ أيام — تبان بالأرقام،
+  // وتختفي لو مفيش حاجة، عشان المستخدم يفهم ليه الرقم اتغيّر من غير ما يلمس حاجة.
+  const autoCut = savingsLocalDate(Date.now() - 7 * 86400000);
+  const autoMoves = (s.moves || []).filter(m => m && m.date >= autoCut && /تلقائي/.test(m.note || ''));
+  const autoRepayP = autoMoves.filter(m => m.kind === 'loan_repay' || m.kind === 'debt_repay').reduce((a, m) => a + Math.max(0, Number(m.amountP) || 0), 0);
+  const autoBorrowP = autoMoves.filter(m => m.kind === 'loan_out' || m.kind === 'debt_out').reduce((a, m) => a + Math.abs(Number(m.amountP) || 0), 0);
   // آخر قبض جمعية — بيتعرض على الكارت نفسه عشان يبان من غير ما يفتح «آخر الحركات»
   const gMove = (s.moves || []).filter(m => m.kind === 'sweep' && /جمعية/.test(m.note || ''))
     .sort((a, b) => String(b.date || '').localeCompare(String(a.date || '')))[0] || null;
@@ -3549,6 +3555,10 @@ ${gMove ? `<div style="margin-top:8px;background:rgba(255,255,255,.12);border-ra
     ${(t.loanP > 0 || t.extP > 0) ? `<div style="display:flex;gap:8px;margin-top:8px;flex-wrap:wrap">
       ${t.loanP > 0 ? `<div style="flex:1;min-width:130px;background:rgba(255,255,255,.12);border-radius:12px;padding:8px 6px;text-align:center"><div style="font-size:11.5px;opacity:.9">متسلف (هيرجع مع المرتب)</div><div style="font-weight:800;margin-top:2px;color:#FFD36B">${fmtExact(t.loanP)}</div></div>` : ''}
       ${t.extP > 0 ? `<div style="flex:1;min-width:130px;background:rgba(255,255,255,.12);border-radius:12px;padding:8px 6px;text-align:center"><div style="font-size:11.5px;opacity:.9">دين عليّا لحد تاني</div><div style="font-weight:800;margin-top:2px;color:#FFD36B">${fmtExact(t.extP)}</div></div>` : ''}
+    </div>` : ''}
+    ${(autoRepayP > 0 || autoBorrowP > 0) ? `<div style="margin-top:8px;background:rgba(255,255,255,.12);border-radius:12px;padding:8px 10px">
+      <div style="font-size:12.5px;line-height:1.7">🤖 التطبيق عدّل المدخرات تلقائيًا${autoRepayP > 0 ? ': رد <b>${fmtExact(autoRepayP)}</b> للمدخرات' : ''}${autoBorrowP > 0 ? (autoRepayP > 0 ? ' و' : ': ') + 'استلف <b>${fmtExact(autoBorrowP)}</b> من المدخرات' : ''}</div>
+      <button type="button" class="btn-sec" id="savAutoLink" style="margin-top:6px;padding:4px 10px;font-size:12px">شوف الحركات في السجل</button>
     </div>` : ''}
     ${t.unpriced ? `<div class="mut" style="margin-top:8px;color:#fff;opacity:.9">⚠️ ${t.unpriced} حيازة من غير سعر — مش محسوبة فوق.</div>` : ''}
   </div>`;
@@ -5805,6 +5815,7 @@ document.addEventListener('click', async e => {
   // وضع القراءة بس: بنمنع الكتابة قبل ما تحصل، والرسالة بتقول السبب
   if (readOnlyNow() && isWriteAction(b, d)) { toast(roMsg(), 'err'); return; }
   if (d.t === 'sav') { tab = 'plan'; planSub = 'savings'; render(false); scrollTo(0, 0); savingsOpen(); }
+  else if (b.id === 'savAutoLink') { filters.type = 'loan'; tab = 'log'; render(false); scrollTo(0, 0); }
   else if (d.t) { tab = d.t; if (d.t === 'plan' && planSub === 'savings') planSub = 'budgets'; render(false); scrollTo(0, 0); }
   else if (d.psub) { planSub = d.psub; render(false); if (planSub === 'savings') savingsOpen(); }
   else if (d.gosavings) { tab = 'plan'; planSub = 'savings'; render(false); scrollTo(0, 0); savingsOpen(); }
