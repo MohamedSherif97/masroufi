@@ -1380,6 +1380,9 @@ async function writeRecurring(op, payload, match, queuedMsg) {
 }
 // تنبيه النظام قبل الموعد بيومين، مع شارة التخطيط عند الاستحقاق
 const REC_REMINDER_DAYS = 2;
+// أقصى عدد أفراد في العيلة (قرار محمد ٢١ ديسمبر ٢٠٢٦)
+const MAX_FAMILY_MEMBERS = 6;
+const activeMembers = fam => ((fam && fam.members) || []).filter(m => m && !m.archived);
 function recurringForReminder(fam) {
   const cutoff = addDaysUTC(today(), REC_REMINDER_DAYS);
   return (fam.recurring || []).filter(r => r && r.active !== false && r.nextDueDate && r.nextDueDate <= cutoff);
@@ -6040,6 +6043,7 @@ document.addEventListener('click', async e => {
   else if (d.am !== undefined) {
     const v = $('#nm').value.trim();
     if (!v) { toast('اكتب اسم الفرد الأول', 'err'); return; }
+    if (activeMembers(fam).length >= MAX_FAMILY_MEMBERS) { toast('العيلة وصلت الحد الأقصى ' + num(MAX_FAMILY_MEMBERS, 0) + ' أفراد — اقفل فرد قديم الأول لو عايز تضيف حد جديد', 'err'); return; }
     if (fam.members.some(m => m.name === v && !m.archived)) { toast('الاسم موجود بالفعل', 'err'); return; }
     if (state.mode === 'cloud' && sb) {
       const newMemberId = uuid();
@@ -6094,6 +6098,7 @@ document.addEventListener('click', async e => {
   else if (d.invOk || d.invNo) {
     if (state.mode === 'cloud' && sb) {
       const inv = (fam.invitations || []).find(x => x.id === (d.invOk || d.invNo));
+      if (d.invOk && activeMembers(fam).length >= MAX_FAMILY_MEMBERS) { toast('العيلة وصلت الحد الأقصى ' + num(MAX_FAMILY_MEMBERS, 0) + ' أفراد — مش هينفع تقبل طلب جديد', 'err'); return; }
       if (inv) { inv.status = d.invOk ? 'approved' : 'rejected'; saveCache(); render(false); }
       await cloudWriteThenSync({ op: 'rpc', rpcName: 'approve_family_invitation', rpcArgs: { p_invitation_id: d.invOk || d.invNo, p_approve: !!d.invOk } }, 'اتحفظ على الموبايل وهيتـرفع لما النت يرجع');
     }
