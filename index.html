@@ -1381,7 +1381,7 @@ async function writeRecurring(op, payload, match, queuedMsg) {
 // تنبيه النظام قبل الموعد بيومين، مع شارة التخطيط عند الاستحقاق
 const REC_REMINDER_DAYS = 2;
 // أقصى عدد أفراد في العيلة (قرار محمد ٢١ ديسمبر ٢٠٢٦)
-const MAX_FAMILY_MEMBERS = 6;
+const MAX_FAMILY_MEMBERS = 7;
 const activeMembers = fam => ((fam && fam.members) || []).filter(m => m && !m.archived);
 function recurringForReminder(fam) {
   const cutoff = addDaysUTC(today(), REC_REMINDER_DAYS);
