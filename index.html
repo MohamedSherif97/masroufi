@@ -3975,6 +3975,7 @@ function vSubCard(fam) {
     ${!active && s && s.status === 'subscribed' && s.paidUntil ? `<div class="mut" style="margin-top:-2px">الاشتراك كان لحد ${esc(dl(String(s.paidUntil).slice(0, 10)))}</div>` : ''}
     <div class="li"><span class="sp">السعر</span><b>${subPriceTxt()}</b></div>
     <div class="mut" style="margin:2px 0 0">السعر ده بيغطي العائلة كلها — أي حد فيها بيدخل بنفس الاشتراك. وأول ${num(SUB_TRIAL_DAYS, 0)} يوم مجانًا.</div>
+    <div class="mut" style="margin:4px 0 0">الاسترداد خلال ٢٤ ساعة من الدفع.</div>
     ${!active ? `<div class="alert-banner danger" style="margin-top:8px">${subLockKind() === 'sub' ? 'اشتراكك خلص — بياناتك كلها موجودة وتقدر تقرأها وتصدّرها، بس مش هتقدر تضيف أو تعدّل لحد ما تجدد.' : 'التجربة خلصت — تقدر تقرأ بياناتك وتصدّرها، بس مش هتقدر تضيف أو تعدّل لحد ما تشترك.'}</div>` : ''}
     <div class="mut" style="margin:10px 0 4px;font-weight:700">ادفع على أي رقم من دول</div>
     ${pay('إنستا باي', '01211464380')}${pay('أورنج كاش', '01211464380')}${pay('فودافون كاش', '01061059815')}
@@ -4176,6 +4177,18 @@ function vMore(fam, p, P, items) {
     h += `<div class="card"><div class="li" style="padding-top:0"><h2 class="sp" style="margin:0">${esc(c.name)}</h2><button type="button" class="x" data-arch-cat="${esc(c.id)}">🗑</button></div><div>${c.subs.map((s, si) => `<span class="chip">${esc(s)}<button type="button" class="x" data-ds="${esc(c.id)}|${si}">✕</button></span>`).join('')}</div><div class="add"><input id="ns-${esc(c.id)}" placeholder="بند جديد"><button type="button" data-as="${esc(c.id)}">إضافة</button></div></div>`;
   });
   h += `<div class="card"><h2>➕ قسم جديد</h2><div class="add" style="margin:0"><input id="nc" placeholder="مثلاً: الأقساط"><button type="button" data-ac>إضافة</button></div></div>`;
+  // حذف الحساب (قرار محمد ٢١ ديسمبر) — المسح نهائي
+  if (state.mode === 'cloud') {
+    const othersActive = activeMembers(fam).length > 1;
+    const amOwner = isOwner();
+    h += `<div class="card" style="border:1px solid var(--r)"><h2>🗑 حذف حسابي</h2>
+      <div class="mut" style="line-height:1.8">المسح بيشيل حسابك وكل بياناتك — المصاريف والمدخرات والديون والعيلة — على طول ومش بيرجع.</div>
+      ${state.delAcct
+        ? (amOwner && othersActive
+            ? `<div class="alert-banner danger" style="margin-top:8px">إنت مالك عيلة فيها ${num(activeMembers(fam).length, 0)} أفراد. انقل الملكية أو شيل الأفراد الأول قبل حذف الحساب.</div><button type="button" class="btn-sec" id="delAcctCancel" style="margin-top:8px;width:100%">إلغاء</button>`
+            : `<div class="add" style="margin-top:8px"><input id="delAcctWord" placeholder="اكتب كلمة: امسح" autocomplete="off"><button type="button" class="btn-no" id="delAcctGo">امسح نهائيًا</button></div><div class="mut" style="margin-top:6px">لازم تكتب كلمة «امسح» عشان الزرار يشتغل.</div><button type="button" class="btn-sec" id="delAcctCancel" style="margin-top:8px;width:100%">إلغاء</button>`)
+        : `<button type="button" class="btn-sec" id="delAcctOpen" style="margin-top:8px;width:100%">حذف حسابي</button>`}</div>`;
+  }
   return h + subHtml;
 }
 
@@ -6269,6 +6282,25 @@ document.addEventListener('click', async e => {
   else if (d.delBudget) {
     if (state.mode === 'cloud' && sb) { fam.budgets = fam.budgets.filter(x => x.id !== d.delBudget); saveCache(); render(false); await cloudWriteThenSync({ table: 'budgets', op: 'delete', match: [['id', d.delBudget]] }, 'اتمسح على الموبايل وهيتـمسح من السحابة لما النت يرجع'); }
     else { fam.budgets = fam.budgets.filter(x => x.id !== d.delBudget); saveCache(); render(false); }
+  }
+  else if (b.id === 'delAcctOpen') { state.delAcct = true; render(false); }
+  else if (b.id === 'delAcctCancel') { state.delAcct = false; render(false); }
+  else if (b.id === 'delAcctGo') {
+    const w = (($('#delAcctWord') || {}).value || '').trim();
+    if (w !== 'امسح') { toast('اكتب كلمة «امسح» بالظبط عشان نكمل', 'err'); return; }
+    const btn = b; btn.disabled = true; btn.textContent = 'بنمسح…';
+    try {
+      const { data, error } = await sb.functions.invoke('delete-account', { body: { confirm: 'DELETE' } });
+      if (error || !data || !data.ok) throw new Error((data && data.error) || (error && error.message) || 'failed');
+      try { await sb.auth.signOut(); } catch (_) {}
+      state.cloudUser = null; state.cloudFamily = null; state.delAcct = false;
+      try { localStorage.removeItem(STORAGE_KEY); } catch (_) {}
+      toast('حسابك اتمسح', 'ok');
+      render(false);
+    } catch (e) {
+      btn.disabled = false; btn.textContent = 'امسح نهائيًا';
+      toast('مقدرتش أمسح الحساب دلوقتي — جرّب تاني أو كلّمنا على واتساب', 'err');
+    }
   }
   else if (b.id === 'savPriceRefresh') { await fetchSavingsPrice(true); toast(savingsPrice() ? 'السعر اتحدّث' : 'مقدرتش أجيب السعر — جرّب تاني أو اكتبه بإيدك', savingsPrice() ? 'ok' : 'err'); }
   else if (b.id === 'sav-pick-size' || b.id === 'sav-pick-qty') { /* بيتعاملوا بالحدث تحت */ }
