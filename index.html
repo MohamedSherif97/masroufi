@@ -778,7 +778,7 @@ const ADMIN_WA = '201211464380';
 const SUB_PRICE_P = 5000;
 const SUB_TRIAL_DAYS = 14;
 // رقم الإصدار الظاهر في الإعدادات — بيتغير مع كل نشرة (قاعدة محمد: الإصدار لازم يبان في الشاشة)
-const APP_VERSION = 'v183';
+const APP_VERSION = 'v184';
 const subPriceTxt = () => toArDigits(fmtExact(SUB_PRICE_P)) + ' في الشهر';
 function subRow() { return state.sub || null; }
 function subActive() {
@@ -2106,10 +2106,35 @@ async function removePaidExpense(fam, txId, expectedP) {
 // كل البنود اللي اتعلّمت مدفوعة الشهر ده (بمبلغها وعنوانها) — عشان تفضل ظاهرة في «مدفوع»
 function paidOblList(fam) {
   const m = paidOblStore(fam);
-  return Object.entries(m).map(([key, v]) => {
+  const out = Object.entries(m).map(([key, v]) => {
     const o = (typeof v === 'string') ? { cycle: v, txId: null } : (v || {});
     return Object.assign({ key }, o);
-  }).filter(o => o.txId);
+  });
+  // علامات «دفعت» اللي جاية من السحابة: من غيرها أي جهاز جديد (أو بعد مسح الكاش)
+  // بيحسب «مدفوع الشهر ده» ناقص — قاعدة محمد: كل حاجة تظهر على جهاز تاني.
+  try {
+    const prefix = fam.id + '|';
+    paidCloudMap().forEach((v, k) => {
+      const key = String(k).slice(prefix.length);
+      if (!key || !v || !v.cycle) return;
+      const hit = out.find(o => o.key === key);
+      if (hit) {
+        if (String(v.cycle) > String(hit.cycle || '')) {
+          hit.cycle = String(v.cycle);
+          hit.txId = v.txId || hit.txId;
+          if (v.amountP != null) hit.amountP = v.amountP;
+          hit.title = v.title || hit.title;
+          hit.catName = v.catName || hit.catName;
+          hit.debtId = v.debtId || hit.debtId;
+          hit.prevDue = v.prevDue || hit.prevDue;
+          if (v.debtBefore != null) hit.debtBefore = v.debtBefore;
+        }
+      } else {
+        out.push({ key, cycle: String(v.cycle), txId: v.txId || null, amountP: v.amountP != null ? v.amountP : null, title: v.title || null, catName: v.catName || null, debtId: v.debtId || null, prevDue: v.prevDue || null, debtBefore: v.debtBefore, fromCloud: true });
+      }
+    });
+  } catch (_) {}
+  return out.filter(o => o.txId);
 }
 function paidOblHidden(fam, key, dateStr) {
   const e = paidOblGet(fam, key);
