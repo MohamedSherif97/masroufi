@@ -778,7 +778,7 @@ const ADMIN_WA = '201211464380';
 const SUB_PRICE_P = 5000;
 const SUB_TRIAL_DAYS = 14;
 // رقم الإصدار الظاهر في الإعدادات — بيتغير مع كل نشرة (قاعدة محمد: الإصدار لازم يبان في الشاشة)
-const APP_VERSION = 'v182';
+const APP_VERSION = 'v183';
 const subPriceTxt = () => toArDigits(fmtExact(SUB_PRICE_P)) + ' في الشهر';
 function subRow() { return state.sub || null; }
 function subActive() {
@@ -1505,7 +1505,14 @@ function largestRemainderPercents(entries, totalP) {
 function budgetAlertList(fam, items) {
   const outs = (items || []).filter(t => t.type === 'out');
   const out = [];
-  (fam.budgets || []).forEach(b => {
+  // لو المستخدم ظابط ميزانيات بإيده، هي اللي بتحكم. لو الجدول فاضي، بنستخدم حدود «خطة الشهر»
+  // اللي شايفها قدامه في شاشة التخطيط — وإلا التنبيهات تفضل ساكتة وهو عنده خطة على الشاشة.
+  const mk = today().slice(0, 7);
+  const planRows = (fam.plan && fam.plan.month === mk && Array.isArray(fam.plan.rows)) ? fam.plan.rows : [];
+  const activeBudgets = (fam.budgets && fam.budgets.length)
+    ? fam.budgets
+    : planRows.filter(r => r && r.catName && Number(r.capP) > 0).map(r => ({ id: 'plan:' + r.catName, catName: r.catName, limitP: Number(r.capP), fromPlan: true }));
+  activeBudgets.forEach(b => {
     const spentP = outs.filter(t => t.cat === b.catName).reduce((s, t) => s + t.amountP, 0);
     const pct = b.limitP > 0 ? Math.round((spentP / b.limitP) * 100) : 0;
     const level = pct >= 100 ? 100 : pct >= 90 ? 90 : pct >= 75 ? 75 : 0;
@@ -6124,9 +6131,15 @@ document.addEventListener('click', async e => {
   else if (d.edit) { const item = fam.tx.find(x => x.id === d.edit); if (item) openSheet(item); }
   else if (d.del) {
     if (!b.dataset.sure) { b.dataset.sure = '1'; b.classList.add('danger'); b.classList.add('sure'); b.textContent = 'متأكد؟'; setTimeout(() => { b.dataset.sure = ''; b.classList.remove('danger'); b.classList.remove('sure'); b.textContent = '✕'; }, 3500); return; }
+    // لو الحركة دي كانت «دفعة» متكرر، علامة «دفعت» لازم تتمسح معاها — وإلا البند يفضل
+    // محسوب مدفوع ومصروفه مش موجود في السجل (مراجعة ٢٢ ديسمبر، بند ٣/٤).
+    const clearKeys = new Set();
+    (paidOblList(fam) || []).forEach(o => { if (o && o.txId === d.del && o.key) clearKeys.add(o.key); });
+    try { paidCloudMap().forEach((v, k) => { if (v && v.txId === d.del) { const kk = String(k); clearKeys.add(kk.slice(kk.indexOf('|') + 1)); } }); } catch (_) {}
+    for (const ck of clearKeys) { try { await paidOblSet(fam, ck, null); } catch (_) {} }
     if (state.mode === 'cloud' && sb) { fam.tx = fam.tx.filter(t => t.id !== d.del); saveCache(); render(false); await cloudWriteThenSync({ table: 'transactions', op: 'update', payload: { deleted_at: new Date().toISOString() }, match: [['id', d.del]] }, 'اتمسحت على الموبايل وهتتمسح من السحابة لما النت يرجع'); }
     else { fam.tx = fam.tx.filter(t => t.id !== d.del); saveCache(); render(false); }
-    toast('اتمسحت الحركة', 'ok');
+    toast(clearKeys.size ? 'اتمسحت الحركة، والبند رجع «مطلوب منك»' : 'اتمسحت الحركة', 'ok');
   }
   else if (b.id === 'addRecBtn') {
     const title = ($('#r-title').value || '').trim();
