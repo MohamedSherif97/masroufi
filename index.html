@@ -610,6 +610,16 @@ const dayBefore = d => {
   t.setUTCDate(t.getUTCDate() - 1);
   return t.toISOString().slice(0, 10);
 };
+// اسم الفترة = مداها الحقيقي (من ١٦ ديسمبر لـ ١٥ يناير) — عشان «ديسمبر» ما توهمش إن دي أرقام الشهر.
+function periodRangeLabel(f, t, open) {
+  if (!f || !/^\d{4}-\d{2}-\d{2}$/.test(f)) return 'الفترة';
+  const startTxt = dl(f);
+  if (open) return 'من ' + startTxt;
+  const last = dayBefore(t);
+  const endTxt = dl(last);
+  const sameYear = f.slice(0, 4) === last.slice(0, 4);
+  return startTxt + ' – ' + endTxt + (sameYear ? '' : ' ' + last.slice(0, 4));
+}
 // اسم الفترة = اسم الشهر اللي الفترة بتخلص فيه (وللفترة المفتوحة = الشهر الحالي).
 // بنزود السنة بس لو الشهر مش في السنة الحالية.
 function periodMonthLabel(f, t, open) {
@@ -791,7 +801,7 @@ const ADMIN_WA = '201211464380';
 const SUB_PRICE_P = 5000;
 const SUB_TRIAL_DAYS = 14;
 // رقم الإصدار الظاهر في الإعدادات — بيتغير مع كل نشرة (قاعدة محمد: الإصدار لازم يبان في الشاشة)
-const APP_VERSION = 'v197';
+const APP_VERSION = 'v198';
 // تنبيهات الميزانية مقفولة مؤقتًا بقرار ٢٢ ديسمبر ٢٠٢٦: أرقامها مضخمة لحد ما مشكلة
 // الفترات تتظبط (كل التاريخ بيتحسب على إنه الشهر الحالي). الرجوع بسطر واحد: خليها true.
 const BUDGET_ALERTS = false;
@@ -1179,11 +1189,17 @@ function toggleTheme() {
 }
 
 function periods(fam) {
-  const starts = [...new Set(fam.tx.filter(t => !t.deletedAt && t.type === 'in' && t.sal && t.startsPeriod !== false && String(t.date) <= today()).map(t => t.date))].sort();
+  // الفترة بتبدأ من المرتب (قرار محمد ٢٢ ديسمبر ٢٠٢٦): المرتب بداية شهر جديد، والفترة
+  // بتمتد من المرتب للمرتب اللي بعده. الصفوف المعلّمة «مش بداية شهر» (مرتب إضافي) بتتحترم —
+  // إلا لو كل المرتبات معلّمة كده (بيانات قديمة قبل الفلاج)، فبناخد المرتبات كلها بدايات.
+  const salaries = fam.tx.filter(t => !t.deletedAt && t.type === 'in' && t.sal && String(t.date) <= today());
+  const flagged = salaries.filter(t => t.startsPeriod !== false);
+  const use = flagged.length ? flagged : salaries;
+  const starts = [...new Set(use.map(t => t.date))].sort();
   if (!starts.length) return [{ f: '0000-01-01', t: '9999-12-31', l: monthNameAr(today()), open: true }];
   const rows = starts.map((d, i) => ({
     f: d, t: starts[i + 1] || '9999-12-31',
-    l: periodMonthLabel(d, starts[i + 1] || '9999-12-31', !starts[i + 1]),
+    l: periodRangeLabel(d, starts[i + 1] || '9999-12-31', !starts[i + 1]),
     open: !starts[i + 1]
   }));
   // أي حركة قبل أول مرتب ليها فترة خاصة بيها — بدل ما تختفي من كل الشاشات
