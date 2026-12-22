@@ -298,6 +298,7 @@ h2{font-size:15px;margin:0 0 12px;font-weight:800;display:flex;align-items:cente
 @media (min-width:600px){.filters{grid-template-columns:2fr 1fr 1fr 1fr}.filters .full{grid-column:auto}}
 .tx{display:flex;align-items:center;gap:10px;padding:12px 0;border-top:1px solid var(--line)}
 .tx:first-child{border-top:0;padding-top:2px}
+#movCard details.tx>summary{list-style:none}#movCard details.tx>summary::-webkit-details-marker{display:none}
 .ic{width:40px;height:40px;border-radius:13px;display:grid;place-items:center;font-size:17px;flex:none}
 .amt{font-weight:800;white-space:nowrap;font-size:14.5px;font-variant-numeric:tabular-nums}
 .loghead{display:flex;align-items:center;gap:8px;justify-content:space-between;flex-wrap:wrap;margin-bottom:10px}
@@ -778,7 +779,7 @@ const ADMIN_WA = '201211464380';
 const SUB_PRICE_P = 5000;
 const SUB_TRIAL_DAYS = 14;
 // رقم الإصدار الظاهر في الإعدادات — بيتغير مع كل نشرة (قاعدة محمد: الإصدار لازم يبان في الشاشة)
-const APP_VERSION = 'v189';
+const APP_VERSION = 'v190';
 // تنبيهات الميزانية مقفولة مؤقتًا بقرار ٢٢ ديسمبر ٢٠٢٦: أرقامها مضخمة لحد ما مشكلة
 // الفترات تتظبط (كل التاريخ بيتحسب على إنه الشهر الحالي). الرجوع بسطر واحد: خليها true.
 const BUDGET_ALERTS = false;
@@ -3524,9 +3525,22 @@ function vSavings(fam, items) {
   const autoCut = savingsLocalDate(Date.now() - 7 * 86400000);
   const autoMoves = (s.moves || []).filter(m => m && m.date >= autoCut && /تلقائي/.test(m.note || ''));
   // بنعرض آخر تعديل تلقائي بعينه (مش مجموع الحركات) — المجموع بيبقى أرقام ضخمة مالهاش معنى
-  const lastAuto = autoMoves.slice().sort((a, b) => String(b.date || '').localeCompare(String(a.date || '')) || ((Number(b.ts) || 0) - (Number(a.ts) || 0)))[0] || null;
-  const lastAutoRepay = !!(lastAuto && (lastAuto.kind === 'loan_repay' || lastAuto.kind === 'debt_repay'));
+  const lastAuto = autoMoves.slice().sort((a, b) => String(b.date || '').localeCompare(String(a.date || '')) || ((Number(b.createdAt) || 0) - (Number(a.createdAt) || 0)))[0] || null;
   const lastAutoP = lastAuto ? Math.abs(Number(lastAuto.amountP) || 0) : 0;
+  // الرقم اللي بيتعرض = فرق «متسلف» (loanP) قبل آخر حركة تلقائية وبعدها — مش فرق المدخرات
+  // ومش مجموع الحركات. بنرتب كل الحركات بالتاريخ ونقيس loanP = max(0, اللي اتسلف − اللي اتسدد)
+  // على اللي قبل الحركة واللي بعدها، فلو الحركة كانت سداد يبقى الفرق سالب، ولو استلاف يبقى موجب.
+  let lastAutoLoanDeltaP = 0;
+  if (lastAuto) {
+    const loanPOf = arr => {
+      const lent = arr.filter(m => m.kind === 'loan_out').reduce((a, m) => a - Math.min(0, Number(m.amountP) || 0), 0);
+      const rep = arr.filter(m => m.kind === 'loan_repay').reduce((a, m) => a + Math.max(0, Number(m.amountP) || 0), 0);
+      return Math.max(0, lent - rep);
+    };
+    const chron = (s.moves || []).slice().sort((a, b) => String(a.date || '').localeCompare(String(b.date || '')) || ((Number(a.createdAt) || 0) - (Number(b.createdAt) || 0)));
+    const ai = chron.findIndex(m => m.id === lastAuto.id);
+    if (ai >= 0) lastAutoLoanDeltaP = loanPOf(chron.slice(0, ai + 1)) - loanPOf(chron.slice(0, ai));
+  }
   // آخر قبض جمعية — بيتعرض على الكارت نفسه عشان يبان من غير ما يفتح «آخر الحركات»
   const gMove = (s.moves || []).filter(m => m.kind === 'sweep' && /جمعية/.test(m.note || ''))
     .sort((a, b) => String(b.date || '').localeCompare(String(a.date || '')))[0] || null;
@@ -3559,7 +3573,7 @@ ${gMove ? `<div style="margin-top:8px;background:rgba(255,255,255,.12);border-ra
       ${t.extP > 0 ? `<div style="flex:1;min-width:130px;background:rgba(255,255,255,.12);border-radius:12px;padding:8px 6px;text-align:center"><div style="font-size:11.5px;opacity:.9">دين عليّا لحد تاني</div><div style="font-weight:800;margin-top:2px;color:#FFD36B">${fmtExact(t.extP)}</div></div>` : ''}
     </div>` : ''}
     ${lastAuto ? `<div style="margin-top:8px;background:rgba(255,255,255,.12);border-radius:12px;padding:8px 10px">
-      <div style="font-size:12.5px;line-height:1.7">🤖 التطبيق عدّل المدخرات تلقائيًا: ${lastAutoRepay ? `رد <b>${fmtExact(lastAutoP)}</b> للمدخرات` : `استلف <b>${fmtExact(lastAutoP)}</b> من المدخرات`}${lastAuto.date ? ' · ' + dl(lastAuto.date) : ''}</div>
+      <div style="font-size:12.5px;line-height:1.7">🤖 ${lastAutoLoanDeltaP < 0 ? `التطبيق سدّد <b>${fmtExact(Math.abs(lastAutoLoanDeltaP))}</b> ج.م من اللي كنت متسلفه` : lastAutoLoanDeltaP > 0 ? `التطبيق استلف <b>${fmtExact(lastAutoLoanDeltaP)}</b> ج.م من مدخراتك` : (lastAuto.kind === 'debt_repay' ? `التطبيق سدّد <b>${fmtExact(lastAutoP)}</b> ج.م من دينك لحد تاني` : lastAuto.kind === 'debt_out' ? `التطبيق سجّل دين خارجي <b>${fmtExact(lastAutoP)}</b> ج.م` : `التطبيق عدّل مدخراتك تلقائيًا بـ <b>${fmtExact(lastAutoP)}</b> ج.م`)}${lastAuto.date ? ' · ' + dl(lastAuto.date) : ''}</div>
       <button type="button" class="btn-sec" id="savAutoLink" style="margin-top:6px;padding:4px 10px;font-size:12px">شوف الحركات في السجل</button>
     </div>` : ''}
     ${t.unpriced ? `<div class="mut" style="margin-top:8px;color:#fff;opacity:.9">⚠️ ${t.unpriced} حيازة من غير سعر — مش محسوبة فوق.</div>` : ''}
@@ -3672,10 +3686,25 @@ ${gMove ? `<div style="margin-top:8px;background:rgba(255,255,255,.12);border-ra
 
   // كارت «لو استلفت من حد» اتشال من المدخرات — الاستلاف بيتسجل من «الديون» في التخطيط بس.
 
-  const moves = s.moves.slice().sort((a, b) => ((b.date || '') > (a.date || '') ? 1 : (b.date || '') < (a.date || '') ? -1 : (b.createdAt || 0) - (a.createdAt || 0))).slice(0, 12);
+  // «آخر الحركات» — الحركات اليدوية صف صف زي ما هي، وحركات التطبيق التلقائية بتتجمّع في صف واحد لكل يوم.
+  // التجمع للعرض بس: كل حركة بتفضل لوحدها في s.moves (المسح والتراجع بيعتمدوا على صف لكل حركة).
+  const sortedMoves = s.moves.slice().sort((a, b) => ((b.date || '') > (a.date || '') ? 1 : (b.date || '') < (a.date || '') ? -1 : (a.createdAt || 0) - (b.createdAt || 0)));
+  const isAutoMove = m => /تلقائي/.test(m.note || '');
+  const movEntries = [], autoDayIdx = {};
+  sortedMoves.forEach(m => {
+    if (!isAutoMove(m)) { movEntries.push({ auto: false, m }); return; }
+    const d = m.date || '';
+    if (!(d in autoDayIdx)) { autoDayIdx[d] = movEntries.length; movEntries.push({ auto: true, date: d, items: [], netP: 0 }); }
+    const g = movEntries[autoDayIdx[d]];
+    g.items.push(m); g.netP += Number(m.amountP) || 0;
+  });
+  const movShown = movEntries.slice(0, 12);
+  const movAmt = p => p < 0 ? '−' + fmt(Math.abs(p)) : '+' + fmt(p);
+  const movOneRow = m => `<div class="tx"><div class="sp"><div style="font-weight:700">${esc((m.kind === 'sweep' && /جمعية/.test(m.note || '')) ? 'قبض جمعية' : (SAVINGS_MOVE_LABEL[m.kind] || m.kind))}</div><div class="mut">${esc(dl(m.date))}${m.note && !(m.kind === 'sweep' && /جمعية/.test(m.note || '')) ? ' · ' + esc(m.note) : ''}</div></div><b style="color:${m.amountP < 0 ? 'var(--r)' : 'var(--g)'}">${movAmt(m.amountP)}</b></div>`;
+  const movAutoRow = g => `<details class="tx" style="display:block;padding:0"><summary style="cursor:pointer;padding:12px 0;display:flex;align-items:center;gap:10px"><div class="sp" style="min-width:0"><div style="font-weight:700">🤖 التطبيق عدّل المدخرات تلقائيًا</div><div class="mut">صافي ${movAmt(g.netP)} · ${esc(dl(g.date))} · ${g.items.length} حركة</div></div><b style="color:${g.netP < 0 ? 'var(--r)' : 'var(--g)'};white-space:nowrap">${movAmt(g.netP)}</b></summary><div style="border-top:1px dashed var(--line);padding:4px 0 8px">${g.items.map(m => `<div class="li" style="padding:6px 0"><span class="sp" style="font-size:12.5px">${esc(SAVINGS_MOVE_LABEL[m.kind] || m.kind)}${m.note ? ' · ' + esc(m.note) : ''}</span><b style="font-size:12.5px;color:${m.amountP < 0 ? 'var(--r)' : 'var(--g)'}">${movAmt(m.amountP)}</b></div>`).join('')}</div></details>`;
   // «آخر الحركات» — أقصر وأوضح، ومطوي افتراضيًا زي باقي أقسام الصفحة
-  h += `<details class="card" id="movCard"${state.savMovOpen ? ' open' : ''}><summary style="cursor:pointer;font-weight:800;font-size:16px">📋 آخر الحركات</summary><div style="margin-top:10px">` + (moves.length
-    ? moves.map(m => `<div class="tx"><div class="sp"><div style="font-weight:700">${esc((m.kind === 'sweep' && /جمعية/.test(m.note || '')) ? 'قبض جمعية' : (SAVINGS_MOVE_LABEL[m.kind] || m.kind))}</div><div class="mut">${esc(dl(m.date))}${m.note && !(m.kind === 'sweep' && /جمعية/.test(m.note || '')) ? ' · ' + esc(m.note) : ''}</div></div><b style="color:${m.amountP < 0 ? 'var(--r)' : 'var(--g)'}">${m.amountP < 0 ? '−' + fmt(Math.abs(m.amountP)) : '+' + fmt(m.amountP)}</b></div>`).join('')
+  h += `<details class="card" id="movCard"${state.savMovOpen ? ' open' : ''}><summary style="cursor:pointer;font-weight:800;font-size:16px">📋 آخر الحركات</summary><div style="margin-top:10px">` + (movShown.length
+    ? movShown.map(e => e.auto ? movAutoRow(e) : movOneRow(e.m)).join('')
     : '<div class="empty">لسه مفيش حركة.</div>') + `</div></details>`;
 
   return h;
