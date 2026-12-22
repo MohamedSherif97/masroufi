@@ -801,7 +801,7 @@ const ADMIN_WA = '201211464380';
 const SUB_PRICE_P = 5000;
 const SUB_TRIAL_DAYS = 14;
 // رقم الإصدار الظاهر في الإعدادات — بيتغير مع كل نشرة (قاعدة محمد: الإصدار لازم يبان في الشاشة)
-const APP_VERSION = 'v198';
+const APP_VERSION = 'v199';
 // تنبيهات الميزانية مقفولة مؤقتًا بقرار ٢٢ ديسمبر ٢٠٢٦: أرقامها مضخمة لحد ما مشكلة
 // الفترات تتظبط (كل التاريخ بيتحسب على إنه الشهر الحالي). الرجوع بسطر واحد: خليها true.
 const BUDGET_ALERTS = false;
@@ -1192,10 +1192,15 @@ function periods(fam) {
   // الفترة بتبدأ من المرتب (قرار محمد ٢٢ ديسمبر ٢٠٢٦): المرتب بداية شهر جديد، والفترة
   // بتمتد من المرتب للمرتب اللي بعده. الصفوف المعلّمة «مش بداية شهر» (مرتب إضافي) بتتحترم —
   // إلا لو كل المرتبات معلّمة كده (بيانات قديمة قبل الفلاج)، فبناخد المرتبات كلها بدايات.
-  const salaries = fam.tx.filter(t => !t.deletedAt && t.type === 'in' && t.sal && String(t.date) <= today());
-  const flagged = salaries.filter(t => t.startsPeriod !== false);
-  const use = flagged.length ? flagged : salaries;
-  const starts = [...new Set(use.map(t => t.date))].sort();
+  const salaries = fam.tx.filter(t => !t.deletedAt && t.type === 'in' && t.sal && String(t.date) <= today())
+    .slice().sort((a, b) => String(a.date).localeCompare(String(b.date)));
+  // كل مرتب بداية فترة، إلا اللي معلّم صريح «مش بداية شهر» وفيه مرتب تاني قريب منه (مرتب إضافي/بونص).
+  // اللي معلّم «مش بداية» ومفيش مرتب قريب منه بيتعامل كمرتب عادي — عشان البيانات القديمة
+  // اللي اتسجلت قبل الفلاج ما تتحولش كلها لفترة واحدة (حالة محمد: مرتب ١٦ ديسمبر).
+  const starts = [...new Set(salaries.filter(t => {
+    if (t.startsPeriod !== false) return true;
+    return !salaries.some(o => o !== t && o.date !== t.date && Math.abs(daysBetween(o.date, t.date)) <= 20);
+  }).map(t => t.date))].sort();
   if (!starts.length) return [{ f: '0000-01-01', t: '9999-12-31', l: monthNameAr(today()), open: true }];
   const rows = starts.map((d, i) => ({
     f: d, t: starts[i + 1] || '9999-12-31',
