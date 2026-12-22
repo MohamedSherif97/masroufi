@@ -3873,16 +3873,7 @@ ${gMove ? `<div style="margin-top:8px;background:rgba(255,255,255,.12);border-ra
     barCheap = hitIdx >= 0 ? { days: Math.max(0, Math.round((cmpSeries[lastIdx][0] - cmpSeries[hitIdx][0]) / 86400000)), at: cmpSeries[hitIdx][0] } : null;
   }
   const barWindowDays = (barHist && barHist.windowDays) ? barHist.windowDays : GOLD_BAR_WINDOW_DAYS;
-  h += `<div class="card" id="goldBarCard"><h2>🏅 سبيكة جرام دهب</h2>
-    <div class="li"><span class="sp">${barLabel}</span><b>${barP ? fmtExact(toPiasters(barP)) : 'مش متاح دلوقتي'}</b></div>
-    ${barCheap
-      ? `<div class="li"><span class="sp">آخر مرة كانت بالسعر ده أو أقل</span><b>${dl(savingsLocalDate(barCheap.at))} · من ${num(barCheap.days, 0)} يوم</b></div>
-         <div class="mut" style="margin-top:2px">من ساعتها وهي فوق السعر ده طول الفترة.</div>`
-      : `<div class="li"><span class="sp">آخر مرة كانت بالسعر ده أو أقل</span><b>${cmpSeries.length > 2 ? 'مش في الفترة المتاحة' : 'مش متاح'}</b></div>`}
-    ${(barHigh != null && barLow != null) ? `<div class="li"><span class="sp">أعلى وأقل سعر في الفترة دي بالنسبة للنهارده</span><b>${barHigh >= 0 ? '+' : ''}${num(barHigh, 1)}٪ / ${barLow >= 0 ? '+' : ''}${num(barLow, 1)}٪</b></div>` : ''}
-    <div class="mut" style="margin-top:6px;line-height:1.7">السعر النهارده من نفس مصدر أسعار الدهب في التطبيق. ${useShopLog
-      ? 'المقارنة على سعر المحل اللي التطبيق بيسجّله كل يوم (' + num(shopLog.length, 0) + ' يوم متاح)، وبنسب مئوية من مستوى النهارده.'
-      : 'المقارنة عالمية مؤقتة: بنسجّل سعر المحل مرة كل يوم من دلوقتي، ولما يكمل ' + num(GOLD_LOG_MIN_DAYS, 0) + ' يوم هتبقى المقارنة على سعر المحل نفسه. المتاح دلوقتي ' + num(shopLog.length, 0) + ' يوم من سعر المحل و' + num(barWindowDays, 0) + ' يوم من السعر العالمي.'}</div></div>`;
+
   h += `<details class="card" id="priceCard"${state.savPriceOpen ? ' open' : ''}><summary style="cursor:pointer;font-weight:800;font-size:16px">💵 سعر النهارده في مصر</summary><div style="margin-top:10px"><div class="li" style="padding:0"><button type="button" class="btn-sec" id="savPriceRefresh">حدّث</button></div>`;
   if (!p) {
     h += `<div class="alert-banner danger">لسه مجبتش السعر. دوس «حدّث»، ولو المصدر واقف اكتب السعر بإيدك تحت.</div>`;
