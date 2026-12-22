@@ -4042,34 +4042,71 @@ ${gMove ? `<div style="margin-top:8px;background:rgba(255,255,255,.12);border-ra
   const egP = savingsPrice() && savingsPrice().eg;
   if (!egP) h += `<div class="mut" style="margin-bottom:6px">مفيش قراءة ناجحة من أسعار المحلات — الأرقام دي من السوق العالمي.</div>`;
   else if (savingsEgAgeMs() > SAVINGS_EG_STALE_MS) h += `<div class="mut" style="margin-bottom:6px">⚠️ أسعار المحلات — آخر قراءة ناجحة ${esc(savingsAgo(egP.fetchedAt))}.</div>`;
+  if (s.holdings.length) h += `<div class="mut" style="margin-bottom:4px">القيمة بسعر المحل لو بعت النهارده.</div>`;
   if (!s.holdings.length) h += `<div class="empty">لسه مضفتش ذهب ولا فضة.</div>`;
   else h += s.holdings.map(x => {
     const val = savingsHoldValueP(x, 'bid');
-    let title = '', sub = '';
-    if (x.kind === 'gold') { title = 'ذهب عيار ' + esc(String(x.karat)); sub = num(x.grams) + ' جرام · سعر المحل لو بعت'; }
-    else if (x.kind === 'silver') { title = 'فضة عيار ' + esc(String(x.purity || 925)); sub = num(x.grams) + ' جرام · سعر المحل لو بعت'; }
-    else if (x.kind === 'currency') {
-      const per = savingsCurrencyEgp(x.code);
-      title = esc(x.code) + ' — ' + esc(x.label || '');
-      sub = num(x.qty) + ' وحدة' + (per ? ' · الوحدة بـ ' + fmtExact(toPiasters(per)) + ' (سعر السوق)' : ' · سعر العملة مش متاح دلوقتي');
-    } else { title = esc(x.label || 'أصل'); sub = 'قيمة يدوية'; }
-    if (x.label && (x.kind === 'gold' || x.kind === 'silver')) sub += ' · ' + esc(x.label);
     const isMetal = (x.kind === 'gold' || x.kind === 'silver');
     const pur = isMetal ? savingsHoldingPurpose(fam, x) : '';
-    if (isMetal) sub += ` · <button type="button" data-purpose-holding="${esc(x.id)}" style="background:none;border:0;padding:0;font:inherit;color:inherit;text-decoration:underline">${esc(pur)}</button>`;
+    let title = '', facts = '';
+    if (x.kind === 'gold') { title = 'ذهب عيار ' + esc(String(x.karat)); facts = num(x.grams) + ' جم'; }
+    else if (x.kind === 'silver') { title = 'فضة عيار ' + esc(String(x.purity || 925)); facts = num(x.grams) + ' جم'; }
+    else if (x.kind === 'currency') {
+      const per = savingsCurrencyEgp(x.code);
+      title = esc(x.code) + (x.label ? ' — ' + esc(x.label) : '');
+      facts = num(x.qty) + ' وحدة' + (per ? ' · الوحدة بـ ' + fmtExact(toPiasters(per)) : ' · سعر العملة مش متاح دلوقتي');
+    } else { title = esc(x.label || 'أصل'); facts = 'قيمة يدوية'; }
+    const editing = state.savHoldEdit === x.id;
+    // والفورم مفتوح: بياخد الصف كله لوحده، وصف الحيازة نفسه بيتخفي تحته
+    if (editing) {
+      const isGold = x.kind === 'gold';
+      return `<div style="padding:12px 0;border-top:1px solid var(--line)">
+        <div style="display:grid;gap:10px">
+          <div style="font-weight:800;font-size:14px">تعديل: ${title}</div>
+          <div>
+            <div class="mut" style="margin-bottom:4px">الوزن (جرام)</div>
+            <input id="he-grams" type="number" inputmode="decimal" min="0.001" step="0.001" value="${num(x.grams, 3)}" style="width:100%;box-sizing:border-box">
+          </div>
+          <div>
+            <div class="mut" style="margin-bottom:4px">${isGold ? 'العيار' : 'النقاء'}</div>
+            ${isGold
+              ? `<select id="he-karat" style="width:100%;box-sizing:border-box">${['24','21','18'].map(k => `<option value="${k}"${String(x.karat) === k ? ' selected' : ''}>عيار ${k}</option>`).join('')}</select>`
+              : `<select id="he-purity" style="width:100%;box-sizing:border-box">${['999','925','900','800'].map(k => `<option value="${k}"${String(x.purity || 925) === k ? ' selected' : ''}>فضة ${k}</option>`).join('')}</select>`}
+          </div>
+          <div>
+            <div class="mut" style="margin-bottom:4px">الغرض</div>
+            <select id="he-purpose" style="width:100%;box-sizing:border-box">${SAVINGS_PURPOSES.map(pn => `<option value="${pn}"${pn === pur ? ' selected' : ''}>${pn}</option>`).join('')}</select>
+          </div>
+          <div style="display:flex;gap:8px;margin-top:2px">
+            <button type="button" class="go" data-save-holding="${esc(x.id)}" style="flex:1;margin-top:0">حفظ</button>
+            <button type="button" class="btn-sec" data-cancel-holding="1" style="flex:1">إلغاء</button>
+          </div>
+        </div>
+      </div>`;
+    }
     const chips = (isMetal && state.savPurFor === x.id)
       ? `<div class="row" style="gap:6px;margin-top:6px">${SAVINGS_PURPOSES.map(pn => `<button type="button" class="btn-sec" data-set-purpose="${esc(x.id)}|${pn}" style="flex:1;padding:5px 3px;font-size:11.5px${pn === pur ? ';border-color:var(--g);color:var(--g);font-weight:800' : ''}">${pn}</button>`).join('')}</div>`
       : '';
-    const editing = state.savHoldEdit === x.id;
-    const editBox = editing ? `<div class="grid" style="gap:8px;margin-top:8px;background:var(--bg);border-radius:12px;padding:10px">
-      <div class="row" style="gap:6px">
-        <input id="he-grams" type="number" inputmode="decimal" min="0.001" step="0.001" value="${num(x.grams, 3)}" placeholder="الوزن بالجرام">
-        ${x.kind === 'gold' ? `<select id="he-karat">${['24','21','18'].map(k => `<option value="${k}"${String(x.karat) === k ? ' selected' : ''}>عيار ${k}</option>`).join('')}</select>` : `<select id="he-purity">${['999','925','900','800'].map(k => `<option value="${k}"${String(x.purity || 925) === k ? ' selected' : ''}>فضة ${k}</option>`).join('')}</select>`}
+    const confirming = state.savDelConfirm === x.id;
+    const actions = confirming
+      ? `<div class="alert-banner" style="margin-top:8px">هيتشال من المدخرات خالص. تأكد؟</div>
+        <div style="display:flex;gap:8px;margin-top:8px">
+          <button type="button" class="go" data-del-holding-yes="${esc(x.id)}" style="flex:1;padding:7px 10px;font-size:12.5px">أيوه، احذفه</button>
+          <button type="button" class="btn-sec" data-del-holding-no="1" style="flex:1;padding:7px 10px;font-size:12.5px">إلغاء</button>
+        </div>`
+      : `<div style="display:flex;gap:8px;margin-top:8px">
+          ${isMetal ? `<button type="button" class="btn-sec" data-edit-holding="${esc(x.id)}" style="flex:1;padding:7px 10px;font-size:12.5px">تعديل</button>` : ''}
+          <button type="button" class="btn-sec" data-del-holding="${esc(x.id)}" style="flex:1;padding:7px 10px;font-size:12.5px">حذف</button>
+        </div>`;
+    return `<div style="padding:12px 0;border-top:1px solid var(--line)">
+      <div style="display:flex;align-items:baseline;gap:10px">
+        <div style="flex:1;min-width:0;font-weight:800;font-size:14px">${title}</div>
+        <b style="white-space:nowrap;font-size:14px;font-variant-numeric:tabular-nums">${val == null ? '—' : fmtExact(val)}</b>
       </div>
-      <select id="he-purpose">${SAVINGS_PURPOSES.map(pn => `<option value="${pn}"${pn === pur ? ' selected' : ''}>${pn}</option>`).join('')}</select>
-      <div class="row" style="gap:6px"><button type="button" class="go" data-save-holding="${esc(x.id)}" style="flex:1">حفظ</button><button type="button" class="btn-sec" data-cancel-holding="1" style="flex:0 0 auto">إلغاء</button></div>
-    </div>` : '';
-    return `<div class="tx"><div class="sp"><div style="font-weight:700">${title}</div><div class="mut">${sub}${val == null ? ' · من غير سعر' : ''}</div>${chips}${editBox}</div><b>${val == null ? '—' : fmtExact(val)}</b>${isMetal ? `<button type="button" class="btn-sec" data-edit-holding="${esc(x.id)}" style="padding:3px 8px;font-size:12px">تعديل</button>` : ''}<button type="button" class="x" data-del-holding="${esc(x.id)}">✕</button></div>`;
+      <div class="mut" style="margin-top:3px">${facts}${isMetal ? ` · <button type="button" data-purpose-holding="${esc(x.id)}" style="background:none;border:0;padding:0;font:inherit;color:inherit;text-decoration:underline">${esc(pur)}</button>` : ''}${(x.label && isMetal) ? ' · ' + esc(x.label) : ''}${val == null ? ' · من غير سعر' : ''}</div>
+      ${chips}
+      ${actions}
+    </div>`;
   }).join('');
   if (state.savAddOpen) {
   h += `<div class="grid" style="gap:8px;margin-top:12px" id="sav-add-form">
@@ -7213,7 +7250,9 @@ document.addEventListener('click', async e => {
     const box = $('#metalBox');
     if (box) { box.hidden = !box.hidden; b.textContent = box.hidden ? '🟡 دهب أو فضة — شراء أو بيع' : '🟡 دهب أو فضة — مقفول'; }
   }
-  else if (d.delHolding) { await savingsDelHolding(d.delHolding); }
+  else if (d.delHolding) { state.savDelConfirm = d.delHolding; render(false); }
+  else if (d.delHoldingNo) { state.savDelConfirm = null; render(false); }
+  else if (d.delHoldingYes) { const idD = d.delHoldingYes; state.savDelConfirm = null; await savingsDelHolding(idD); }
   else if (b.id === 'savCashSet') {
     const v = numVal('#sav-cash');
     if (!(v >= 0)) { toast('اكتب الرصيد اللي في البنك', 'err'); }

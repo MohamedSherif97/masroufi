@@ -1,4 +1,4 @@
-const CACHE_NAME = 'masroufi-cache-v207';
+const CACHE_NAME = 'masroufi-cache-v208';
 const CACHE_PREFIX = 'masroufi-cache-';
 const ASSETS = ['./index.html', './privacy.html', './manifest.json', './supabase.min.js', './icon-192.png', './icon-512.png', './icon-512-maskable.png', './apple-touch-icon-180.png', './favicon-32.png'];
 // لو الشبكة علّقت (نت ضعيف أو سيرفر نايم) منستناش أكتر من كده وبنفتح من الكاش
