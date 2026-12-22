@@ -1,4 +1,5 @@
-const CACHE_NAME = 'masroufi-cache-v200';
+const CACHE_NAME = 'masroufi-cache-v201';
+const CACHE_PREFIX = 'masroufi-cache-';
 const ASSETS = ['./index.html', './privacy.html', './manifest.json', './supabase.min.js', './icon-192.png', './icon-512.png', './icon-512-maskable.png', './apple-touch-icon-180.png', './favicon-32.png'];
 // لو الشبكة علّقت (نت ضعيف أو سيرفر نايم) منستناش أكتر من كده وبنفتح من الكاش
 const SHELL_TIMEOUT = 4000;
@@ -23,15 +24,40 @@ const offlineResponse = () => new Response(OFFLINE_HTML, {
   headers: { 'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'no-store' }
 });
 
-// تحميل مسبق للأصول. بيكمل حتى لو بعض الملفات فشلت، وبيتعادى عليه في أي وقت.
-function precache() {
-  return caches.open(CACHE_NAME)
-    .then(cache => Promise.all(ASSETS.map(a => cache.add(a).catch(() => {}))))
-    .catch(() => {});
+// هل الصفحة نفسها محفوظة في كاش النسخة الحالية؟ (بنسأل الكاش ده بالذات، مش أي كاش)
+async function shellInThisCache() {
+  try {
+    const cache = await caches.open(CACHE_NAME);
+    if (await cache.match('./index.html')) return true;
+    if (await cache.match('./')) return true;
+  } catch (_) {}
+  return false;
 }
 
-// هل فيه نسخة من الصفحة في الكاش؟ (لو المستخدم/المتصفح مسح الكاش، الإجابة لأ)
-async function cachedShell() {
+// الصفحة هي الشرط الوحيد اللي لازم ينجح. بنحاول مرتين قبل ما نقرر إنها فشلت.
+async function cacheShell(cache) {
+  for (let i = 0; i < 2; i++) {
+    try { await cache.add('./index.html'); } catch (_) {}
+    if (await cache.match('./index.html')) return true;
+  }
+  return false;
+}
+
+// تحميل مسبق للأصول. بترجع true بس لو الصفحة نفسها اتحفظت.
+// باقي الأصول (أيقونات وصفحة الخصوصية) لو فشلت مش بتمنع النسخة من الشغل.
+async function precache() {
+  try {
+    const cache = await caches.open(CACHE_NAME);
+    const shellOk = await cacheShell(cache);
+    await Promise.all(ASSETS.filter(a => a !== './index.html').map(a => cache.add(a).catch(() => {})));
+    return shellOk;
+  } catch (_) {
+    return false;
+  }
+}
+
+// لو الصفحة مش في كاش النسخة الحالية، بندوّر عليها في أي كاش قديم قبل ما نستسلم
+async function anyCachedShell() {
   try {
     const hit = await caches.match('./index.html');
     if (hit) return hit;
@@ -46,19 +72,27 @@ self.addEventListener('message', event => {
 });
 
 self.addEventListener('install', event => {
-  // النسخة الجديدة بتاخد السيطرة على طول — الصفحة هي اللي بتقرر تعمل reload امتى
-  // (بعد ما تتأكد إن المستخدم مش في نص إدخال)
-  event.waitUntil(precache().then(() => self.skipWaiting()));
+  event.waitUntil((async () => {
+    const ready = await precache();
+    // النسخة الجديدة مش بتاخد السيطرة غير لما تكون الصفحة محفوظة عندها فعلاً.
+    // لو مش محفوظة، الـinstall بيفشل: الـSW القديم وكاشه بيفضلوا شغالين زي ما هما،
+    // والمتصفح بيحاول ينزّل النسخة الجديدة تاني في أول فتحة فيها شبكة.
+    // كده مستحيل يحصل إن الكاش القديم يتمسح والجديد لسه مش كامل.
+    if (!ready) throw new Error('masroufi: shell not cached, keeping the previous version');
+    await self.skipWaiting();
+  })());
 });
 
 self.addEventListener('activate', event => {
-  event.waitUntil(
-    caches.keys()
-      .then(keys => Promise.all(keys.filter(k => k !== CACHE_NAME).map(k => caches.delete(k))))
-      // الكاش بيتبني تاني هنا كمان: لو المتصفح مسح الكاش قبل كده، أول تفعيل بيرجّعه
-      .then(() => precache())
-      .then(() => self.clients.claim())
-  );
+  event.waitUntil((async () => {
+    // بنمسح الكاشات القديمة بعد ما نتأكد إن كاش النسخة دي فيه الصفحة.
+    // لو مش فيها (حصل قبل كده)، منمسحش حاجة عشان النسخة القديمة تفضل تفتح أوفلاين.
+    if (await shellInThisCache()) {
+      const keys = await caches.keys();
+      await Promise.all(keys.filter(k => k !== CACHE_NAME && k.startsWith(CACHE_PREFIX)).map(k => caches.delete(k)));
+    }
+    await self.clients.claim();
+  })());
 });
 
 // Network-first for the app shell so a new deploy is picked up on the next load,
@@ -73,17 +107,16 @@ self.addEventListener('fetch', event => {
 
   if (isNav || isShellPath) {
     event.respondWith((async () => {
-      const cached = await cachedShell();
+      const cached = await anyCachedShell();
       // no-store: من غيرها المتصفح بيرجّع نسخة index.html قديمة من كاش HTTP
       // (GitHub Pages بيبعت max-age=600) فالنسخة الجديدة ما توصلش غير لو المستخدم مسح الكاش بنفسه
       const net = fetch(new Request(event.request.url, { cache: 'no-store', credentials: 'same-origin' }))
         .then(res => {
-          // بنحفظ الرد كـshell بس لو الطلب نفسه على الصفحة الرئيسية.
-          // أي صفحة تانية (probe مثلاً) ماينفعش تتحفظ مكان الصفحة.
-          if (res && res.ok && isShellPath) {
+          // بنحفظ الرد كـshell بس لو الطلب نفسه على الصفحة الرئيسية، ومش redirect.
+          if (res && res.ok && isShellPath && !res.redirected) {
             const copy = res.clone();
             caches.open(CACHE_NAME).then(cache => cache.put('./index.html', copy)).catch(() => {});
-            // الكاش كان ممسوح؟ نرجّع باقي الأصول في الخلفية من غير ما نعطّل الفتح
+            // الكاش كان ناقص؟ نرجّع باقي الأصول في الخلفية من غير ما نعطّل الفتح
             if (!cached) precache();
           }
           return res;
