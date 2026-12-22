@@ -779,7 +779,7 @@ const ADMIN_WA = '201211464380';
 const SUB_PRICE_P = 5000;
 const SUB_TRIAL_DAYS = 14;
 // رقم الإصدار الظاهر في الإعدادات — بيتغير مع كل نشرة (قاعدة محمد: الإصدار لازم يبان في الشاشة)
-const APP_VERSION = 'v192';
+const APP_VERSION = 'v193';
 // تنبيهات الميزانية مقفولة مؤقتًا بقرار ٢٢ ديسمبر ٢٠٢٦: أرقامها مضخمة لحد ما مشكلة
 // الفترات تتظبط (كل التاريخ بيتحسب على إنه الشهر الحالي). الرجوع بسطر واحد: خليها true.
 const BUDGET_ALERTS = false;
@@ -3713,7 +3713,7 @@ ${gMove ? `<div style="margin-top:8px;background:rgba(255,255,255,.12);border-ra
     const restP = g.items.filter(m => known.indexOf(m.kind) < 0).reduce((a, m) => a + Math.abs(Number(m.amountP) || 0), 0);
     if (restP) parts.push('عدّل مدخراتك بـ ' + fmt(restP));
     const ttl = parts.length ? parts.join(' · ') : 'عدّل مدخراتك تلقائيًا';
-    return `<details class="tx" style="display:block;padding:0"><summary style="cursor:pointer;padding:12px 0;display:flex;align-items:center;gap:10px"><div class="sp" style="min-width:0"><div style="font-weight:700">🤖 التطبيق ${ttl}</div><div class="mut">${esc(dl(g.date))}</div></div><b class="mut" style="font-weight:700;font-size:12.5px;white-space:nowrap">${movCount(g.items.length)}</b></summary><div style="border-top:1px dashed var(--line);padding:4px 0 8px">${g.items.map(m => `<div class="li" style="padding:6px 0"><span class="sp" style="font-size:12.5px">${esc(SAVINGS_MOVE_LABEL[m.kind] || m.kind)}${m.note ? ' · ' + esc(m.note) : ''}</span><b style="font-size:12.5px;color:${m.amountP < 0 ? 'var(--r)' : 'var(--g)'}">${movAmt(m.amountP)}</b></div>`).join('')}</div></details>`;
+    return `<details class="tx" style="display:block;padding:0"><summary style="cursor:pointer;padding:12px 0;display:flex;align-items:center;gap:10px"><div class="sp" style="min-width:0"><div style="font-weight:700">🤖 التطبيق ${ttl}</div><div class="mut">${esc(dl(g.date))} · ${movCount(g.items.length)}</div></div></summary><div style="border-top:1px dashed var(--line);padding:4px 0 8px">${g.items.map(m => `<div class="li" style="padding:6px 0"><span class="sp" style="font-size:12.5px">${esc(SAVINGS_MOVE_LABEL[m.kind] || m.kind)}${m.note ? ' · ' + esc(m.note) : ''}</span><b style="font-size:12.5px;color:${m.amountP < 0 ? 'var(--r)' : 'var(--g)'}">${movAmt(m.amountP)}</b></div>`).join('')}</div></details>`;
   };
   // «آخر الحركات» — أقصر وأوضح، ومطوي افتراضيًا زي باقي أقسام الصفحة
   h += `<details class="card" id="movCard"${state.savMovOpen ? ' open' : ''}><summary style="cursor:pointer;font-weight:800;font-size:16px">📋 آخر الحركات</summary><div style="margin-top:10px">` + (movShown.length
