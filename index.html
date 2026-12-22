@@ -446,7 +446,7 @@ nav button.has-alert .ndot{display:block;background:var(--r)}
       <textarea id="bankMsgText" dir="auto" maxlength="700" spellcheck="false" autocomplete="off" placeholder="مثال: تم خصم 250.00 جنيه من حسابك رقم ****1234 لدى CARREFOUR بتاريخ 22-12-2026"></textarea>
       <div class="row"><button type="button" class="go" id="bankMsgGo">اقرا الرسالة</button><button type="button" class="btn-sec" id="bankMsgNo">إلغاء</button></div>
     </section>
-    <div id="bankMsgAsk" class="row" hidden style="margin-top:6px">
+    <div id="bankMsgAsk" class="row" style="margin-top:6px;display:none">
       <button type="button" class="btn-sec" id="bankMsgAsOut" style="flex:1">مصروف — اتصرف مني</button>
       <button type="button" class="btn-sec" id="bankMsgAsIn" style="flex:1">دخل — دخل عليّا</button>
     </div>
@@ -791,7 +791,7 @@ const ADMIN_WA = '201211464380';
 const SUB_PRICE_P = 5000;
 const SUB_TRIAL_DAYS = 14;
 // رقم الإصدار الظاهر في الإعدادات — بيتغير مع كل نشرة (قاعدة محمد: الإصدار لازم يبان في الشاشة)
-const APP_VERSION = 'v196';
+const APP_VERSION = 'v197';
 // تنبيهات الميزانية مقفولة مؤقتًا بقرار ٢٢ ديسمبر ٢٠٢٦: أرقامها مضخمة لحد ما مشكلة
 // الفترات تتظبط (كل التاريخ بيتحسب على إنه الشهر الحالي). الرجوع بسطر واحد: خليها true.
 const BUDGET_ALERTS = false;
@@ -5433,7 +5433,7 @@ function bankMsgReset() {
   const box = $('#bankMsgBox'); if (box) box.hidden = true;
   const t = $('#bankMsgText'); if (t) t.value = '';
   const st = $('#bankMsgStatus'); if (st) { st.hidden = true; st.textContent = ''; }
-  const ask = $('#bankMsgAsk'); if (ask) ask.hidden = true;
+  const ask = $('#bankMsgAsk'); if (ask) ask.style.display = 'none';
   bankPending = null;
 }
 function bankMsgOpen() {
@@ -5444,7 +5444,8 @@ function bankMsgOpen() {
 }
 let bankPending = null;
 function bankMsgAskShow(on) {
-  const el = $('#bankMsgAsk'); if (el) el.hidden = !on;
+  // style مش hidden: قاعدة .row{display:flex} بتتغلّب على [hidden]
+  const el = $('#bankMsgAsk'); if (el) el.style.display = on ? 'flex' : 'none';
 }
 function bankApply(r, dir) {
   setTy(dir);
