@@ -779,7 +779,7 @@ const ADMIN_WA = '201211464380';
 const SUB_PRICE_P = 5000;
 const SUB_TRIAL_DAYS = 14;
 // رقم الإصدار الظاهر في الإعدادات — بيتغير مع كل نشرة (قاعدة محمد: الإصدار لازم يبان في الشاشة)
-const APP_VERSION = 'v193';
+const APP_VERSION = 'v194';
 // تنبيهات الميزانية مقفولة مؤقتًا بقرار ٢٢ ديسمبر ٢٠٢٦: أرقامها مضخمة لحد ما مشكلة
 // الفترات تتظبط (كل التاريخ بيتحسب على إنه الشهر الحالي). الرجوع بسطر واحد: خليها true.
 const BUDGET_ALERTS = false;
@@ -3713,7 +3713,7 @@ ${gMove ? `<div style="margin-top:8px;background:rgba(255,255,255,.12);border-ra
     const restP = g.items.filter(m => known.indexOf(m.kind) < 0).reduce((a, m) => a + Math.abs(Number(m.amountP) || 0), 0);
     if (restP) parts.push('عدّل مدخراتك بـ ' + fmt(restP));
     const ttl = parts.length ? parts.join(' · ') : 'عدّل مدخراتك تلقائيًا';
-    return `<details class="tx" style="display:block;padding:0"><summary style="cursor:pointer;padding:12px 0;display:flex;align-items:center;gap:10px"><div class="sp" style="min-width:0"><div style="font-weight:700">🤖 التطبيق ${ttl}</div><div class="mut">${esc(dl(g.date))} · ${movCount(g.items.length)}</div></div></summary><div style="border-top:1px dashed var(--line);padding:4px 0 8px">${g.items.map(m => `<div class="li" style="padding:6px 0"><span class="sp" style="font-size:12.5px">${esc(SAVINGS_MOVE_LABEL[m.kind] || m.kind)}${m.note ? ' · ' + esc(m.note) : ''}</span><b style="font-size:12.5px;color:${m.amountP < 0 ? 'var(--r)' : 'var(--g)'}">${movAmt(m.amountP)}</b></div>`).join('')}</div></details>`;
+    return `<details class="tx" style="display:block;padding:0"><summary style="cursor:pointer;padding:12px 0;display:flex;align-items:center;gap:10px"><div class="sp" style="min-width:0"><div style="font-weight:700">🤖 التطبيق ${ttl}</div><div class="mut">${esc(dl(g.date))} · ${movCount(g.items.length)}</div></div><b style="color:${g.netP < 0 ? 'var(--r)' : 'var(--g)'};white-space:nowrap">${movAmt(g.netP)}</b></summary><div style="border-top:1px dashed var(--line);padding:4px 0 8px">${g.items.map(m => `<div class="li" style="padding:6px 0"><span class="sp" style="font-size:12.5px">${esc(SAVINGS_MOVE_LABEL[m.kind] || m.kind)}${m.note ? ' · ' + esc(m.note) : ''}</span><b style="font-size:12.5px;color:${m.amountP < 0 ? 'var(--r)' : 'var(--g)'}">${movAmt(m.amountP)}</b></div>`).join('')}</div></details>`;
   };
   // «آخر الحركات» — أقصر وأوضح، ومطوي افتراضيًا زي باقي أقسام الصفحة
   h += `<details class="card" id="movCard"${state.savMovOpen ? ' open' : ''}><summary style="cursor:pointer;font-weight:800;font-size:16px">📋 آخر الحركات</summary><div style="margin-top:10px">` + (movShown.length
@@ -6216,10 +6216,32 @@ document.addEventListener('click', async e => {
     if (!b.dataset.sure) { b.dataset.sure = '1'; b.classList.add('danger'); b.classList.add('sure'); b.textContent = 'متأكد؟'; setTimeout(() => { b.dataset.sure = ''; b.classList.remove('danger'); b.classList.remove('sure'); b.textContent = '✕'; }, 3500); return; }
     // لو الحركة دي كانت «دفعة» متكرر، علامة «دفعت» لازم تتمسح معاها — وإلا البند يفضل
     // محسوب مدفوع ومصروفه مش موجود في السجل (مراجعة ٢٢ ديسمبر، بند ٣/٤).
-    const clearKeys = new Set();
-    (paidOblList(fam) || []).forEach(o => { if (o && o.txId === d.del && o.key) clearKeys.add(o.key); });
-    try { paidCloudMap().forEach((v, k) => { if (v && v.txId === d.del) { const kk = String(k); clearKeys.add(kk.slice(kk.indexOf('|') + 1)); } }); } catch (_) {}
-    for (const ck of clearKeys) { try { await paidOblSet(fam, ck, null); } catch (_) {} }
+    const clearKeys = new Map();
+    (paidOblList(fam) || []).forEach(o => { if (o && o.txId === d.del && o.key) clearKeys.set(o.key, o); });
+    try { paidCloudMap().forEach((v, k) => { if (v && v.txId === d.del) { const kk = String(k); const ck = kk.slice(kk.indexOf('|') + 1); if (!clearKeys.has(ck)) clearKeys.set(ck, v); } }); } catch (_) {}
+    for (const [ck, mv] of clearKeys) {
+      // نرجّع الالتزام لحالته اللي قبل الدفع — من غير كده العلامة تتمسح والبند يختفي من
+      // «مطلوب منك» بدل ما يرجع، لأن معاده بيتقدّم شهر لما بيتعلّم مدفوع (تست ٢٢ ديسمبر، بند ٣).
+      try {
+        if (ck.indexOf('rec:') === 0 && mv) {
+          const rc = (fam.recurring || []).find(x => x.id === ck.slice(4));
+          if (rc && mv.prevDue !== undefined) {
+            rc.nextDueDate = mv.prevDue || null;
+            if (mv.wasActive === false) rc.active = false;
+            saveCache();
+            if (state.mode === 'cloud' && sb) await rawWrite('recurring_transactions', 'update', { next_due_date: rc.nextDueDate, is_active: rc.active !== false }, [['id', rc.id], ['family_id', fam.id]]);
+          }
+        } else if (ck.indexOf('debt:') === 0 && mv && mv.debtBefore !== undefined && mv.debtBefore !== null) {
+          const db = (fam.debts || []).find(x => x.id === ck.slice(5));
+          if (db) {
+            db.paidP = Math.max(0, Number(mv.debtBefore) || 0);
+            saveCache();
+            if (state.mode === 'cloud' && sb) await rawWrite('debts', 'update', { paid_piasters: db.paidP, status: db.paidP >= (db.totalP || 0) ? 'settled' : 'open' }, [['id', db.id], ['family_id', fam.id]]);
+          }
+        }
+      } catch (e) { console.warn('[del-mark]', e); }
+      try { await paidOblSet(fam, ck, null); } catch (_) {}
+    }
     if (state.mode === 'cloud' && sb) { fam.tx = fam.tx.filter(t => t.id !== d.del); saveCache(); render(false); await cloudWriteThenSync({ table: 'transactions', op: 'update', payload: { deleted_at: new Date().toISOString() }, match: [['id', d.del]] }, 'اتمسحت على الموبايل وهتتمسح من السحابة لما النت يرجع'); }
     else { fam.tx = fam.tx.filter(t => t.id !== d.del); saveCache(); render(false); }
     toast(clearKeys.size ? 'اتمسحت الحركة، والبند رجع «مطلوب منك»' : 'اتمسحت الحركة', 'ok');
