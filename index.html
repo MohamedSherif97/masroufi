@@ -1551,7 +1551,7 @@ function carrySources(fam, row) {
 function carryArithmetic(date) {
   const row = periodLedger(activeFamily()).find(r => date >= r.p.f && date < r.p.t);
   if (!row || !(row.carryP > 0)) return null;
-  return `الدخل ${fmt(row.incP)} − ${fmt(row.carryP)} عليك من الفترة اللي فاتت = ${fmt(row.incP - row.carryP)}`;
+  return `قبضت ${fmt(row.incP)} — ${fmt(row.carryP)} منهم لتغطية زيادة صرف قبل كده = ${fmt(row.incP - row.carryP)}`;
 }
 function sumByPiasters(items, keyFn) {
   const m = {}; items.forEach(t => { const k = keyFn(t) || '—'; m[k] = (m[k] || 0) + (t.amountP || 0); });
