@@ -2708,8 +2708,9 @@ function savingsLocalDate(ts) {
 }
 function savingsPrice() { return state.savingsPrice || null; }
 function savingsPriceAgeMs() { const p = savingsPrice(); return p && p.fetchedAt ? (Date.now() - p.fetchedAt) : Infinity; }
-// عمر آخر قراءة ناجحة من أسعار المحلات (iSagha) — لو وقعت، بنفضل نعرض آخر أرقامها بنفس منطق الـ 30 دقيقة
-const SAVINGS_EG_STALE_MS = 30 * 60000;
+// عمر آخر قراءة ناجحة من أسعار المحلات (iSagha) — لو وقعت، بنفضل نعرض آخر أرقامها،
+// والتحذير ما يظهرش غير بعد ساعتين (قرار محمد ٢٢ ديسمبر)
+const SAVINGS_EG_STALE_MS = 2 * 60 * 60000;
 function savingsEgAgeMs() {
   const p = savingsPrice();
   const eg = p && p.eg;
@@ -3224,10 +3225,27 @@ async function savingsSetManualPrice() {
 }
 
 // ------------------------------ الكتابة ------------------------------
+// معرّف ثابت من نص: عمود id في السحابة uuid، فالمفتاح المقروء (auto-loan-...) لازم يتحوّل لـ uuid
+// بنفس القيمة على أي جهاز، عشان نفس التغطية ما تتسجلش مرتين
+function uuidFromKey(key) {
+  const k = String(key || '');
+  let h1 = 0x811c9dc5, h2 = 0x01000193, h3 = 0x9e3779b9, h4 = 0x85ebca6b;
+  for (let i = 0; i < k.length; i++) {
+    const c = k.charCodeAt(i);
+    h1 = Math.imul(h1 ^ c, 16777619) >>> 0;
+    h2 = Math.imul(h2 + c + 1, 2246822519) >>> 0;
+    h3 = Math.imul(h3 ^ (c + i), 3266489917) >>> 0;
+    h4 = Math.imul(h4 + c * (i + 7), 668265263) >>> 0;
+  }
+  const hex = n => (n >>> 0).toString(16).padStart(8, '0');
+  const h = hex(h1) + hex(h2) + hex(h3) + hex(h4);
+  return h.slice(0, 8) + '-' + h.slice(8, 12) + '-4' + h.slice(12, 15) + '-8' + h.slice(15, 18) + '-' + h.slice(18, 30);
+}
+const isUuidStr = v => /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(String(v || ''));
 async function savingsAddMove(fam, opts) {
   const s = savingsOf(fam);
   // مفتاح ثابت للحركة التلقائية: نفس التغطية ما تتسجلش مرتين حتى لو جهازين راجعوا في نفس اللحظة
-  const moveId = opts.id || uuid();
+  const moveId = opts.id ? (isUuidStr(opts.id) ? opts.id : uuidFromKey(opts.id)) : uuid();
   if (opts.id && s.moves.some(m => m.id === moveId)) return moveId;
   const row = {
     id: moveId, family_id: fam.id, kind: opts.kind, amount_piasters: Math.round(opts.amountP || 0),
@@ -3832,7 +3850,7 @@ function vSavings(fam, items) {
         <div style="font-weight:800;font-size:14.5px;margin-top:2px;color:#7CF7B0;white-space:nowrap">${fmtExact(t.cashP + t.fxP)}</div>
       </div>
       <div style="flex:1;min-width:0;background:rgba(255,255,255,.16);border-radius:14px;padding:9px 6px;text-align:center">
-        <div style="font-size:11.5px;opacity:.9">المتاح دلوقتي</div>
+        <div style="font-size:11.5px;opacity:.9">الباقي من المرتب</div>
         <div style="font-weight:800;font-size:14.5px;margin-top:2px;color:${salaryP < 0 ? '#FFB4B4' : '#7CF7B0'};white-space:nowrap">${fmtExact(salaryP)}</div>
       </div>
       ${t.otherP ? `<div style="flex:1;min-width:0;background:rgba(255,255,255,.16);border-radius:14px;padding:9px 6px;text-align:center">
@@ -3840,7 +3858,7 @@ function vSavings(fam, items) {
         <div style="font-weight:800;font-size:14.5px;margin-top:2px;color:#7CF7B0;white-space:nowrap">${fmtExact(t.otherP)}</div>
       </div>` : ''}
     </div>
-        <div style="font-size:11px;opacity:.85;margin-top:8px;line-height:1.6">«المتاح دلوقتي» = اللي قبضته في الفترة${openLedger ? ' ' + fmtExact(openLedger.incP) : ''} ناقص اللي صرفته${openLedger ? ' ' + fmtExact(openLedger.outP) : ''}${openLedger ? (openLedger.remainingP < 0 ? ' = ناقص ' + fmtExact(Math.abs(openLedger.remainingP)) + '، واللي ناقص بيتغطى من مدخراتك أو من دين' : ' = ' + fmtExact(openLedger.remainingP)) : ''}. وهو بره الإجمالي فوق عشان مايتحسبش مرتين.</div>
+        <div style="font-size:11px;opacity:.85;margin-top:8px;line-height:1.6">«الباقي من المرتب» = اللي قبضته في الفترة${openLedger ? ' ' + fmtExact(openLedger.incP) : ''} ناقص اللي صرفته${openLedger ? ' ' + fmtExact(openLedger.outP) : ''}${openLedger ? (openLedger.remainingP < 0 ? ' = ناقص ' + fmtExact(Math.abs(openLedger.remainingP)) + '، واللي ناقص بيتغطى من مدخراتك أو من دين' : ' = ' + fmtExact(openLedger.remainingP)) : ''}. وهو بره الإجمالي فوق عشان مايتحسبش مرتين.</div>
 ${gMove ? `<div style="margin-top:8px;background:rgba(255,255,255,.12);border-radius:12px;padding:8px 10px;display:flex;justify-content:space-between;align-items:center"><span style="font-size:12.5px">🤝 قبض جمعية · ${esc(dl(gMove.date))}</span><b style="color:#7CF7B0">+${fmtExact(Number(gMove.amountP) || 0)}</b></div>` : ''}
     ${(t.loanP > 0 || t.extP > 0) ? `<div style="display:flex;gap:8px;margin-top:8px;flex-wrap:wrap">
       ${t.loanP > 0 ? `<div style="flex:1;min-width:130px;background:rgba(255,255,255,.12);border-radius:12px;padding:8px 6px;text-align:center"><div style="font-size:11.5px;opacity:.9">مسحوب من مدخراتك (بيرجع مع القبض)</div><div style="font-weight:800;margin-top:2px;color:#FFD36B">${fmtExact(t.loanP)}</div></div>` : ''}
