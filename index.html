@@ -4824,8 +4824,8 @@ function voiceCardHtml() {
     const head = it.confident ? '✓ ' + esc(it.seg) : '<b>مش متأكد</b>' + (it.seg ? ' · ' + esc(it.seg) : ' · من غير بند');
     const catExtra = it.catOverride ? `<option value="${VOICE_ONE_OFF}"${!it.catId?' selected':''}>${esc(it.catOverride)} (مقترح)</option>` : '';
     const subExtra = it.subOverride ? `<option value="${VOICE_ONE_OFF}"${!it.subName?' selected':''}>${esc(it.subOverride)} (مقترح)</option>` : '';
-    const catEdit = it.catOverride && !it.catId ? `<label for="vi-cat-name-${i}">قسم مقترح من التحليل — للحركة دي بس (مش هيتضاف لقايمة الأقسام)</label><input id="vi-cat-name-${i}" data-vcatname="${i}" maxlength="60" value="${esc(it.catOverride)}">` : '';
-    const subEdit = it.subOverride && !it.subName ? `<label for="vi-sub-name-${i}">بند مقترح من التحليل — للحركة دي بس (مش هيتضاف للقايمة)</label><input id="vi-sub-name-${i}" data-vsubname="${i}" maxlength="60" value="${esc(it.subOverride)}">` : '';
+    const catEdit = it.catOverride && !it.catId ? `<label for="vi-cat-name-${i}">قسم مقترح من التحليل: لو مش موجود، هيتضاف لقايمة العيلة لما تسجّل (حده 40 حرف)</label><input id="vi-cat-name-${i}" data-vcatname="${i}" maxlength="60" value="${esc(it.catOverride)}">` : '';
+    const subEdit = it.subOverride && !it.subName ? `<label for="vi-sub-name-${i}">بند مقترح من التحليل: لو مش موجود، هيتضاف لقايمة العيلة لما تسجّل (حده 40 حرف)</label><input id="vi-sub-name-${i}" data-vsubname="${i}" maxlength="60" value="${esc(it.subOverride)}">` : '';
     return `<div style="border-top:1px solid var(--line);padding:10px 0"><div class="mut" style="margin-bottom:6px">${head}</div><div class="row voice-review-row"><input aria-label="المبلغ" id="vi-amt-${i}" data-vamt="${i}" type="text" inputmode="decimal" data-money value="${it.amountP ? num(fromPiasters(it.amountP)) : ''}" placeholder="المبلغ"><select aria-label="القسم" id="vi-cat-${i}" data-vcat="${i}">${it.catId || it.catOverride ? '' : '<option value="" selected>اختار القسم</option>'}${catExtra}${cats.map(c => `<option value="${esc(c.id)}"${c.id === it.catId ? ' selected' : ''}>${esc(c.name)}</option>`).join('')}<option value="__new">＋ قسم جديد…</option></select><select aria-label="البند" id="vi-sub-${i}" data-vsub="${i}"><option value=""${it.subName ? '' : ' selected'}>اختار البند</option>${subExtra}${subs.map(s => `<option value="${esc(s)}"${s === it.subName ? ' selected' : ''}>${esc(s)}</option>`).join('')}<option value="__new">＋ بند جديد…</option></select></div>${catEdit}${subEdit}<label class="mut" for="vi-note-${i}">ملاحظة</label><input id="vi-note-${i}" data-vnote="${i}" maxlength="120" value="${esc(it.note)}" placeholder="تفاصيل الحركة"><label class="mut" for="vi-date-${i}">التاريخ</label><input id="vi-date-${i}" type="date" value="${it.date || voiceDate || ''}"></div>`;
   }).join('');
   return `<div class="card" id="voiceReview" tabindex="-1" style="border:2px solid var(--ac)"><h2>شوف كده صح!</h2><div class="mut" style="margin-bottom:8px">«${esc(voiceText)}» · ${voiceDate ? dl(voiceDate) : 'التاريخ مش واضح — حدده تحت'}</div>${voiceReviewStatus ? '<p class="mut" role="status" style="margin:0 0 8px">' + esc(voiceReviewStatus) + '</p>' : ''}${lines}<button type="button" class="go" id="voiceSave" style="margin-top:10px"${voiceSaving ? ' disabled' : ''}>${voiceItems.length === 1 ? 'سجّل الحركة' : 'سجّل الكل'}</button><button type="button" class="btn-sec" id="voiceCancel" style="margin-top:8px;width:100%">إلغاء</button></div>`;
@@ -4872,6 +4872,91 @@ async function saveVoiceItems() {
     const current = $('#voiceSave'); if (current) current.disabled = false;
   }
 }
+// Only AI-proposed names go through this path, and only after the whole review validates on Save.
+function voiceCatalogKey(name) {
+  return normAr(String(name || '').normalize('NFKC').replace(/[٠-٩]/g, d => String(d.charCodeAt(0) - 1632))).toLowerCase();
+}
+function voiceCatalogName(name) {
+  const clean = String(name || '').normalize('NFKC').replace(/\s+/g, ' ').trim();
+  if (!validVoiceLabel(clean) || clean.length > 40) throw new Error('اسم القسم أو البند الجديد لازم يبقى من حرف لـ40 حرف. عدّله وحاول تاني.');
+  return clean;
+}
+function voiceCatalogMatch(list, name) {
+  const exact = list.find(x => x.name === name && !x.is_archived);
+  if (exact) return exact;
+  const matches = list.filter(x => voiceCatalogKey(x.name) === voiceCatalogKey(name));
+  const active = matches.filter(x => !x.is_archived);
+  if (active.length === 1) return active[0];
+  if (active.length > 1) throw new Error('فيه أكتر من اسم شبه الاقتراح ده. اختار الاسم الصح من القايمة.');
+  if (matches.length) throw new Error('الاسم المقترح موجود في الأرشيف. رجّعه أو اختار اسم تاني قبل الحفظ.');
+  return null;
+}
+async function resolveVoiceCatalog(fam, rows, cloud, actorId) {
+  const proposed = rows.filter(row => row.catalogProposal);
+  if (!proposed.length) return;
+  const stillHere = () => activeFamily().id === fam.id && (!cloud || state.cloudUser?.id === actorId);
+  if (!stillHere() || (cloud && !actorId)) throw new Error('الحساب أو العيلة اتغيّروا. راجع الحركة قبل الحفظ.');
+  let cats, subs;
+  if (cloud) {
+    if (!state.online || navigator.onLine === false) throw new Error('اتصل بالنت عشان نضيف الأسماء الجديدة، أو اختار من القايمة الموجودة.');
+    const fresh = await withNetTimeout(Promise.all([
+      sb.from('categories').select('id,name,is_archived').eq('family_id', fam.id),
+      sb.from('subcategories').select('id,name,is_archived,category_id').eq('family_id', fam.id)
+    ]), 10000);
+    if (!fresh || fresh.some(res => res.error || !Array.isArray(res.data))) throw new Error('مش قادر أراجع قايمة العيلة دلوقتي. جرّب الحفظ تاني.');
+    [cats, subs] = fresh.map(res => res.data.slice());
+  } else {
+    cats = fam.cats.map(c => ({ id:c.id, name:c.name, is_archived:!!c.archived }));
+    subs = fam.cats.flatMap(c => (c.subs || []).map(name => ({ id:c.subList?.find(x => x.name === name)?.id || null, name, category_id:c.id, is_archived:false })));
+  }
+  const creates = [];
+  // Resolve the full batch against both the catalog and the names already planned in this batch.
+  for (const row of proposed) {
+    let cat = row.catId ? cats.find(c => c.id === row.catId && !c.is_archived) : voiceCatalogMatch(cats, row.category);
+    if (row.catId && !cat) throw new Error('القسم المختار مش متاح دلوقتي. حدّث القايمة واختار القسم تاني.');
+    if (!cat) {
+      cat = { id:uuid(), name:voiceCatalogName(row.category), is_archived:false };
+      cats.push(cat);
+      creates.push({ table:'categories', entry:cat, payload:{ ...cat, family_id:fam.id, created_by:actorId } });
+    }
+    let sub = voiceCatalogMatch(subs.filter(s => s.category_id === cat.id), row.item);
+    if (!sub) {
+      sub = { id:uuid(), name:voiceCatalogName(row.item), category_id:cat.id, is_archived:false };
+      subs.push(sub);
+      creates.push({ table:'subcategories', entry:sub, payload:{ ...sub, family_id:fam.id } });
+    } else if (!sub.id && !cloud) {
+      sub.id = uuid(); // Existing local label without an ID: give it one rather than adding a duplicate.
+    }
+    if (!cat.id || !sub.id) throw new Error('مش قادر أربط الحركة بالقسم والبند. راجعهم وحاول تاني.');
+    row.catalogLink = { cat, sub };
+  }
+  // Write parent categories before their children; never report a catalog insert without a real returned ID.
+  for (const { table, entry, payload } of creates) {
+    if (!stillHere()) throw new Error('الحساب أو العيلة اتغيّروا. راجع الحركة قبل الحفظ.');
+    if (cloud) {
+      const { data, error } = await sb.from(table).insert(payload).select('id').single();
+      if (error || data?.id !== entry.id) throw new Error('مش قادر أأكد إضافة الأسماء الجديدة. جرّب تحفظ تاني؛ هنراجع القايمة قبل أي إضافة.');
+    }
+  }
+  if (!stillHere()) throw new Error('الحساب أو العيلة اتغيّروا. راجع الحركة قبل الحفظ.');
+  // Update the cache only with confirmed cloud IDs (or real local IDs in local mode).
+  for (const row of proposed) {
+    const { cat, sub } = row.catalogLink;
+    for (const family of new Set([fam, activeFamily()])) {
+      let localCat = family.cats.find(c => c.id === cat.id);
+      if (!localCat) { localCat = { id:cat.id, name:cat.name, archived:false, subs:[], subList:[] }; family.cats.push(localCat); }
+      localCat.subs ||= [];
+      localCat.subList ||= [];
+      if (!localCat.subs.includes(sub.name)) localCat.subs.push(sub.name);
+      const found = localCat.subList.find(x => x.name === sub.name);
+      if (found) found.id = sub.id;
+      else localCat.subList.push({ id:sub.id, name:sub.name });
+    }
+    Object.assign(row, { catId:cat.id, subName:sub.name, subId:sub.id, catOverride:'', subOverride:'' });
+  }
+  saveCache();
+}
+
 async function commitVoiceItems() {
   const fam = activeFamily();
   if (!voiceRowsReady()) {
@@ -4901,16 +4986,19 @@ async function commitVoiceItems() {
     const rowDate = (viEl?.value || '').trim();
     const dChk = checkTxDate(rowDate);
     if (!dChk.ok) { toast('سطر ' + (i + 1) + ': ' + dChk.msg, 'err'); return; }
-    rows.push({amt,...mapped,note,date:dChk.date,id:voiceItems[i].persistId ||= uuid(),idem:voiceItems[i].persistKey ||= uuid()});
+    rows.push({amt,...mapped,note,date:dChk.date,id:voiceItems[i].persistId ||= uuid(),idem:voiceItems[i].persistKey ||= uuid(),
+      category,item,catalogProposal:catChoice===VOICE_ONE_OFF || itemChoice===VOICE_ONE_OFF});
   }
   if (!rows.length) return;
   const cloud = state.mode === 'cloud' && !!sb && !!state.cloudFamily;
   const actorId = state.cloudUser?.id;
+  try { await resolveVoiceCatalog(fam, rows, cloud, actorId); }
+  catch (error) { showPopup('القسم والبند', error instanceof Error && error.message ? error.message : 'مقدرتش أضيف الأسماء الجديدة. جرّب تاني.'); return; }
   const memObj = currentMembership() || fam.members[0] || {};
   let done = 0, queued = 0, failed = 0;
   for (const row of rows) {
     const catObj = fam.cats.find(c => c.id === row.catId);
-    const subObj = catObj?.subList?.find(s => s.name === row.subName && s.id);
+    const subObj = row.subId ? {id:row.subId} : catObj?.subList?.find(s => s.name === row.subName && s.id);
     const localRow = {id:row.id,idempotencyKey:row.idem,type:'out',amountP:row.amt,catId:row.catId,subId:subObj?.id || '',cat:row.catOverride || catObj?.name || 'أخرى',sub:row.subOverride || row.subName || 'أخرى',catOverride:row.catOverride,subOverride:row.subOverride,mem:memObj.name || '—',date:row.date,note:row.note,ts:Date.now(),syncStatus:'synced'};
     if (cloud) {
       if (!actorId || state.cloudUser?.id !== actorId || activeFamily().id !== fam.id) { failed++; break; }
