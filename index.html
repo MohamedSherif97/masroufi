@@ -440,6 +440,18 @@ nav button.has-alert .ndot{display:block;background:var(--r)}
     <input type="file" id="rcptFile" accept="image/*" style="position:fixed;left:-9999px;top:0;width:1px;height:1px;opacity:0" tabindex="-1" aria-hidden="true">
     <input type="file" id="rcptCam" accept="image/*" capture="environment" style="position:fixed;left:-9999px;top:0;width:1px;height:1px;opacity:0" tabindex="-1" aria-hidden="true">
 
+    <button type="button" class="btn-sec" id="bankMsgBtn" style="margin-top:8px">🏦 الصق رسالة بنك</button>
+    <section id="bankMsgBox" hidden>
+      <label for="bankMsgText">الصق رسالة البنك أو المحفظة زي ما هي</label>
+      <textarea id="bankMsgText" dir="auto" maxlength="700" spellcheck="false" autocomplete="off" placeholder="مثال: تم خصم 250.00 جنيه من حسابك رقم ****1234 لدى CARREFOUR بتاريخ 22-12-2026"></textarea>
+      <div class="row"><button type="button" class="go" id="bankMsgGo">اقرا الرسالة</button><button type="button" class="btn-sec" id="bankMsgNo">إلغاء</button></div>
+    </section>
+    <div id="bankMsgAsk" class="row" hidden style="margin-top:6px">
+      <button type="button" class="btn-sec" id="bankMsgAsOut" style="flex:1">مصروف — اتصرف مني</button>
+      <button type="button" class="btn-sec" id="bankMsgAsIn" style="flex:1">دخل — دخل عليّا</button>
+    </div>
+    <p id="bankMsgStatus" class="mut" role="status" aria-live="polite" style="margin:6px 0 0" hidden></p>
+
     <button type="button" class="btn-sec" id="voiceTypeBtn" style="margin-top:8px" hidden>اكتب جملة</button>
     <section id="voicePrivacy" hidden aria-labelledby="voicePrivacyLabel">
       <label id="voicePrivacyLabel" for="voiceDraftText">اكتب المصروف في جملة</label>
@@ -779,7 +791,7 @@ const ADMIN_WA = '201211464380';
 const SUB_PRICE_P = 5000;
 const SUB_TRIAL_DAYS = 14;
 // رقم الإصدار الظاهر في الإعدادات — بيتغير مع كل نشرة (قاعدة محمد: الإصدار لازم يبان في الشاشة)
-const APP_VERSION = 'v195';
+const APP_VERSION = 'v196';
 // تنبيهات الميزانية مقفولة مؤقتًا بقرار ٢٢ ديسمبر ٢٠٢٦: أرقامها مضخمة لحد ما مشكلة
 // الفترات تتظبط (كل التاريخ بيتحسب على إنه الشهر الحالي). الرجوع بسطر واحد: خليها true.
 const BUDGET_ALERTS = false;
@@ -5332,6 +5344,166 @@ function dismissEntrySheet() {
   try { if (window.__swRetryPending) window.__swRetryPending(); } catch (_) {}
 }
 
+// ===== «الصق رسالة بنك» — بيقرا رسالة البنك/المحفظة ويسجل مصروف أو دخل =====
+// القاعدة: مفيش حفظ تلقائي. بنقرا، بنحط القيم في الخانة اللي المستخدم بيشوفها ويعدّلها،
+// وهو اللي بيدوس «حفظ». ولو الرسالة مش مفهومة بنقول كده بدل ما نخمّن رقم.
+function arToLatinDigits(s) {
+  return String(s == null ? '' : s)
+    .replace(/[\u0660-\u0669]/g, d => String('٠١٢٣٤٥٦٧٨٩'.indexOf(d)))
+    .replace(/[\u06F0-\u06F9]/g, d => String('۰۱۲۳۴۵۶۷۸۹'.indexOf(d)))
+    .replace(/\u066B/g, '.').replace(/\u066C/g, ',');
+}
+const BANK_OUT_WORDS = ['خصم', 'سحب', 'مدين', 'مسحوب', 'دفع', 'دفعت', 'شراء', 'مشتريات', 'debit', 'withdraw', 'payment', 'paid', 'deducted'];
+const BANK_IN_WORDS = ['ايداع', 'إيداع', 'اضافه', 'إضافة', 'أضيف', 'اضيف', 'دائن', 'استلمت', 'استلام', 'راتب', 'مرتب', 'credit', 'deposit', 'received', 'refund', 'استرداد'];
+const BANK_CAT_HINTS = [
+  { re: /carrefour|سوبر|ماركت|بقالة|مطعم|talabat|طلبات|uber ?eats|خضار|لحوم|جزار|fathalla|seoudi|سعودي|hyper/i, cat: 'البيت', sub: 'أكل وشرب' },
+  { re: /uber|careem|بنزين|مواصلات|مترو|تاكسي|petrol|fuel|محطة|wataniya/i, cat: 'المواصلات', sub: 'بنزين' },
+  { re: /فاتورة|كهربا|كهرباء|غاز|مياه|ميه|انترنت|إنترنت|فودافون|اورنج|أورنج|اتصالات|invoice|we |vodafone|orange/i, cat: 'فواتير', sub: '' },
+  { re: /صيدلية|دكتور|مستشفى|عيادة|pharmacy|hospital|clinic|معمل/i, cat: 'الصحة', sub: '' },
+  { re: /مدرسة|جامعة|دروس|تعليم|school|university/i, cat: 'التعليم', sub: '' },
+  { re: /سينما|نتفليكس|netflix|ترفيه|لعبة|cinema/i, cat: 'الترفيه', sub: '' }
+];
+const BANK_MERCHANT_STOP = ['حسابك', 'حساب', 'بطاقتك', 'بطاقة', 'محفظتك', 'محفظة', 'رقم', 'تاريخ', 'الساعة', 'رصيدك', 'رصيد'];
+function bankMonthNum(w) {
+  const m = ['يناير', 'فبراير', 'مارس', 'ابريل', 'أبريل', 'مايو', 'يونيو', 'يوليو', 'اغسطس', 'أغسطس', 'سبتمبر', 'اكتوبر', 'أكتوبر', 'نوفمبر', 'ديسمبر'];
+  const i = m.indexOf(w);
+  return i < 0 ? 0 : (i === 3 || i === 4 ? 4 : i === 7 || i === 8 ? 8 : i === 10 || i === 11 ? 10 : i + 1);
+}
+function bankIso(y, m, d) {
+  if (!(y >= 1900 && y <= 2200) || !(m >= 1 && m <= 12) || !(d >= 1 && d <= 31)) return null;
+  const dt = new Date(Date.UTC(y, m - 1, d, 12));
+  if (dt.getUTCMonth() !== m - 1 || dt.getUTCDate() !== d) return null;
+  return dt.toISOString().slice(0, 10);
+}
+function parseBankMsg(raw) {
+  const txt = arToLatinDigits(raw).replace(/\s+/g, ' ').trim();
+  if (!txt) return { ok: false, reason: 'empty' };
+  // المبلغ: أول رقم ملزوق بعملة (بيتجاهل الرصيد اللي بييجي بعد كده)
+  let amountP = 0;
+  const cur = txt.match(/([0-9]{1,3}(?:,[0-9]{3})+(?:\.[0-9]{1,2})?|[0-9]+(?:\.[0-9]{1,2})?)\s*(?:ج\.?\s?م|جنيه|جنيها|EGP|L\.?E)/i);
+  const labeled = txt.match(/(?:مبلغ|بمبلغ|قيمة|قيمته|amount)[:\s]*([0-9]{1,3}(?:,[0-9]{3})+(?:\.[0-9]{1,2})?|[0-9]+(?:\.[0-9]{1,2})?)/i);
+  const pick = cur ? cur[1] : (labeled ? labeled[1] : null);
+  if (pick) amountP = Math.round(parseFloat(String(pick).replace(/,/g, '')) * 100);
+  if (!(amountP > 0)) return { ok: false, reason: 'amount' };
+  // التاريخ
+  let iso = null;
+  let m;
+  if ((m = txt.match(/(\d{4})-(\d{2})-(\d{2})/))) iso = bankIso(+m[1], +m[2], +m[3]);
+  if (!iso && (m = txt.match(/(\d{1,2})[\/\-.](\d{1,2})[\/\-.](\d{2,4})/))) {
+    const d = +m[1], mo = +m[2]; let y = +m[3]; if (y < 100) y += 2000;
+    iso = bankIso(y, mo, d);
+    if (iso && iso > today()) iso = bankIso(y - 1, mo, d) || iso;
+  }
+  if (!iso && (m = txt.match(/(\d{1,2})\s+([\u0600-\u06FF]{3,10})\s+(\d{4})/))) {
+    const mo = bankMonthNum(m[2]); if (mo) iso = bankIso(+m[3], mo, +m[1]);
+  }
+  if (!iso) {
+    if (/امبارح|أمس/.test(txt)) iso = addDaysUTC(today(), -1);
+    else if (/النهاردة|اليوم/.test(txt)) iso = today();
+    else iso = today();
+  }
+  // الاتجاه
+  const low = txt.toLowerCase();
+  const hasOut = BANK_OUT_WORDS.some(w => low.indexOf(w) >= 0) || /تحويل[^.]{0,25}?\sمن\s+(محفظتك|حسابك|بطاقتك)/.test(txt);
+  const hasIn = BANK_IN_WORDS.some(w => low.indexOf(w) >= 0) || /تحويل\s+ل(ك|محفظتك)/.test(txt);
+  let dir = 'out', dirGuessed = false;
+  if (hasIn && !hasOut) dir = 'in';
+  else if (!hasIn && !hasOut) dirGuessed = true;
+  // التاجر / الطرف التاني
+  let merchant = '';
+  const mm = txt.match(/(?:لدى|عند|من متجر|merchant[:\s]*|store[:\s]*|من|إلى|الى)\s*([^,.;:()\n]{2,40})/i);
+  if (mm) {
+    let cand = mm[1].trim().replace(/\s+بتاريخ.*$/, '').replace(/\s+الساعة.*$/, '').replace(/\s+عبر\s+.*$/, '').replace(/\s+via\s+.*$/i, '').trim();
+    if (!BANK_MERCHANT_STOP.some(w => cand.indexOf(w) === 0)) merchant = cand;
+  }
+  if (!merchant) {
+    const am = txt.match(/\b([A-Z][A-Za-z0-9&'\- ]{2,30})\b/);
+    if (am && !/^(EGP|LE|SMS|OTP)$/i.test(am[1])) merchant = am[1].trim();
+  }
+  // إشارات النوع للدخل (مرتب/جمعية) وتصنيف مقترح للمصروف
+  const isSalary = /راتب|مرتب|salary|payroll/i.test(txt);
+  const isGam3eya = /جمعية|جمعيه/i.test(txt);
+  let catHint = '', subHint = '';
+  for (const h of BANK_CAT_HINTS) {
+    if (h.re.test(txt)) { catHint = h.cat; subHint = h.sub || ''; break; }
+  }
+  return { ok: true, amountP, date: iso, dir, dirGuessed, merchant, isSalary, isGam3eya, catHint, subHint };
+}
+function bankMsgReset() {
+  const box = $('#bankMsgBox'); if (box) box.hidden = true;
+  const t = $('#bankMsgText'); if (t) t.value = '';
+  const st = $('#bankMsgStatus'); if (st) { st.hidden = true; st.textContent = ''; }
+  const ask = $('#bankMsgAsk'); if (ask) ask.hidden = true;
+  bankPending = null;
+}
+function bankMsgOpen() {
+  const box = $('#bankMsgBox'); if (!box) return;
+  box.hidden = false;
+  const st = $('#bankMsgStatus'); if (st) st.hidden = true;
+  const t = $('#bankMsgText'); if (t) { t.focus(); }
+}
+let bankPending = null;
+function bankMsgAskShow(on) {
+  const el = $('#bankMsgAsk'); if (el) el.hidden = !on;
+}
+function bankApply(r, dir) {
+  setTy(dir);
+  $('#f-amt').value = String(fromPiasters(r.amountP));
+  $('#f-date').value = r.date;
+  if (r.merchant) $('#f-note').value = r.merchant.slice(0, 120);
+  const fam = activeFamily();
+  let catName = '', subName = '';
+  if (dir === 'out' && r.catHint) {
+    const cat = (fam.cats || []).find(c => !c.archived && c.name === r.catHint);
+    if (cat) {
+      catName = cat.name;
+      $('#f-cat').value = cat.id;
+      const subs = cat.subs || [];
+      subName = (r.subHint && subs.indexOf(r.subHint) >= 0) ? r.subHint : (subs[0] || '');
+      updateSubsSelect(subName);
+      if (subName) $('#f-sub').value = subName;
+    }
+  }
+  let srcName = '';
+  if (dir === 'in') {
+    const opts = Array.from($('#f-src').options).map(o => o.value);
+    if (r.isSalary && opts.indexOf('مرتب') >= 0) srcName = 'مرتب';
+    else if (r.isGam3eya && opts.indexOf('جمعية') >= 0) srcName = 'جمعية';
+    else srcName = opts.filter(v => v && v !== '__new' && v !== 'مرتب' && v !== 'جمعية')[0] || 'مرتب';
+    if (srcName) $('#f-src').value = srcName;
+  }
+  const st = $('#bankMsgStatus');
+  if (st) {
+    st.hidden = false; st.style.color = 'var(--g)';
+    st.textContent = 'اتقرأ: ' + (dir === 'out' ? 'مصروف' : 'دخل') + ' ' + fmtExact(r.amountP) + ' · ' + dl(r.date)
+      + (dir === 'out' && catName ? ' · التصنيف المقترح: ' + catName + (subName ? ' › ' + subName : '') : '')
+      + (dir === 'in' && srcName ? ' · المصدر: ' + srcName : '')
+      + (r.merchant ? ' · ' + r.merchant : '')
+      + ' — كله قابل للتعديل قبل الحفظ.';
+  }
+  bankPending = null;
+  bankMsgAskShow(false);
+  const box = $('#bankMsgBox'); if (box) box.hidden = true;
+}
+function bankMsgRead() {
+  const t = $('#bankMsgText'); const st = $('#bankMsgStatus');
+  const r = parseBankMsg(t ? t.value : '');
+  if (!r.ok) {
+    bankMsgAskShow(false); bankPending = null;
+    if (st) { st.hidden = false; st.style.color = 'var(--r)'; st.textContent = 'مش عارف أقرا الرسالة دي — الصق نص الرسالة كامل، أو اكتب المبلغ والتاريخ بنفسك تحت.'; }
+    return false;
+  }
+  if (r.dirGuessed) {
+    // الاتجاه مش واضح: بنسأل بدل ما نخمّن. رسالة غلط الاتجاه بتخرب كل الأرقام.
+    bankPending = r;
+    if (st) { st.hidden = false; st.style.color = 'var(--warn, #D97706)'; st.textContent = 'الرسالة مش بتقول خصم ولا إيداع — دي مصروف ولا دخل؟'; }
+    bankMsgAskShow(true);
+    return false;
+  }
+  bankMsgAskShow(false);
+  bankApply(r, r.dir);
+  return true;
+}
 function openSheet(txToEdit) {
   clearVoiceDraft();
   editId = txToEdit ? txToEdit.id : null;
@@ -5346,6 +5518,7 @@ function openSheet(txToEdit) {
   $('#f-sal-period').checked = txToEdit ? txToEdit.startsPeriod !== false : true;
   setTy(txToEdit ? txToEdit.type : 'out');
   try { rcptHint(); } catch (_) {}
+  bankMsgReset();
   $('#sheet').classList.add('show');
   setTimeout(() => $('#f-amt').focus(), 40);
 }
@@ -5865,6 +6038,11 @@ document.addEventListener('click', async e => {
   // وضع القراءة بس: بنمنع الكتابة قبل ما تحصل، والرسالة بتقول السبب
   if (readOnlyNow() && isWriteAction(b, d)) { toast(roMsg(), 'err'); return; }
   if (d.t === 'sav') { tab = 'plan'; planSub = 'savings'; render(false); scrollTo(0, 0); savingsOpen(); }
+  else if (b.id === 'bankMsgBtn') { bankMsgOpen(); }
+  else if (b.id === 'bankMsgNo') { bankMsgReset(); }
+  else if (b.id === 'bankMsgGo') { bankMsgRead(); }
+  else if (b.id === 'bankMsgAsOut') { if (bankPending) bankApply(bankPending, 'out'); }
+  else if (b.id === 'bankMsgAsIn') { if (bankPending) bankApply(bankPending, 'in'); }
   else if (b.id === 'savAutoLink') { state.savMovOpen = true; render(false); const mc = document.getElementById('movCard'); if (mc) { mc.open = true; mc.scrollIntoView({ block: 'start' }); } }
   else if (d.t) { tab = d.t; if (d.t === 'plan' && planSub === 'savings') planSub = 'budgets'; render(false); scrollTo(0, 0); }
   else if (d.psub) { planSub = d.psub; render(false); if (planSub === 'savings') savingsOpen(); }
