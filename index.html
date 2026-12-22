@@ -779,7 +779,7 @@ const ADMIN_WA = '201211464380';
 const SUB_PRICE_P = 5000;
 const SUB_TRIAL_DAYS = 14;
 // رقم الإصدار الظاهر في الإعدادات — بيتغير مع كل نشرة (قاعدة محمد: الإصدار لازم يبان في الشاشة)
-const APP_VERSION = 'v194';
+const APP_VERSION = 'v195';
 // تنبيهات الميزانية مقفولة مؤقتًا بقرار ٢٢ ديسمبر ٢٠٢٦: أرقامها مضخمة لحد ما مشكلة
 // الفترات تتظبط (كل التاريخ بيتحسب على إنه الشهر الحالي). الرجوع بسطر واحد: خليها true.
 const BUDGET_ALERTS = false;
@@ -2321,16 +2321,22 @@ function vSum(fam, p, P, items) {
   const dailyAvgP = Math.round(outToDateP / elapsedDays);
   const projectedP = dailyAvgP * 30;
   const prevP = P[pi + 1] ? itemsInPeriod(fam, P[pi + 1]).filter(t => t.type === 'out').reduce((a, t) => a + t.amountP, 0) : null;
-  let cmpTxt = '';
-  if (prevP !== null && prevP > 0) {
-    const diffPct = Math.round(((outP - prevP) / prevP) * 100);
-    cmpTxt = (diffPct > 0 ? 'أكتر بـ ' + diffPct : 'أقل بـ ' + Math.abs(diffPct)) + '%';
+  // النسبة بتظهر بس لو الفترة اللي فاتت أساس ليها معنى. أساس صفر أو أساس أصغر من ١٠٪ من
+  // الفترة الحالية بيطلّع نسب مستحيلة (٤٣٠٪ · ٤٢٠٠٪) بتخلّي التطبيق يبان بايخ — فبنقول مفيش بيانات.
+  const CMP_MIN_BASE = 0.10;
+  let cmpTxt = '', cmpNoBase = false;
+  if (prevP !== null) {
+    if (!(prevP > 0) || prevP < outP * CMP_MIN_BASE) cmpNoBase = true;
+    else {
+      const diffPct = Math.round(((outP - prevP) / prevP) * 100);
+      cmpTxt = (diffPct > 0 ? 'أكتر بـ ' + diffPct : 'أقل بـ ' + Math.abs(diffPct)) + '%';
+    }
   }
 
   h += `<div class="stats-strip">
     <div class="stat-mini"><small>بتصرف في اليوم تقريباً</small><b>${fmt(dailyAvgP)}</b></div>
     ${elapsedDays >= 3 ? `<div class="stat-mini"><small>آخر الشهر المتوقع</small><b>~${fmt(projectedP)}</b><div class="mut" style="font-size:11px;margin-top:2px;line-height:1.5">تقدير من صرفك من ${dl(statStart)} لحد ${dl(endRef)}</div></div>` : ''}
-    ${cmpTxt ? `<div class="stat-mini"><small>مقارنة بالفترة اللي فاتت</small><b>${esc(cmpTxt)}</b></div>` : ''}
+    ${cmpTxt ? `<div class="stat-mini"><small>مقارنة بالفترة اللي فاتت</small><b>${esc(cmpTxt)}</b></div>` : cmpNoBase ? `<div class="stat-mini"><small>مقارنة بالفترة اللي فاتت</small><b class="mut" style="font-size:12.5px;font-weight:600">مفيش بيانات كفاية للمقارنة</b></div>` : ''}
   </div>`;
 
   const cats = sumByPiasters(outs, t => t.cat);
