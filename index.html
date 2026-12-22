@@ -691,6 +691,9 @@ let setupDraftFam = '';   // اسم العائلة المكتوب بيفضل م�
 let editingMemberId = null;
 let tab = 'sum', planSub = 'budgets', moreSub = 'reports', reportMode = 'period', authMode = 'login';
 // الشاشة اللي في الـ hash (بعد ريفريش أو رجوع) بتتفتح زي ما هي من أول رسم
+// (المصفوفات لازم تتعرف قبل النداء، وإلا النداء بيحصل وهي لسه مش متعرفة والتطبيق بيموت)
+const ROUTE_PLAN_SUBS = ['budgets', 'savings', 'rec', 'debts', 'goals'];
+const ROUTE_MORE_SUBS = ['reports', 'fam', 'set', 'admin'];
 const bootRoute = parseRoute(location.hash);
 if (bootRoute) { tab = bootRoute.tab; if (bootRoute.planSub) planSub = bootRoute.planSub; if (bootRoute.moreSub) moreSub = bootRoute.moreSub; }
 let pi = 0, ty = 'out', editId = null, recEditId = null, recConfirmId = null, smartAnswer = null, rtChannel = null;
@@ -4396,8 +4399,6 @@ function vMore(fam, p, P, items) {
 
 // ------------------------------ المسار (زرار الرجوع + الريفريش) ------------------------------
 // كل شاشة بتتسجل في الـ hash: الرجوع بيرجّعك جوا البرنامج، والريفريش/السحب لتحت بيفتح نفس الشاشة.
-const ROUTE_PLAN_SUBS = ['budgets', 'savings', 'rec', 'debts', 'goals'];
-const ROUTE_MORE_SUBS = ['reports', 'fam', 'set', 'admin'];
 function routeString() {
   let r = tab;
   if (tab === 'plan' && ROUTE_PLAN_SUBS.indexOf(planSub) >= 0) r += '/' + planSub;
