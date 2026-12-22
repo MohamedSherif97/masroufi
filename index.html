@@ -690,6 +690,9 @@ let setupDraftMembers = [];
 let setupDraftFam = '';   // اسم العائلة المكتوب بيفضل موجود لما تضيف فرد
 let editingMemberId = null;
 let tab = 'sum', planSub = 'budgets', moreSub = 'reports', reportMode = 'period', authMode = 'login';
+// الشاشة اللي في الـ hash (بعد ريفريش أو رجوع) بتتفتح زي ما هي من أول رسم
+const bootRoute = parseRoute(location.hash);
+if (bootRoute) { tab = bootRoute.tab; if (bootRoute.planSub) planSub = bootRoute.planSub; if (bootRoute.moreSub) moreSub = bootRoute.moreSub; }
 let pi = 0, ty = 'out', editId = null, recEditId = null, recConfirmId = null, smartAnswer = null, rtChannel = null;
 let voiceItems = null, voiceText = '', voiceDate = null, voiceFamilyId = null, voiceReviewStatus = '', voiceSaving = false;
 let filters = { q: '', type: 'all', mem: 'all', cat: 'all', sort: 'newest', from: '', to: '', min: '', max: '' };
@@ -4391,6 +4394,54 @@ function vMore(fam, p, P, items) {
   return h + subHtml;
 }
 
+// ------------------------------ المسار (زرار الرجوع + الريفريش) ------------------------------
+// كل شاشة بتتسجل في الـ hash: الرجوع بيرجّعك جوا البرنامج، والريفريش/السحب لتحت بيفتح نفس الشاشة.
+const ROUTE_PLAN_SUBS = ['budgets', 'savings', 'rec', 'debts', 'goals'];
+const ROUTE_MORE_SUBS = ['reports', 'fam', 'set', 'admin'];
+function routeString() {
+  let r = tab;
+  if (tab === 'plan' && ROUTE_PLAN_SUBS.indexOf(planSub) >= 0) r += '/' + planSub;
+  if (tab === 'more' && ROUTE_MORE_SUBS.indexOf(moreSub) >= 0) r += '/' + moreSub;
+  return r;
+}
+function parseRoute(hash) {
+  const parts = String(hash || '').replace(/^#\/?/, '').split('/').filter(Boolean);
+  const t = parts[0], sub = parts[1] || '';
+  if (['sum', 'log', 'plan', 'more'].indexOf(t) < 0) return null;
+  return {
+    tab: t,
+    planSub: t === 'plan' && ROUTE_PLAN_SUBS.indexOf(sub) >= 0 ? sub : null,
+    moreSub: t === 'more' && ROUTE_MORE_SUBS.indexOf(sub) >= 0 ? sub : null
+  };
+}
+let routeLast = null, routeReady = false, routeRestoring = false;
+function routeSync() {
+  if (!routeReady || routeRestoring) return;
+  const r = routeString();
+  if (r === routeLast) return;
+  routeLast = r;
+  try { history.pushState({ masroufi: r }, '', '#' + r); } catch (_) {}
+}
+function routeSeed() {
+  routeLast = routeString();
+  routeReady = true;
+  // أول شاشة بتتبدّل في مكانها مش بتتضاف، عشان زرار الرجوع منها يخرج من البرنامج زي الطبيعي
+  try { history.replaceState({ masroufi: routeLast }, '', '#' + routeLast); } catch (_) {}
+}
+function routeRestore() {
+  const r = parseRoute(location.hash);
+  if (!r) return;
+  routeRestoring = true;              // الرجوع بيرجّع الشاشة من غير ما يضيف خطوة جديدة
+  tab = r.tab;
+  if (r.planSub) planSub = r.planSub;
+  if (r.moreSub) moreSub = r.moreSub;
+  routeLast = routeString();
+  try { render(false); } catch (_) {}
+  routeRestoring = false;
+  if (tab === 'plan' && planSub === 'savings') { try { savingsOpen(); } catch (_) {} }
+}
+window.addEventListener('popstate', routeRestore);
+
 function render(preserveInput) {
   __mark('render');
   try { renderInner(preserveInput); if (state.isAdmin) fillAdminCard(); markVoiceGaps(); }
@@ -4429,6 +4480,7 @@ function renderInner(preserveInput) {
 
   $('#bottomNav').style.display = showApp ? 'flex' : 'none';
   $('#per').style.display = showApp ? '' : 'none';
+  if (showApp) routeSync();
 
   const nb = $('#netBtn');
   const qLen = state.syncQueue.length;
@@ -7338,6 +7390,7 @@ function ownerNameOf(fam) {
     setTimeout(() => { try { savingsTick(); } catch (_) {} }, 300);
     state.authChecked = true;
     try { render(false); } catch (_) {}
+    try { routeSeed(); } catch (_) {}
     setupAuthListener();
     afterBoot();
   }
