@@ -268,10 +268,17 @@ header select{width:auto;max-width:230px;font-size:13px;padding:8px 12px;font-we
 .kpi{border-radius:16px;padding:12px;font-weight:700}
 .kpi small{display:block;font-weight:600;opacity:.9;font-size:12px;margin-bottom:2px}
 .in{background:var(--gs);color:var(--g)}.out{background:var(--rs);color:var(--r)}
-.hero-prog{margin-top:12px;background:rgba(255,255,255,.18);border-radius:999px;height:8px;overflow:hidden}
-.hero-prog i{display:block;height:100%;border-radius:999px;background:#fff;transition:width .3s ease}
 .hero-meta{display:flex;justify-content:space-between;font-size:12px;opacity:.9;margin-top:6px}
 .hero-carry{font-size:12.5px;margin-top:4px;opacity:.95;font-weight:600}
+.hero-verdict{font-size:14px;font-weight:800;margin-top:4px;opacity:.97}
+.hero-more{margin-top:10px;background:rgba(255,255,255,.12);border-radius:14px;padding:8px 12px}
+.hero-more summary{cursor:pointer;font-size:12.5px;font-weight:700;opacity:.95;list-style:none}
+.hero-more summary::after{content:'▾';margin-inline-start:6px;font-size:11px;opacity:.9}
+.hero-more[open] summary::after{content:'▴'}
+.hero-more summary::-webkit-details-marker{display:none}
+.hero-more .li{color:#fff;border-top:1px solid rgba(255,255,255,.18);font-size:13px;padding:6px 0}
+.hero-more .li:first-of-type{border-top:0}
+.hero-more .mut{color:rgba(255,255,255,.85);font-size:11.5px;margin:0 0 4px 0;line-height:1.6}
 .stats-strip{display:grid;grid-template-columns:repeat(3,1fr);gap:8px;margin-bottom:12px}
 @media (max-width:480px){.stats-strip{grid-template-columns:1fr}}
 .stat-mini{background:var(--card);border:1px solid var(--line);border-radius:16px;padding:12px 14px;box-shadow:var(--sh)}
@@ -1189,26 +1196,29 @@ function toggleTheme() {
 }
 
 function periods(fam) {
-  // الفترة بتبدأ من المرتب (قرار محمد ٢٢ ديسمبر ٢٠٢٦): المرتب بداية شهر جديد، والفترة
-  // بتمتد من المرتب للمرتب اللي بعده. الصفوف المعلّمة «مش بداية شهر» (مرتب إضافي) بتتحترم —
-  // إلا لو كل المرتبات معلّمة كده (بيانات قديمة قبل الفلاج)، فبناخد المرتبات كلها بدايات.
-  const salaries = fam.tx.filter(t => !t.deletedAt && t.type === 'in' && t.sal && String(t.date) <= today())
+  // الفترة بتبدأ من أول حركة سجّلها (قرار محمد ٢٢ ديسمبر ٢٠٢٦)، وكل مرتب بعد كده بيفتح فترة جديدة.
+  // مفيش «قبل أول مرتب» خالص: الحركات اللي قبل أول مرتب بقت جزء من الفترة الأولى.
+  const live = fam.tx.filter(t => !t.deletedAt);
+  const salaries = live.filter(t => t.type === 'in' && t.sal && String(t.date) <= today())
     .slice().sort((a, b) => String(a.date).localeCompare(String(b.date)));
-  // كل مرتب بداية فترة، إلا اللي معلّم صريح «مش بداية شهر» وفيه مرتب تاني قريب منه (مرتب إضافي/بونص).
-  // اللي معلّم «مش بداية» ومفيش مرتب قريب منه بيتعامل كمرتب عادي — عشان البيانات القديمة
-  // اللي اتسجلت قبل الفلاج ما تتحولش كلها لفترة واحدة (حالة محمد: مرتب ١٦ ديسمبر).
+  // الصفوف المعلّمة «مش بداية شهر» (مرتب إضافي/بونص) بتتحترم زي ما هي
   const starts = [...new Set(salaries.filter(t => {
     if (t.startsPeriod !== false) return true;
     return !salaries.some(o => o !== t && o.date !== t.date && Math.abs(daysBetween(o.date, t.date)) <= 20);
   }).map(t => t.date))].sort();
-  if (!starts.length) return [{ f: '0000-01-01', t: '9999-12-31', l: monthNameAr(today()), open: true }];
-  const rows = starts.map((d, i) => ({
-    f: d, t: starts[i + 1] || '9999-12-31',
-    l: periodRangeLabel(d, starts[i + 1] || '9999-12-31', !starts[i + 1]),
-    open: !starts[i + 1]
+
+  const dates = live.map(t => String(t.date || '')).filter(d => /^\d{4}-\d{2}-\d{2}$/.test(d)).sort();
+  const firstTx = dates.length ? dates[0] : null;
+
+  // حدود الفترات: أول حركة، وبعد كده كل مرتب إلا الأول (الأول مش حد — هو جوه الفترة الأولى)
+  const bounds = [...new Set([firstTx, ...starts.slice(1)].filter(Boolean))].sort();
+  if (!bounds.length) return [{ f: '0000-01-01', t: '9999-12-31', l: monthNameAr(today()), open: true }];
+
+  const rows = bounds.map((d, i) => ({
+    f: d, t: bounds[i + 1] || '9999-12-31',
+    l: periodRangeLabel(d, bounds[i + 1] || '9999-12-31', !bounds[i + 1]),
+    open: !bounds[i + 1]
   }));
-  // أي حركة قبل أول مرتب ليها فترة خاصة بيها — بدل ما تختفي من كل الشاشات
-  rows.unshift({ f: '0000-01-01', t: starts[0], l: 'قبل أول مرتب', open: false });
   return rows.reverse();
 }
 // اسم الفترة اللي التاريخ ده واقع فيها (عشان التوست يقول الحقيقة)
@@ -1520,6 +1530,23 @@ function periodLedger(fam) {
     return { p, incP, outP, carryP, remainingP };
   });
   return rows.reverse();
+}
+// منين جه «عليك من اللي فات»: بننسب كل جزء من العجز المتحصّل للفترة اللي سابته.
+// حساب عرض بس — periodLedger هو اللي بيحدد الأرقام، وده بيقول مصدرها.
+function carrySources(fam, row) {
+  if (!row || !(row.carryP > 0)) return [];
+  const rows = [...periodLedger(fam)].reverse();   // من الأقدم للأحدث
+  let leftP = row.carryP;
+  const out = [];
+  for (const r of rows) {
+    if (r.p.f >= row.p.f || leftP <= 0) break;     // الفترات اللي قبل الفترة الحالية بس
+    const owedP = Math.max(0, -r.remainingP);
+    if (!owedP) continue;
+    const takeP = Math.min(owedP, leftP);
+    out.push({ label: r.p.l, P: takeP });
+    leftP -= takeP;
+  }
+  return out;
 }
 function carryArithmetic(date) {
   const row = periodLedger(activeFamily()).find(r => date >= r.p.f && date < r.p.t);
@@ -2305,18 +2332,33 @@ function vSum(fam, p, P, items) {
   const outP = lg.outP;
   const carryP = lg.carryP;
   const netP = lg.remainingP;   // الدخل ناقص العجز المتحصّل ناقص المصروف
-  const ratio = incP > 0 ? Math.min(999, Math.round((outP / incP) * 100)) : (outP > 0 ? 100 : 0);
 
+  // جملة واحدة تقول هو واقف فين — الرقم الكبير لوحده مش بيقول حاجة
+  const verdict = netP < 0
+    ? `ناقصك ${fmtExactNum(Math.abs(netP))} ج.م عن مصروف الشهر`
+    : netP > 0
+      ? (carryP > 0 ? `معاك ${fmtExactNum(netP)} ج.م فاضلين بعد ما غطّيت اللي عليك من قبل كده` : `معاك ${fmtExactNum(netP)} ج.م فاضلين من الشهر`)
+      : 'قافل على قدّك — مفيش فاضل ولا ناقص';
+  // «عليك من اللي فات» بيتفتح ويقول جاي منين — اسم الفترة اللي سابته
+  const carrySrc = carrySources(fam, lg).map(x => ({
+    txt: `منها ${fmtExact(x.P)} زيادة صرف في ${x.label}`
+  }));
   let h = swReadyHint() + `<div class="card hero">
     <small style="display:block;font-size:14px;font-weight:800;opacity:.95;max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${esc(fam.name)}</small>
     <div class="big ${heroMoneyState(netP)}">${netP < 0 ? '−' + fmtExact(Math.abs(netP)) : fmtExact(netP)}</div>
-    ${carryP > 0 ? `<div class="hero-carry">${fmtExactNum(incP)} − ${fmtExactNum(carryP)} عليك من اللي فات${outP > 0 ? ' − ' + fmtExactNum(outP) + ' مصروف' : ''} = ${netP < 0 ? '−' + fmtExactNum(Math.abs(netP)) : fmtExactNum(netP)} ج.م</div>` : ''}
+    <div class="hero-verdict">${verdict}</div>
     <div class="row" style="margin-top:12px">
       <div class="kpi in"><small>اللي قبضته</small>${fmtExact(incP)}</div>
       <div class="kpi out"><small>اللي صرفته</small>${fmtExact(outP)}</div>
     </div>
-    ${incP > 0 ? `<div class="hero-prog"><i style="width:${Math.min(100, ratio)}%"></i></div>` : ''}
-    <div class="hero-meta"><span>${incP > 0 ? 'صرفت ' + ratio + '% من الدخل' : (outP > 0 ? 'مصروف من غير دخل مسجّل' : 'لسه مسجلتش دخل — سجّل دخلك الأول')}</span><span>${items.length} حركة</span></div>
+    <details class="hero-more">
+      <summary>إزاي طلع الرقم ده؟</summary>
+      <div class="li"><span class="sp">قبضت</span><b>${fmtExact(incP)}</b></div>
+      <div class="li"><span class="sp">صرفت</span><b>${fmtExact(outP)}</b></div>
+      ${carryP > 0 ? `<div class="li"><span class="sp">عليك من قبل كده</span><b>${fmtExact(carryP)}</b></div>` + carrySrc.map(x => `<div class="mut">${x.txt}</div>`).join('') : ''}
+      <div class="li"><span class="sp">الباقي</span><b>${netP < 0 ? 'ناقص ' + fmtExact(Math.abs(netP)) : fmtExact(netP)}</b></div>
+    </details>
+    <div class="hero-meta"><span>${incP > 0 ? '' : (outP > 0 ? 'مصروف من غير دخل مسجّل' : 'لسه مسجلتش دخل — سجّل دخلك الأول')}</span><span>${items.length} حركة</span></div>
   </div>`;
 
   // كارت المدخرات اتشال من الملخص
@@ -2487,8 +2529,8 @@ const SAVINGS_KARATS = ['24', '21', '18'];
 const SAVINGS_PRICE_TTL_MS = 60 * 60 * 1000;          // السعر بيفضل «طازة» ساعة
 const SAVINGS_PRICE_MAX_AGE_MS = 24 * 60 * 60 * 1000; // بعده بنقول قديم صريح
 const SAVINGS_MOVE_LABEL = {
-  init: 'بداية المدخرات', manual: 'تعديل السيولة', loan_out: 'استلاف من المدخرات',
-  loan_repay: 'رد استلاف من المرتب', sweep: 'الشهر ده وفرت من القبض',
+  init: 'بداية المدخرات', manual: 'تعديل رصيد الفلوس في البنك', loan_out: 'سحب من المدخرات لتغطية المصروف',
+  loan_repay: 'رجوع للمدخرات من القبض', sweep: 'الشهر ده وفرت من القبض',
   debt_out: 'دين خارجي على حد تاني', debt_repay: 'رد دين خارجي من المرتب',
   debt_pay: 'دفعة في دين عليّا', debt_collect: 'تحصيل فلوس سلّفتها',
   debt_lent: 'فلوس سلّفتها لحد', debt_borrowed: 'فلوس استلفتها'
@@ -3180,7 +3222,7 @@ async function savingsSetCash(targetP) {
   const curP = s.moves.filter(m => SAVINGS_CASH_KINDS.includes(m.kind)).reduce((a, m) => a + (Number(m.amountP) || 0), 0);
   const deltaP = Math.round(targetP) - curP;
   if (!deltaP) { toast('الرصيد زي ما هو', 'ok'); return; }
-  return await savingsAddMove(fam, { kind: 'manual', amountP: deltaP, note: 'ظبط رصيد السيولة' });
+  return await savingsAddMove(fam, { kind: 'manual', amountP: deltaP, note: 'الفرق بين اللي كان مسجّل واللي معاك' });
 }
 // تراجع عن ظبط السيولة: بيشيل الحركة اللي اتسجلت (محليًا وعلى السحابة)
 // مسح دين/سلفة: الحركات المرتبطة بيه في سجل المدخرات بتتمسح معاه،
@@ -3251,20 +3293,20 @@ async function savingsReconcile(fam) {
     const t = savingsTotals(fam);
     const fromSavingsP = Math.min(needP, Math.max(0, t.cashP));
     if (fromSavingsP > 0) {
-      await savingsAddMove(fam, { kind: 'loan_out', amountP: -fromSavingsP, note: 'استلاف تلقائي — الفلوس خلصت' });
+      await savingsAddMove(fam, { kind: 'loan_out', amountP: -fromSavingsP, note: 'سحب تلقائي من مدخراتك — الفلوس خلصت' });
       needP -= fromSavingsP;
     }
     if (needP > 0) {
       await savingsAddMove(fam, { kind: 'debt_out', amountP: needP, note: 'دين خارجي — مفيش سيولة' });
     }
-    toast('الفلوس خلصت: التطبيق سجّل استلاف ' + fmt(deficitP - owedP), 'ok');
+    toast('الفلوس خلصت: التطبيق سحب ' + fmt(deficitP - owedP) + ' من مدخراتك', 'ok');
   } else if (owedP > deficitP) {
     // معاه فلوس تاني (المرتب نزل): بيرجّع اللي عليه، وبس اللي معاه يقدر عليه
     let payP = Math.min(owedP - deficitP, Math.max(0, walletP));
     if (payP > 0) {
       const payLoanP = Math.min(payP, owedSavingsP);
       if (payLoanP > 0) {
-        await savingsAddMove(fam, { kind: 'loan_repay', amountP: payLoanP, note: 'رد تلقائي — رجع للمدخرات' });
+        await savingsAddMove(fam, { kind: 'loan_repay', amountP: payLoanP, note: 'رجوع تلقائي — رجع للمدخرات' });
         owedSavingsP -= payLoanP; payP -= payLoanP;
       }
       const payExtP = Math.min(payP, owedExtP);
@@ -3286,11 +3328,20 @@ async function savingsSweep(fam) {
   const done = new Set(s.moves.filter(m => m.kind === 'sweep' && m.periodKey).map(m => m.periodKey));
   const tod = today();
   const P = [...periods(fam)].reverse();   // من الأقدم للأحدث
+  const firstKey = P.length ? P[0].f : null;
   for (const p of P) {
     if (p.t === '9999-12-31') continue;    // الفترة اللي لسه شغالة
     if (p.t > tod) continue;               // لسه مخلصتش
     if (p.t <= since) continue;            // قبل ما المدخرات تبدأ
     if (done.has(p.f)) continue;
+    // حارس بعد دمج فترة «قبل أول مرتب»: أول فترة بقت تبدأ من أول حركة، ومفتاحها اتغير.
+    // ١) لو كان فيه توفير اتسجل قبل كده لأي حاجة جوه الفترة دي، مش بنسجل توفير تاني.
+    // ٢) ولو المدخرات بدأت بعد بداية الفترة، مش بنسجل توفير جديد للفترة دي خالص — عشان الدمج
+    //    ما يطلعش حركة توفير مكانتش هتتعمل قبل كده.
+    if (p.f === firstKey) {
+      if (since > p.f) continue;
+      if (s.moves.some(m => m.kind === 'sweep' && m.periodKey && m.periodKey < p.t)) continue;
+    }
     const items = itemsInPeriod(fam, p);
     const incP = items.filter(t => t.type === 'in').reduce((a, t) => a + (t.amountP || 0), 0);
     const outP = items.filter(t => t.type === 'out').reduce((a, t) => a + (t.amountP || 0), 0);
@@ -3608,11 +3659,11 @@ function vSavings(fam, items) {
         <div style="font-size:11px;opacity:.85;margin-top:8px;line-height:1.6">«المرتب» = اللي فاضل من قبضك بعد المصروف واللي رجّعته للمدخرات، وبره الإجمالي فوق عشان مايتحسبش مرتين.${salaryP <= 0 ? '<br>مفيش فاضل منه دلوقتي — سجّل مرتب الشهر من + ← «دخل» ← النوع «مرتب».' : ''}</div>
 ${gMove ? `<div style="margin-top:8px;background:rgba(255,255,255,.12);border-radius:12px;padding:8px 10px;display:flex;justify-content:space-between;align-items:center"><span style="font-size:12.5px">🤝 قبض جمعية · ${esc(dl(gMove.date))}</span><b style="color:#7CF7B0">+${fmtExact(Number(gMove.amountP) || 0)}</b></div>` : ''}
     ${(t.loanP > 0 || t.extP > 0) ? `<div style="display:flex;gap:8px;margin-top:8px;flex-wrap:wrap">
-      ${t.loanP > 0 ? `<div style="flex:1;min-width:130px;background:rgba(255,255,255,.12);border-radius:12px;padding:8px 6px;text-align:center"><div style="font-size:11.5px;opacity:.9">متسلف (هيرجع مع المرتب)</div><div style="font-weight:800;margin-top:2px;color:#FFD36B">${fmtExact(t.loanP)}</div></div>` : ''}
+      ${t.loanP > 0 ? `<div style="flex:1;min-width:130px;background:rgba(255,255,255,.12);border-radius:12px;padding:8px 6px;text-align:center"><div style="font-size:11.5px;opacity:.9">مسحوب من مدخراتك (بيرجع مع القبض)</div><div style="font-weight:800;margin-top:2px;color:#FFD36B">${fmtExact(t.loanP)}</div></div>` : ''}
       ${t.extP > 0 ? `<div style="flex:1;min-width:130px;background:rgba(255,255,255,.12);border-radius:12px;padding:8px 6px;text-align:center"><div style="font-size:11.5px;opacity:.9">دين عليّا لحد تاني</div><div style="font-weight:800;margin-top:2px;color:#FFD36B">${fmtExact(t.extP)}</div></div>` : ''}
     </div>` : ''}
     ${lastAuto ? `<div style="margin-top:8px;background:rgba(255,255,255,.12);border-radius:12px;padding:8px 10px">
-      <div style="font-size:12.5px;line-height:1.7">🤖 ${lastAutoLoanDeltaP < 0 ? `التطبيق سدّد <b>${fmtExact(Math.abs(lastAutoLoanDeltaP))}</b> من اللي كنت متسلفه` : lastAutoLoanDeltaP > 0 ? `التطبيق استلف <b>${fmtExact(lastAutoLoanDeltaP)}</b> من مدخراتك` : (lastAuto.kind === 'debt_repay' ? `التطبيق سدّد <b>${fmtExact(lastAutoP)}</b> من دينك لحد تاني` : lastAuto.kind === 'debt_out' ? `التطبيق سجّل دين خارجي <b>${fmtExact(lastAutoP)}</b>` : `التطبيق عدّل مدخراتك تلقائيًا بـ <b>${fmtExact(lastAutoP)}</b>`)}${lastAuto.date ? ' · ' + dl(lastAuto.date) : ''}</div>
+      <div style="font-size:12.5px;line-height:1.7">${lastAutoLoanDeltaP < 0 ? `رجع <b>${fmtExact(Math.abs(lastAutoLoanDeltaP))}</b> ج.م لمدخراتك` : lastAutoLoanDeltaP > 0 ? `اتحوّل <b>${fmtExact(lastAutoLoanDeltaP)}</b> ج.م من مدخراتك عشان تغطّي اللي صرفته` : (lastAuto.kind === 'debt_repay' ? `اتسدّد <b>${fmtExact(lastAutoP)}</b> من دينك لحد تاني` : lastAuto.kind === 'debt_out' ? `اتسجّل دين خارجي <b>${fmtExact(lastAutoP)}</b>` : `اتعدّلت مدخراتك بـ <b>${fmtExact(lastAutoP)}</b>`)}${lastAuto.date ? ' · ' + dl(lastAuto.date) : ''}</div>
       <button type="button" class="btn-sec" id="savAutoLink" style="margin-top:6px;padding:4px 10px;font-size:12px">شوف الحركات في السجل</button>
     </div>` : ''}
     ${t.unpriced ? `<div class="mut" style="margin-top:8px;color:#fff;opacity:.9">⚠️ ${t.unpriced} حيازة من غير سعر — مش محسوبة فوق.</div>` : ''}
@@ -3717,7 +3768,7 @@ ${gMove ? `<div style="margin-top:8px;background:rgba(255,255,255,.12);border-ra
   h += `<details class="card" id="cashCard"${state.savCashOpen ? ' open' : ''}><summary style="cursor:pointer;font-weight:800;font-size:16px">🏦 السيولة (فلوس البنك أو الرصيد)</summary><div style="margin-top:10px">
     <div class="li"><span class="sp">المتاح دلوقتي</span><b>${fmtExact(t.cashP)}</b></div>
     <div class="row" style="margin-top:8px"><input id="sav-cash" type="text" inputmode="decimal" data-money placeholder="الرصيد اللي في البنك"><button type="button" id="savCashSet">ظبط</button></div>
-    ${state.cashConfirm ? `<div class="li" style="flex-direction:column;align-items:stretch;gap:8px;margin-top:8px"><span class="mut">هيتسجل فرق ${fmtExact(Math.abs(state.cashConfirm.deltaP))} ${state.cashConfirm.deltaP > 0 ? 'زيادة' : 'نقصان'} كحركة «ظبط رصيد السيولة»، والسيولة تبقى ${fmtExact(state.cashConfirm.targetP)}. تأكد؟</span><div class="row"><button type="button" class="btn-ok" id="savCashYes">أيوه، ظبط</button><button type="button" class="btn-sec" id="savCashNo">إلغاء</button></div></div>` : ''}
+    ${state.cashConfirm ? `<div class="li" style="flex-direction:column;align-items:stretch;gap:8px;margin-top:8px"><span class="mut">هيتسجل فرق ${fmtExact(Math.abs(state.cashConfirm.deltaP))} ${state.cashConfirm.deltaP > 0 ? 'زيادة' : 'نقصان'} كحركة «تعديل رصيد الفلوس في البنك»، والرصيد يبقى ${fmtExact(state.cashConfirm.targetP)}. تأكد؟</span><div class="row"><button type="button" class="btn-ok" id="savCashYes">أيوه، ظبط</button><button type="button" class="btn-sec" id="savCashNo">إلغاء</button></div></div>` : ''}
     ${state.lastCashMove ? `<div class="li" style="margin-top:8px"><span class="sp">آخر ظبط: ${state.lastCashMove.deltaP > 0 ? '+' : '−'}${fmtExact(Math.abs(state.lastCashMove.deltaP))}</span><button type="button" class="btn-sec" id="savCashUndo">رجّعه</button></div>` : ''}
       </div></details>`;
 
@@ -3725,38 +3776,45 @@ ${gMove ? `<div style="margin-top:8px;background:rgba(255,255,255,.12);border-ra
 
   // كارت «لو استلفت من حد» اتشال من المدخرات — الاستلاف بيتسجل من «الديون» في التخطيط بس.
 
-  // «آخر الحركات» — الحركات اليدوية صف صف زي ما هي، وحركات التطبيق التلقائية بتتجمّع في صف واحد لكل يوم.
-  // التجمع للعرض بس: كل حركة بتفضل لوحدها في s.moves (المسح والتراجع بيعتمدوا على صف لكل حركة).
+  // «آخر الحركات» — صف لكل يوم واتجاه: اللي طلع من مدخراتك في صف، واللي رجع لها في صف تاني.
+  // مفيش صف بيجمع حركتين متعاكستين، ومفيش «صافي يوم» بيخبّي اللي حصل فعلًا.
   const sortedMoves = s.moves.slice().sort((a, b) => ((b.date || '') > (a.date || '') ? 1 : (b.date || '') < (a.date || '') ? -1 : (a.createdAt || 0) - (b.createdAt || 0)));
   const isAutoMove = m => /تلقائي/.test(m.note || '');
-  const movEntries = [], autoDayIdx = {};
+  const dirOf = m => (Number(m.amountP) || 0) < 0 ? 'out' : 'in';
+  const movEntries = [], autoIdx = {};
   sortedMoves.forEach(m => {
     if (!isAutoMove(m)) { movEntries.push({ auto: false, m }); return; }
-    const d = m.date || '';
-    if (!(d in autoDayIdx)) { autoDayIdx[d] = movEntries.length; movEntries.push({ auto: true, date: d, items: [], netP: 0 }); }
-    const g = movEntries[autoDayIdx[d]];
-    g.items.push(m); g.netP += Number(m.amountP) || 0;
+    const key = (m.date || '') + '|' + dirOf(m);
+    if (!(key in autoIdx)) { autoIdx[key] = movEntries.length; movEntries.push({ auto: true, date: m.date || '', dir: dirOf(m), items: [], totalP: 0 }); }
+    const g = movEntries[autoIdx[key]];
+    g.items.push(m); g.totalP += Number(m.amountP) || 0;
   });
   const movShown = movEntries.slice(0, 12);
   const movAmt = p => p < 0 ? '−' + fmt(Math.abs(p)) : '+' + fmt(p);
-  const movCount = n => n === 1 ? 'حركة واحدة' : n === 2 ? 'حركتين' : (n >= 3 && n <= 10) ? num(n, 0) + ' حركات' : num(n, 0) + ' حركة';
-  const movOneRow = m => `<div class="tx"><div class="sp"><div style="font-weight:700">${esc((m.kind === 'sweep' && /جمعية/.test(m.note || '')) ? 'قبض جمعية' : (SAVINGS_MOVE_LABEL[m.kind] || m.kind))}</div><div class="mut">${esc(dl(m.date))}${m.note && !(m.kind === 'sweep' && /جمعية/.test(m.note || '')) ? ' · ' + esc(m.note) : ''}</div></div><b style="color:${m.amountP < 0 ? 'var(--r)' : 'var(--g)'}">${movAmt(m.amountP)}</b></div>`;
-  const movAutoRow = g => {
-    const sumK = k => g.items.filter(m => m.kind === k).reduce((a, m) => a + Math.abs(Number(m.amountP) || 0), 0);
-    const known = ['loan_repay', 'loan_out', 'debt_repay', 'debt_out'];
-    const parts = [];
-    if (sumK('loan_repay')) parts.push('سدّد ' + fmt(sumK('loan_repay')) + ' من اللي كنت متسلفه');
-    if (sumK('loan_out')) parts.push('استلف ' + fmt(sumK('loan_out')) + ' من مدخراتك');
-    if (sumK('debt_repay')) parts.push('سدّد ' + fmt(sumK('debt_repay')) + ' من دينك لحد تاني');
-    if (sumK('debt_out')) parts.push('سجّل دين خارجي ' + fmt(sumK('debt_out')));
-    const restP = g.items.filter(m => known.indexOf(m.kind) < 0).reduce((a, m) => a + Math.abs(Number(m.amountP) || 0), 0);
-    if (restP) parts.push('عدّل مدخراتك بـ ' + fmt(restP));
-    const ttl = parts.length ? parts.join(' · ') : 'عدّل مدخراتك تلقائيًا';
-    return `<details class="tx" style="display:block;padding:0"><summary style="cursor:pointer;padding:12px 0;display:flex;align-items:center;gap:10px"><div class="sp" style="min-width:0"><div style="font-weight:700">🤖 التطبيق ${ttl}</div><div class="mut">${esc(dl(g.date))} · ${movCount(g.items.length)}</div></div><b style="color:${g.netP < 0 ? 'var(--r)' : 'var(--g)'};white-space:nowrap">${movAmt(g.netP)}</b></summary><div style="border-top:1px dashed var(--line);padding:4px 0 8px">${g.items.map(m => `<div class="li" style="padding:6px 0"><span class="sp" style="font-size:12.5px">${esc(SAVINGS_MOVE_LABEL[m.kind] || m.kind)}${m.note ? ' · ' + esc(m.note) : ''}</span><b style="font-size:12.5px;color:${m.amountP < 0 ? 'var(--r)' : 'var(--g)'}">${movAmt(m.amountP)}</b></div>`).join('')}</div></details>`;
+  const movRow = (title, sub, amountP) => `<div class="tx"><div class="sp"><div style="font-weight:700">${esc(title)}</div><div class="mut">${esc(sub)}</div></div><b style="color:${amountP < 0 ? 'var(--r)' : 'var(--g)'};white-space:nowrap">${movAmt(amountP)}</b></div>`;
+  const movManual = m => {
+    const isGam3eya = m.kind === 'sweep' && /جمعية/.test(m.note || '');
+    const title = isGam3eya ? 'قبض جمعية' : (SAVINGS_MOVE_LABEL[m.kind] || m.kind);
+    const sub = dl(m.date) + (m.note && !isGam3eya ? ' · ' + m.note : '');
+    return movRow(title, sub, Number(m.amountP) || 0);
+  };
+  const movAuto = g => {
+    const P = Math.abs(g.totalP);
+    const kinds = [...new Set(g.items.map(m => m.kind))];
+    const one = k => kinds.length === 1 && kinds[0] === k;
+    const more = g.items.length > 1 ? ' · ' + num(g.items.length, 0) + ' حركات' : '';
+    const title = g.dir === 'out'
+      ? (one('loan_out') ? 'اتحوّل ' + fmt(P) + ' من مدخراتك عشان تغطّي اللي صرفته'
+        : one('debt_out') ? 'اتسجّل ' + fmt(P) + ' دين عليك لحد تاني'
+        : 'اتحوّل ' + fmt(P) + ' من مدخراتك')
+      : (one('loan_repay') ? 'رجع ' + fmt(P) + ' من قبضك لمدخراتك'
+        : one('debt_repay') ? 'اتسدّد ' + fmt(P) + ' من دينك لحد تاني'
+        : 'رجع ' + fmt(P) + ' لمدخراتك');
+    return movRow(title, dl(g.date) + ' · تلقائي' + more, g.totalP);
   };
   // «آخر الحركات» — أقصر وأوضح، ومطوي افتراضيًا زي باقي أقسام الصفحة
   h += `<details class="card" id="movCard"${state.savMovOpen ? ' open' : ''}><summary style="cursor:pointer;font-weight:800;font-size:16px">📋 آخر الحركات</summary><div style="margin-top:10px">` + (movShown.length
-    ? movShown.map(e => e.auto ? movAutoRow(e) : movOneRow(e.m)).join('')
+    ? movShown.map(e => e.auto ? movAuto(e) : movManual(e.m)).join('')
     : '<div class="empty">لسه مفيش حركة.</div>') + `</div></details>`;
 
   return h;
@@ -4233,7 +4291,7 @@ function vMore(fam, p, P, items) {
         ${moveRows.length ? `<tr><td colspan="2" style="padding-top:14px;font-weight:800">حركات تانية (مش مصاريف)</td></tr>` + moveRows.map(r => `<tr><td>${esc(r.label)} (${num(r.count, 0)})</td><td style="color:${r.totalP < 0 ? 'var(--r)' : 'var(--g)'};font-weight:700">${r.totalP < 0 ? '−' + fmtExact(Math.abs(r.totalP)) : '+' + fmtExact(r.totalP)}</td></tr>`).join('') : ''}
         ${holdList.length ? `<tr><td>حيازات مضافة (${num(holdList.length, 0)})</td><td>${fmtExact(holdValP)}</td></tr>` : ''}
       </tbody></table>
-      <div class="mut" style="margin-top:8px;line-height:1.7">السلف وردّها وأقساط الدين وتعديل السيولة تحويلات — مش مصاريف حقيقية، فمش داخلة في «إجمالي اللي اتصرف» ولا في الصافي، وبتظهر بأرقامها لوحدها.</div></div>` + subHtml;
+      <div class="mut" style="margin-top:8px;line-height:1.7">السحب من المدخرات ورجوعها وأقساط الدين وتعديل الرصيد تحويلات — مش مصاريف حقيقية، فمش داخلة في «إجمالي اللي اتصرف» ولا في الصافي، وبتظهر بأرقامها لوحدها.</div></div>` + subHtml;
   }
 
   if (moreSub === 'fam') {
