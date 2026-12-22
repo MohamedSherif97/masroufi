@@ -779,7 +779,7 @@ const ADMIN_WA = '201211464380';
 const SUB_PRICE_P = 5000;
 const SUB_TRIAL_DAYS = 14;
 // رقم الإصدار الظاهر في الإعدادات — بيتغير مع كل نشرة (قاعدة محمد: الإصدار لازم يبان في الشاشة)
-const APP_VERSION = 'v190';
+const APP_VERSION = 'v191';
 // تنبيهات الميزانية مقفولة مؤقتًا بقرار ٢٢ ديسمبر ٢٠٢٦: أرقامها مضخمة لحد ما مشكلة
 // الفترات تتظبط (كل التاريخ بيتحسب على إنه الشهر الحالي). الرجوع بسطر واحد: خليها true.
 const BUDGET_ALERTS = false;
@@ -3573,7 +3573,7 @@ ${gMove ? `<div style="margin-top:8px;background:rgba(255,255,255,.12);border-ra
       ${t.extP > 0 ? `<div style="flex:1;min-width:130px;background:rgba(255,255,255,.12);border-radius:12px;padding:8px 6px;text-align:center"><div style="font-size:11.5px;opacity:.9">دين عليّا لحد تاني</div><div style="font-weight:800;margin-top:2px;color:#FFD36B">${fmtExact(t.extP)}</div></div>` : ''}
     </div>` : ''}
     ${lastAuto ? `<div style="margin-top:8px;background:rgba(255,255,255,.12);border-radius:12px;padding:8px 10px">
-      <div style="font-size:12.5px;line-height:1.7">🤖 ${lastAutoLoanDeltaP < 0 ? `التطبيق سدّد <b>${fmtExact(Math.abs(lastAutoLoanDeltaP))}</b> ج.م من اللي كنت متسلفه` : lastAutoLoanDeltaP > 0 ? `التطبيق استلف <b>${fmtExact(lastAutoLoanDeltaP)}</b> ج.م من مدخراتك` : (lastAuto.kind === 'debt_repay' ? `التطبيق سدّد <b>${fmtExact(lastAutoP)}</b> ج.م من دينك لحد تاني` : lastAuto.kind === 'debt_out' ? `التطبيق سجّل دين خارجي <b>${fmtExact(lastAutoP)}</b> ج.م` : `التطبيق عدّل مدخراتك تلقائيًا بـ <b>${fmtExact(lastAutoP)}</b> ج.م`)}${lastAuto.date ? ' · ' + dl(lastAuto.date) : ''}</div>
+      <div style="font-size:12.5px;line-height:1.7">🤖 ${lastAutoLoanDeltaP < 0 ? `التطبيق سدّد <b>${fmtExact(Math.abs(lastAutoLoanDeltaP))}</b> من اللي كنت متسلفه` : lastAutoLoanDeltaP > 0 ? `التطبيق استلف <b>${fmtExact(lastAutoLoanDeltaP)}</b> من مدخراتك` : (lastAuto.kind === 'debt_repay' ? `التطبيق سدّد <b>${fmtExact(lastAutoP)}</b> من دينك لحد تاني` : lastAuto.kind === 'debt_out' ? `التطبيق سجّل دين خارجي <b>${fmtExact(lastAutoP)}</b>` : `التطبيق عدّل مدخراتك تلقائيًا بـ <b>${fmtExact(lastAutoP)}</b>`)}${lastAuto.date ? ' · ' + dl(lastAuto.date) : ''}</div>
       <button type="button" class="btn-sec" id="savAutoLink" style="margin-top:6px;padding:4px 10px;font-size:12px">شوف الحركات في السجل</button>
     </div>` : ''}
     ${t.unpriced ? `<div class="mut" style="margin-top:8px;color:#fff;opacity:.9">⚠️ ${t.unpriced} حيازة من غير سعر — مش محسوبة فوق.</div>` : ''}
@@ -3700,8 +3700,9 @@ ${gMove ? `<div style="margin-top:8px;background:rgba(255,255,255,.12);border-ra
   });
   const movShown = movEntries.slice(0, 12);
   const movAmt = p => p < 0 ? '−' + fmt(Math.abs(p)) : '+' + fmt(p);
+  const movCount = n => n === 1 ? 'حركة واحدة' : n === 2 ? 'حركتين' : (n >= 3 && n <= 10) ? num(n, 0) + ' حركات' : num(n, 0) + ' حركة';
   const movOneRow = m => `<div class="tx"><div class="sp"><div style="font-weight:700">${esc((m.kind === 'sweep' && /جمعية/.test(m.note || '')) ? 'قبض جمعية' : (SAVINGS_MOVE_LABEL[m.kind] || m.kind))}</div><div class="mut">${esc(dl(m.date))}${m.note && !(m.kind === 'sweep' && /جمعية/.test(m.note || '')) ? ' · ' + esc(m.note) : ''}</div></div><b style="color:${m.amountP < 0 ? 'var(--r)' : 'var(--g)'}">${movAmt(m.amountP)}</b></div>`;
-  const movAutoRow = g => `<details class="tx" style="display:block;padding:0"><summary style="cursor:pointer;padding:12px 0;display:flex;align-items:center;gap:10px"><div class="sp" style="min-width:0"><div style="font-weight:700">🤖 التطبيق عدّل المدخرات تلقائيًا</div><div class="mut">صافي ${movAmt(g.netP)} · ${esc(dl(g.date))} · ${g.items.length} حركة</div></div><b style="color:${g.netP < 0 ? 'var(--r)' : 'var(--g)'};white-space:nowrap">${movAmt(g.netP)}</b></summary><div style="border-top:1px dashed var(--line);padding:4px 0 8px">${g.items.map(m => `<div class="li" style="padding:6px 0"><span class="sp" style="font-size:12.5px">${esc(SAVINGS_MOVE_LABEL[m.kind] || m.kind)}${m.note ? ' · ' + esc(m.note) : ''}</span><b style="font-size:12.5px;color:${m.amountP < 0 ? 'var(--r)' : 'var(--g)'}">${movAmt(m.amountP)}</b></div>`).join('')}</div></details>`;
+  const movAutoRow = g => `<details class="tx" style="display:block;padding:0"><summary style="cursor:pointer;padding:12px 0;display:flex;align-items:center;gap:10px"><div class="sp" style="min-width:0"><div style="font-weight:700">🤖 التطبيق عدّل المدخرات تلقائيًا</div><div class="mut">صافي ${movAmt(g.netP)} · ${esc(dl(g.date))} · ${movCount(g.items.length)}</div></div><b style="color:${g.netP < 0 ? 'var(--r)' : 'var(--g)'};white-space:nowrap">${movAmt(g.netP)}</b></summary><div style="border-top:1px dashed var(--line);padding:4px 0 8px">${g.items.map(m => `<div class="li" style="padding:6px 0"><span class="sp" style="font-size:12.5px">${esc(SAVINGS_MOVE_LABEL[m.kind] || m.kind)}${m.note ? ' · ' + esc(m.note) : ''}</span><b style="font-size:12.5px;color:${m.amountP < 0 ? 'var(--r)' : 'var(--g)'}">${movAmt(m.amountP)}</b></div>`).join('')}</div></details>`;
   // «آخر الحركات» — أقصر وأوضح، ومطوي افتراضيًا زي باقي أقسام الصفحة
   h += `<details class="card" id="movCard"${state.savMovOpen ? ' open' : ''}><summary style="cursor:pointer;font-weight:800;font-size:16px">📋 آخر الحركات</summary><div style="margin-top:10px">` + (movShown.length
     ? movShown.map(e => e.auto ? movAutoRow(e) : movOneRow(e.m)).join('')
