@@ -441,6 +441,20 @@ nav button.has-alert .ndot{display:block;background:var(--r)}
       <button type="button" class="btn-sec" id="micBtn" style="display:none" aria-label="اضغط باستمرار للتسجيل" aria-pressed="false" aria-describedby="micStatus">بالصوت</button>
     </div>
     <div id="micPreview" hidden><div id="micStatus" class="mut" role="status"></div><div id="micTranscript" dir="auto"></div></div>
+    <button type="button" class="btn-sec" id="metalBtn" style="margin-top:8px">🟡 دهب أو فضة — شراء أو بيع</button>
+    <section id="metalBox" hidden>
+      <div class="row" style="gap:6px;margin-top:6px">
+        <select id="m-metal"><option value="gold">ذهب</option><option value="silver">فضة</option></select>
+        <select id="m-side"><option value="buy">شراء</option><option value="sell">بيع</option></select>
+      </div>
+      <div class="row" style="gap:6px;margin-top:6px">
+        <input id="m-grams" type="number" inputmode="decimal" min="0.001" step="0.001" placeholder="الوزن بالجرام">
+        <select id="m-karat"><option value="24">عيار 24</option><option value="21" selected>عيار 21</option><option value="18">عيار 18</option></select>
+        <select id="m-purity" style="display:none"><option value="925">فضة 925</option><option value="999">فضة 999</option><option value="900">فضة 900</option><option value="800">فضة 800</option></select>
+      </div>
+      <select id="m-purpose" style="margin-top:6px"><option value="ادخار">ادخار</option><option value="استثمار">استثمار</option><option value="تجارة">تجارة</option><option value="زينة">زينة</option></select>
+      <div class="mut" style="margin-top:6px;line-height:1.7" id="mHint">شراء: المبلغ يتسجل مصروف والجرامات تزيد. بيع: المبلغ يتسجل دخل والجرامات تقل، وتقدر تبيع جزء.</div>
+    </section>
     <button type="button" class="btn-sec" id="rcptBtn">📷 صوّر فاتورة وقسّمها</button>
     <button type="button" class="btn-sec" id="rcptGalBtn" style="margin-top:6px">🖼️ من الصور</button>
     <div id="rcptHint" class="mut" style="margin-top:4px;font-size:12px" hidden></div>
@@ -2894,8 +2908,17 @@ const GOLD_ALERT_PURCHASE_BASIS = 'shop-sell';
 function savingsAlertCfg(fam) {
   const s = savingsOf(fam);
   const a = (s.alert && typeof s.alert === 'object') ? s.alert : {};
+  const target = Number(a.target) || null;
+  let dir = a.dir === 'above' || a.dir === 'below' ? a.dir : null;
+  let derived = false;
+  if (target && !dir) {
+    // تنبيه قديم من غير اتجاه: بنختار الاتجاه اللي رقمه بيوصفه مقارنة بسعر النهارده، وبنقوله
+    const now = savingsAlertPurchasePrice();
+    if (now > 0) { dir = target <= now ? 'below' : 'above'; derived = true; }
+  }
   return {
-    target: Number(a.target) || null, pct: Number(a.pct) || null, base: Number(a.base) || null,
+    target, dir, derived,
+    pct: Number(a.pct) || null, base: Number(a.base) || null,
     firedAt: a.firedAt || null, firedValue: Number(a.firedValue) || null,
     basis: a.basis === GOLD_ALERT_PURCHASE_BASIS ? GOLD_ALERT_PURCHASE_BASIS : null
   };
@@ -2938,44 +2961,50 @@ function savingsNotify(title, body) {
 function savingsAlertCheck(fam) {
   if (!fam) return;
   const a = savingsAlertCfg(fam);
-  if ((!a.target && !a.pct) || a.basis !== GOLD_ALERT_PURCHASE_BASIS) return;
+  if (!a.target || !a.dir || a.basis !== GOLD_ALERT_PURCHASE_BASIS) return;
   const p = savingsAlertPurchasePrice();
   if (!(p > 0)) return;
-  // إعادة تسليح الهدف لما السعر ينزل تحته تاني
-  if (a.target && a.firedValue && p < a.target) savingsSetAlert(fam, { firedValue: null });
-  const notes = [];
-  if (a.target && p >= a.target && !(a.firedValue && a.firedValue >= a.target)) {
-    notes.push('جرام 21 وصل ' + fmtExact(toPiasters(p)) + ' (هدفك ' + fmtExact(toPiasters(a.target)) + ')');
+  const hit = a.dir === 'below' ? p <= a.target : p >= a.target;
+  // بعد ما ينبّه مرة بيسكت لحد ما السعر يرجع يعبر الرقم في الاتجاه التاني، وبعدها يتسلّح تاني،
+  // عشان مايبعتش تنبيه مع كل قراءة سعر وهو واقف على نفس الحالة.
+  if (!hit) {
+    if (a.firedValue != null) savingsSetAlert(fam, { firedValue: null });
+    return;
   }
-  if (a.pct && a.base) {
-    const ch = ((p - a.base) / a.base) * 100;
-    if (Math.abs(ch) >= a.pct) notes.push('جرام 21 اتحرك ' + (ch > 0 ? '+' : '') + ch.toFixed(1) + '٪ عن ' + fmtExact(toPiasters(a.base)) + ' وبقى ' + fmtExact(toPiasters(p)));
-  }
-  if (!notes.length) return;
-  savingsSetAlert(fam, { firedAt: new Date().toISOString(), firedValue: p, base: a.pct ? p : a.base });
-  savingsNotify('🔔 تنبيه سعر شراء الدهب من المحل', notes.join(' · '));
+  if (a.firedValue != null) return;
+  const line = a.dir === 'below'
+    ? 'جرام 21 بقى ' + fmtExact(toPiasters(p)) + ' — وصل أو قل عن ' + fmtExact(toPiasters(a.target))
+    : 'جرام 21 بقى ' + fmtExact(toPiasters(p)) + ' — وصل أو زاد عن ' + fmtExact(toPiasters(a.target));
+  savingsSetAlert(fam, { firedAt: new Date().toISOString(), firedValue: p, dir: a.dir, basis: GOLD_ALERT_PURCHASE_BASIS });
+  savingsNotify('🔔 تنبيه سعر شراء الدهب من المحل', line);
 }
 function savingsAlertCard(fam) {
   const a = savingsAlertCfg(fam);
   const cur = savingsAlertPurchasePrice();
-  const on = !!(a.target || a.pct);
+  const on = !!a.target;
   const legacy = on && a.basis !== GOLD_ALERT_PURCHASE_BASIS;
+  const dirLbl = a.dir === 'above' ? 'نبّهني لما السعر يوصل أو يزيد عن' : 'نبّهني لما السعر يوصل أو يقل عن';
   let h = `<div class="card"><h2>🔔 تنبيه سعر شراء الدهب</h2>
     <div class="mut" style="margin-bottom:8px">سعر جرام 21 اللي بتدفعه لما تشتري من المحل: ${cur ? fmtExact(toPiasters(cur)) : 'مش متاح دلوقتي'}</div>`;
-  if (legacy) h += `<div class="note" style="margin-bottom:8px">تنبيهك القديم متوقّف لحد ما تراجعه: كان على السعر اللي بتقبضه لما تبيع. ${a.target ? 'رقم الهدف زي ما كتبته. ' : ''}${a.pct ? 'لو حفظته تاني، النسبة هتبدأ من سعر الشراء وقت الحفظ. ' : ''}راجع التنبيه واحفظه عشان يشتغل على السعر الجديد.</div>`;
+  if (legacy) h += `<div class="note" style="margin-bottom:8px">تنبيهك القديم متوقّف لحد ما تراجعه: كان على السعر اللي بتقبضه لما تبيع. رقمك زي ما كتبته. راجعه واحفظه عشان يشتغل على سعر الشراء.</div>`;
+  if (a.derived) h += `<div class="note" style="margin-bottom:8px">تنبيهك القديم كان من غير اتجاه، فظبطناه على «${a.dir === 'above' ? 'يزيد عن' : 'يقل عن'} ${fmtExact(toPiasters(a.target))}» لأن ده اللي رقمك بوصفه مقابل سعر النهارده. تقدر تغيّره من «تعديل».</div>`;
   if (state.savAlertOpen) {
-    h += `<div class="row" style="gap:6px"><input id="sav-alert-price" type="text" inputmode="decimal" data-money placeholder="سعر جرام 21" value="${a.target || ''}"><input id="sav-alert-pct" type="text" inputmode="decimal" placeholder="حركة ٪" value="${a.pct || ''}"></div>
+    h += `<div class="row" style="gap:6px"><input id="sav-alert-price" type="text" inputmode="decimal" data-money placeholder="سعر جرام 21" value="${a.target || ''}"></div>
+      <select id="sav-alert-dir" style="width:100%;margin-top:8px">
+        <option value="below"${a.dir === 'above' ? '' : ' selected'}>نبّهني لما السعر يوصل أو يقل عن الرقم ده</option>
+        <option value="above"${a.dir === 'above' ? ' selected' : ''}>نبّهني لما السعر يوصل أو يزيد عن الرقم ده</option>
+      </select>
+      <div class="mut" style="margin-top:6px;line-height:1.7">الرقم هو سعر جرام 21 اللي بتدفعه لما تشتري. التنبيه بييجي مرة واحدة لما السعر يعبره، ويرجع يتسلّح لما يعبره في الاتجاه التاني.</div>
       <div class="row" style="margin-top:8px;gap:6px"><button type="button" class="go" id="savAlertSave" style="flex:1">حفظ</button><button type="button" class="btn-sec" id="savAlertCancel" style="flex:0 0 auto">إلغاء</button></div>
       </div>`;
     return h;
   }
   if (!on) {
-    h += `<div class="mut">عيّن سعر أو نسبة حركة لعيار 21</div>
+    h += `<div class="mut">عيّن سعر لعيار 21 وقولّي أنبّهك لما يقل عنه ولا لما يزيد عنه</div>
       <button type="button" class="btn-sec" id="savAlertOpen" style="width:100%;margin-top:8px">＋ تنبيه</button></div>`;
     return h;
   }
-  if (a.target) h += `<div class="li"><span class="sp">عيار 21 يوصل</span><b>${fmtExact(toPiasters(a.target))}</b></div>`;
-  if (a.pct) h += `<div class="li"><span class="sp">حركة ${num(a.pct, 1)}٪ من</span><b>${legacy ? 'يتحدد من جديد عند الحفظ' : a.base ? fmtExact(toPiasters(a.base)) : '—'}</b></div>`;
+  if (a.target) h += `<div class="li"><span class="sp">${dirLbl}</span><b>${fmtExact(toPiasters(a.target))}</b></div>`;
   if (a.firedAt && !legacy) h += `<div class="mut">آخر تنبيه ${esc(savingsAgo(new Date(a.firedAt).getTime()))}</div>`;
   h += `<div class="row" style="margin-top:8px;gap:6px"><button type="button" class="btn-sec" id="savAlertOpen" style="flex:1">تعديل</button><button type="button" class="btn-sec" id="savAlertClear" style="flex:1">مسح</button></div></div>`;
   return h;
@@ -3268,6 +3297,23 @@ async function savingsAddHolding(kind) {
   }
   toast('اتضاف للمدخرات', 'ok');
 }
+async function savingsUpdateHolding(id, patch) {
+  const fam = activeFamily(); const s = savingsOf(fam);
+  const h = s.holdings.find(x => x.id === id);
+  if (!h) return false;
+  if (patch.grams != null) h.grams = Math.round(Number(patch.grams) * 1000) / 1000;
+  if (patch.karat != null) h.karat = patch.karat;
+  if (patch.purity != null) h.purity = patch.purity;
+  saveCache(); render(false);
+  if (state.mode === 'cloud' && sb && state.cloudFamily) {
+    const payload = {};
+    if (patch.grams != null) payload.grams = h.grams;
+    if (patch.karat != null) payload.karat = h.karat;
+    if (patch.purity != null) payload.purity = h.purity;
+    await cloudWriteThenSync({ table: 'savings_holdings', op: 'update', payload, match: [['id', id], ['family_id', fam.id]] }, 'التعديل اتحفظ على الموبايل وهيتـرفع لما النت يرجع');
+  }
+  return true;
+}
 async function savingsDelHolding(id) {
   const fam = activeFamily(); const s = savingsOf(fam);
   s.holdings = s.holdings.filter(x => x.id !== id);
@@ -3276,6 +3322,50 @@ async function savingsDelHolding(id) {
     await cloudWriteThenSync({ table: 'savings_holdings', op: 'delete', match: [['id', id]] }, 'اتمسح على الموبايل وهيتـمسح من السحابة لما النت يرجع');
   }
 }
+// شراء أو بيع دهب/فضة من نفس شاشة الحركة: الحركة بتتسجل عادي، والحيازة بتتظبط معاها.
+// البيع بينقص من الحيازات الموجودة (الأقدم الأول) وبيرفض لو الجرامات أكتر من اللي معاه.
+async function applyMetalEntry(fam, entry) {
+  const s = savingsOf(fam);
+  const metal = entry.metal === 'silver' ? 'silver' : 'gold';
+  const grams = Math.round(Number(entry.grams) * 1000) / 1000;
+  if (!(grams > 0)) return { ok: false, error: 'اكتب وزن الجرامات' };
+  const karat = Number(entry.karat) || 21;
+  const purity = Number(entry.purity) || 925;
+  if (entry.side === 'buy') {
+    const row = {
+      id: uuid(), family_id: fam.id, kind: metal,
+      grams, karat: metal === 'gold' ? karat : null, purity: metal === 'silver' ? purity : null,
+      note: null, label: entry.label || null
+    };
+    s.holdings.push({ id: row.id, kind: metal, karat: row.karat, purity: row.purity, grams, label: row.label || '', code: '', qty: 0, amountP: 0, createdAt: Date.now() });
+    if (entry.purpose && entry.purpose !== 'ادخار') savingsSetPurpose(fam, row.id, entry.purpose);
+    if (entry.date) savingsSetOwnedSince(fam, row.id, entry.date);
+    saveCache(); render(false);
+    if (state.mode === 'cloud' && sb && state.cloudFamily) {
+      row.created_by = state.cloudUser && state.cloudUser.id ? state.cloudUser.id : null;
+      await cloudWriteThenSync({ table: 'savings_holdings', op: 'insert', payload: row }, 'الدهب اتحفظ على الموبايل وهيتـرفع لما النت يرجع');
+    }
+    return { ok: true, added: grams };
+  }
+  const same = s.holdings
+    .filter(h => h.kind === metal && (metal === 'gold' ? String(h.karat) === String(karat) : String(h.purity || 925) === String(purity)))
+    .sort((a, b) => (a.createdAt || 0) - (b.createdAt || 0));
+  const total = same.reduce((a, h) => a + (Number(h.grams) || 0), 0);
+  if (grams > total + 1e-9) {
+    return { ok: false, error: 'الجرامات اللي بتبيعها أكتر من اللي معاك (' + num(total, 3) + ' جرام). عدّل الوزن أو سجّل الشراء الأول.' };
+  }
+  let left = grams;
+  for (const h of same) {
+    if (left <= 1e-9) break;
+    const have = Number(h.grams) || 0;
+    const take = Math.min(left, have);
+    left = Math.round((left - take) * 1000) / 1000;
+    if (have - take <= 1e-9) await savingsDelHolding(h.id);
+    else await savingsUpdateHolding(h.id, { grams: have - take });
+  }
+  return { ok: true, sold: grams };
+}
+
 async function savingsSetCash(targetP) {
   const fam = activeFamily(); const s = savingsOf(fam);
   // الأساس = حركات السيولة بس، زي ما الإجمالي بيحسبها — الديون الخارجية مش جزء من السيولة
@@ -3870,7 +3960,16 @@ ${gMove ? `<div style="margin-top:8px;background:rgba(255,255,255,.12);border-ra
     const chips = (isMetal && state.savPurFor === x.id)
       ? `<div class="row" style="gap:6px;margin-top:6px">${SAVINGS_PURPOSES.map(pn => `<button type="button" class="btn-sec" data-set-purpose="${esc(x.id)}|${pn}" style="flex:1;padding:5px 3px;font-size:11.5px${pn === pur ? ';border-color:var(--g);color:var(--g);font-weight:800' : ''}">${pn}</button>`).join('')}</div>`
       : '';
-    return `<div class="tx"><div class="sp"><div style="font-weight:700">${title}</div><div class="mut">${sub}${val == null ? ' · من غير سعر' : ''}</div>${chips}</div><b>${val == null ? '—' : fmtExact(val)}</b><button type="button" class="x" data-del-holding="${esc(x.id)}">✕</button></div>`;
+    const editing = state.savHoldEdit === x.id;
+    const editBox = editing ? `<div class="grid" style="gap:8px;margin-top:8px;background:var(--bg);border-radius:12px;padding:10px">
+      <div class="row" style="gap:6px">
+        <input id="he-grams" type="number" inputmode="decimal" min="0.001" step="0.001" value="${num(x.grams, 3)}" placeholder="الوزن بالجرام">
+        ${x.kind === 'gold' ? `<select id="he-karat">${['24','21','18'].map(k => `<option value="${k}"${String(x.karat) === k ? ' selected' : ''}>عيار ${k}</option>`).join('')}</select>` : `<select id="he-purity">${['999','925','900','800'].map(k => `<option value="${k}"${String(x.purity || 925) === k ? ' selected' : ''}>فضة ${k}</option>`).join('')}</select>`}
+      </div>
+      <select id="he-purpose">${SAVINGS_PURPOSES.map(pn => `<option value="${pn}"${pn === pur ? ' selected' : ''}>${pn}</option>`).join('')}</select>
+      <div class="row" style="gap:6px"><button type="button" class="go" data-save-holding="${esc(x.id)}" style="flex:1">حفظ</button><button type="button" class="btn-sec" data-cancel-holding="1" style="flex:0 0 auto">إلغاء</button></div>
+    </div>` : '';
+    return `<div class="tx"><div class="sp"><div style="font-weight:700">${title}</div><div class="mut">${sub}${val == null ? ' · من غير سعر' : ''}</div>${chips}${editBox}</div><b>${val == null ? '—' : fmtExact(val)}</b>${isMetal ? `<button type="button" class="btn-sec" data-edit-holding="${esc(x.id)}" style="padding:3px 8px;font-size:12px">تعديل</button>` : ''}<button type="button" class="x" data-del-holding="${esc(x.id)}">✕</button></div>`;
   }).join('');
   if (state.savAddOpen) {
   h += `<div class="grid" style="gap:8px;margin-top:12px" id="sav-add-form">
@@ -6369,6 +6468,16 @@ function toast(msg, kind) {
   d.textContent = msg; document.body.appendChild(d); setTimeout(() => d.remove(), 3500);
 }
 
+document.addEventListener('change', e => {
+  if (!e.target) return;
+  if (e.target.id === 'm-side') setTy(e.target.value === 'sell' ? 'in' : 'out');
+  if (e.target.id === 'm-metal') {
+    const silver = e.target.value === 'silver';
+    const k = document.getElementById('m-karat'), pu = document.getElementById('m-purity');
+    if (k) k.style.display = silver ? 'none' : '';
+    if (pu) pu.style.display = silver ? '' : 'none';
+  }
+});
 document.addEventListener('toggle', e => {
   if (!e.target) return;
   if (e.target.id === 'sellCalc') state.savSellOpen = !!e.target.open;
@@ -6408,9 +6517,37 @@ document.addEventListener('click', async e => {
     const famBefore = activeFamily();
     const beforeN = (famBefore && famBefore.tx ? famBefore.tx.length : 0);
     const wasSalary = ty === 'in' && ((($('#f-src') || {}).value) === 'مرتب');
+    // دهب/فضة: بنتأكد من الوزن قبل ما نسجل أي حاجة، عشان مايتسجلش نص العملية
+    const metalBoxEl = $('#metalBox');
+    const metalOpen = !!(metalBoxEl && !metalBoxEl.hidden);
+    let metalEntry = null;
+    if (metalOpen) {
+      const metal = (($('#m-metal') || {}).value === 'silver') ? 'silver' : 'gold';
+      const side = (($('#m-side') || {}).value === 'sell') ? 'sell' : 'buy';
+      const grams = parseFloat((($('#m-grams') || {}).value || ''));
+      const karat = Number((($('#m-karat') || {}).value) || 21);
+      const purity = Number((($('#m-purity') || {}).value) || 925);
+      const purpose = (($('#m-purpose') || {}).value) || 'ادخار';
+      const amt = numVal('#f-amt');
+      if (!(grams > 0)) { toast('اكتب وزن الجرامات في خانة الدهب', 'err'); return; }
+      if (!(amt > 0)) { toast('اكتب المبلغ المدفوع أو المقبوض', 'err'); return; }
+      metalEntry = { metal, side, grams, karat, purity, purpose, date: today(), label: null };
+      if (side === 'sell') {
+        const owned = savingsOf(famBefore).holdings
+          .filter(h => h.kind === metal && (metal === 'gold' ? String(h.karat) === String(karat) : String(h.purity || 925) === String(purity)))
+          .reduce((a, h) => a + (Number(h.grams) || 0), 0);
+        if (grams > owned + 1e-9) { toast('الجرامات اللي بتبيعها أكتر من اللي معاك (' + num(owned, 3) + ' جرام). عدّل الوزن أو سجّل الشراء الأول.', 'err'); return; }
+      }
+    }
     await saveTx();
     const famAfter = activeFamily();
-    if (wasSalary && famAfter && (famAfter.tx || []).length > beforeN) salSheetOpen();
+    const saved = famAfter && (famAfter.tx || []).length > beforeN;
+    if (wasSalary && saved) salSheetOpen();
+    if (metalEntry && saved) {
+      const r = await applyMetalEntry(famAfter, metalEntry);
+      if (r.ok) toast(metalEntry.side === 'buy' ? 'اتسجل الشراء، و' + num(metalEntry.grams, 3) + ' جرام اتضافوا للمدخرات' : 'اتسجل البيع، و' + num(metalEntry.grams, 3) + ' جرام اتخصموا من المدخرات', 'ok');
+      else toast(r.error || 'الحركة اتسجلت بس الحيازة ما اتظبطتش', 'err');
+    }
   }
   else if (b.id === 'themeBtn') toggleTheme();
   else if (b.id === 'installBtn') {
@@ -6957,6 +7094,22 @@ document.addEventListener('click', async e => {
   else if (b.id === 'savAddOpen') { state.savAddOpen = true; render(false); }
   else if (b.id === 'savAddCancel') { state.savAddOpen = false; render(false); }
   else if (b.id === 'savAddHolding') { const k = $('#sav-kind') ? $('#sav-kind').value : 'gold'; await savingsAddHolding(k === 'silver' ? 'silver' : k === 'asset' ? 'asset' : 'gold'); }
+  else if (d.editHolding) { state.savHoldEdit = state.savHoldEdit === d.editHolding ? null : d.editHolding; render(false); }
+  else if (d.cancelHolding) { state.savHoldEdit = null; render(false); }
+  else if (d.saveHolding) {
+    const id = d.saveHolding;
+    const g = parseFloat((($('#he-grams') || {}).value || ''));
+    if (!(g > 0)) { toast('اكتب الوزن بالجرام', 'err'); return; }
+    const karatEl = $('#he-karat'), purityEl = $('#he-purity'), purEl = $('#he-purpose');
+    await savingsUpdateHolding(id, { grams: g, karat: karatEl ? Number(karatEl.value) : null, purity: purityEl ? Number(purityEl.value) : null });
+    if (purEl) savingsSetPurpose(fam, id, purEl.value);
+    state.savHoldEdit = null; render(false);
+    toast('اتعدّل', 'ok');
+  }
+  else if (b.id === 'metalBtn') {
+    const box = $('#metalBox');
+    if (box) { box.hidden = !box.hidden; b.textContent = box.hidden ? '🟡 دهب أو فضة — شراء أو بيع' : '🟡 دهب أو فضة — مقفول'; }
+  }
   else if (d.delHolding) { await savingsDelHolding(d.delHolding); }
   else if (b.id === 'savCashSet') {
     const v = numVal('#sav-cash');
@@ -7121,13 +7274,14 @@ document.addEventListener('click', async e => {
   else if (b.id === 'reportToggle') { state.reportOpen = !state.reportOpen; render(false); }
   else if (b.id === 'savAlertOpen') { state.savAlertOpen = true; render(false); }
   else if (b.id === 'savAlertCancel') { state.savAlertOpen = false; render(false); }
-  else if (b.id === 'savAlertClear') { savingsSetAlert(fam, { target: null, pct: null, base: null, firedValue: null, firedAt: null, basis: null }); state.savAlertOpen = false; render(false); toast('التنبيه اتمسح', 'ok'); }
+  else if (b.id === 'savAlertClear') { savingsSetAlert(fam, { target: null, dir: null, pct: null, base: null, firedValue: null, firedAt: null, basis: null }); state.savAlertOpen = false; render(false); toast('التنبيه اتمسح', 'ok'); }
   else if (b.id === 'savAlertSave') {
-    const tgt = numVal('#sav-alert-price'), pct = numVal('#sav-alert-pct');
-    if (!(tgt > 0) && !(pct > 0)) { toast('اكتب سعر أو نسبة', 'err'); return; }
+    const tgt = numVal('#sav-alert-price');
+    const dir = (($('#sav-alert-dir') || {}).value === 'above') ? 'above' : 'below';
+    if (!(tgt > 0)) { toast('اكتب سعر جرام 21 اللي عايز تنبيه عنده', 'err'); return; }
     const cur = savingsAlertPurchasePrice();
-    if (pct > 0 && !(cur > 0)) { toast('سعر الشراء من المحل مش متاح دلوقتي عشان نبدأ تنبيه النسبة. حدّث السعر وحاول تاني.', 'err'); return; }
-    savingsSetAlert(fam, { target: tgt > 0 ? tgt : null, pct: pct > 0 ? pct : null, base: pct > 0 ? cur : null, firedValue: null, firedAt: null, basis: GOLD_ALERT_PURCHASE_BASIS });
+    if (!(cur > 0)) { toast('سعر الشراء من المحل مش متاح دلوقتي، ومفيش تنبيه من غير سعر نقارن بيه. حدّث السعر وحاول تاني.', 'err'); return; }
+    savingsSetAlert(fam, { target: tgt, dir, pct: null, base: null, firedValue: null, firedAt: null, basis: GOLD_ALERT_PURCHASE_BASIS });
     if ('Notification' in window && Notification.permission === 'default') { try { Notification.requestPermission(); } catch (_) {} }
     state.savAlertOpen = false; render(false); toast('التنبيه اتحفظ', 'ok');
   }
