@@ -3447,9 +3447,15 @@ async function savingsReconcile(fam) {
     const incP = items.filter(t => t.type === 'in' && t.src !== 'جمعية').reduce((a, t) => a + (t.amountP || 0), 0);
     const outP = items.filter(t => t.type === 'out').reduce((a, t) => a + (t.amountP || 0), 0);
     const gapP = Math.max(0, outP - incP);
-    const financedP = s.moves
+    // المغطّى = اللي اتسلف في الفترة ناقص اللي اترد فيها. المقارنة بالإجمالي (من غير الرد)
+    // كانت بتخلّي أي استلاف قديم يبان كأنه غطّى العجز، فالباقي الصغير ما كانش بيتغطى أبداً.
+    const financedGrossP = s.moves
       .filter(m => (m.kind === 'loan_out' || m.kind === 'debt_out') && m.date >= openP.f && m.date < openP.t)
       .reduce((a, m) => a + Math.abs(Number(m.amountP) || 0), 0);
+    const repaidInPeriodP = s.moves
+      .filter(m => (m.kind === 'loan_repay' || m.kind === 'debt_repay') && m.date >= openP.f && m.date < openP.t)
+      .reduce((a, m) => a + Math.max(0, Number(m.amountP) || 0), 0);
+    const financedP = Math.max(0, financedGrossP - repaidInPeriodP);
     uncoveredP = Math.max(0, gapP - financedP);
   }
   // مش بنغطي أكتر من العجز الحقيقي في المحفظة، ومفيش تغطية لو مفيش عجز
