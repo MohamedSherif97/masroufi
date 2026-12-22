@@ -2890,6 +2890,16 @@ function savingsZakatCard(fam, t) {
   let h = `<div class="card"><h2>🕌 الزكاة</h2>
     ${due ? `<div style="color:var(--g);font-size:28px;font-weight:800;margin:2px 0">${fmtExact(z.zakatP)}</div><div class="mut" style="margin-bottom:6px">الزكاة المفروضة</div>` : `<div style="font-weight:700;font-size:15px">${line}</div>`}`;
   if (due) h += `<button type="button" class="btn-sec" id="savZakatPaid" style="width:100%;margin-top:8px">دفعت الزكاة</button>`;
+  // مسجّل إنه دفع: لازم يبان على الكارت، ويكون فيه تراجع عن الدفعة نفسها
+  if (z.cfg.paidAt) {
+    h += `<div class="mut" style="margin-top:8px">مسجّل إنك دفعت الزكاة يوم ${esc(dl(z.cfg.paidAt))}.</div>`;
+    if (state.zakatUndoConfirm) {
+      h += `<div class="alert-banner" style="margin-top:8px">هيرجّع الزكاة لحالتها قبل الدفع. مش هيلمس أي فلوس ولا حركات.</div>
+        <div class="row" style="gap:6px;margin-top:8px"><button type="button" class="go" id="savZakatUndoYes" style="flex:1">أيوه، ارجعها</button><button type="button" class="btn-sec" id="savZakatUndoNo" style="flex:0 0 auto">إلغاء</button></div>`;
+    } else {
+      h += `<button type="button" class="btn-sec" id="savZakatUndo" style="width:100%;margin-top:8px">تراجع عن «دفعت الزكاة»</button>`;
+    }
+  }
   if (z.needsNisab) {
     h += `<button type="button" class="btn-sec" id="zakatNisabBtn" style="width:100%;margin-top:8px">${state.zakatNisabOpen ? 'إخفاء' : 'حدّد التاريخ'}</button>`;
     if (state.zakatNisabOpen) {
@@ -7311,6 +7321,15 @@ document.addEventListener('click', async e => {
   }
   else if (d.zakatBasis) { savingsSetZakat(fam, { basis: d.zakatBasis === 'silver' ? 'silver' : 'gold' }); render(false); }
   else if (b.id === 'savZakatPaid') { savingsSetZakat(fam, { hawlStart: today(), paidAt: today() }); render(false); toast('اتسجلت — الحول الجديد بدأ من النهارده', 'ok'); }
+  else if (b.id === 'savZakatUndo') { state.zakatUndoConfirm = true; render(false); }
+  else if (b.id === 'savZakatUndoNo') { state.zakatUndoConfirm = false; render(false); }
+  else if (b.id === 'savZakatUndoYes') {
+    state.zakatUndoConfirm = false;
+    // اللي الدفعة كتبته بالظبط: paidAt و hawlStart. الحول بيرجع يتحدد لوحده من النيساب/تاريخ الشراء
+    savingsSetZakat(fam, { paidAt: null, hawlStart: null });
+    render(false);
+    toast('اتلغت — الزكاة رجعت لحالتها قبل الدفع', 'ok');
+  }
   else if (b.id === 'addDebtBtn') {
     const person = $('#d-person').value.trim(), totalP = toPiasters(numVal('#d-amt'));
     // الاتجاه والتاريخ بيتقروا قبل الرسم: الرسم بيرجّع الفورم للافتراضي «استلفت» فاللي كان بيتخزن غلط
