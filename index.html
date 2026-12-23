@@ -271,16 +271,8 @@ header select{width:auto;max-width:230px;font-size:13px;padding:8px 12px;font-we
 .hero-meta{display:flex;justify-content:space-between;font-size:12px;opacity:.9;margin-top:6px}
 .hero-carry{font-size:12.5px;margin-top:4px;opacity:.95;font-weight:600}
 .hero-verdict{font-size:14px;font-weight:800;margin-top:4px;opacity:.97}
-.hero-more{margin-top:10px;background:rgba(255,255,255,.12);border-radius:14px;padding:8px 12px}
 details>summary{min-height:44px;display:flex;align-items:center;gap:6px;flex-wrap:wrap;box-sizing:border-box}
 details>summary>.sp{margin-inline-start:auto}
-.hero-more summary{cursor:pointer;font-size:12.5px;font-weight:700;opacity:.95;list-style:none}
-.hero-more summary::after{content:'▾';margin-inline-start:6px;font-size:11px;opacity:.9}
-.hero-more[open] summary::after{content:'▴'}
-.hero-more summary::-webkit-details-marker{display:none}
-.hero-more .li{color:#fff;border-top:1px solid rgba(255,255,255,.18);font-size:13px;padding:6px 0}
-.hero-more .li:first-of-type{border-top:0}
-.hero-more .mut{color:rgba(255,255,255,.85);font-size:11.5px;margin:0 0 4px 0;line-height:1.6}
 .stats-strip{display:grid;grid-template-columns:repeat(3,1fr);gap:8px;margin-bottom:12px}
 @media (max-width:480px){.stats-strip{grid-template-columns:1fr}}
 .stat-mini{background:var(--card);border:1px solid var(--line);border-radius:16px;padding:12px 14px;box-shadow:var(--sh)}
@@ -416,7 +408,7 @@ nav button.has-alert .ndot{display:block;background:var(--r)}
 
 <nav id="bottomNav" aria-label="القائمة الرئيسية">
   <button type="button" data-t="sum" class="on"><b>📊</b>الملخص</button>
-  <button type="button" data-t="log"><b>🧾</b>القايمة</button>
+  <button type="button" data-t="log"><b>🧾</b>السجل</button>
   <button type="button" data-t="plan"><b>🎯</b>التخطيط<i class="ndot"></i></button>
   <button type="button" id="fab" aria-label="سجّل حركة جديدة">+</button>
   <button type="button" data-t="sav"><b>💰</b>المدخرات</button>
@@ -1583,23 +1575,6 @@ function periodLedger(fam) {
   });
   return rows.reverse();
 }
-// منين جه «عليك من اللي فات»: بننسب كل جزء من العجز المتحصّل للفترة اللي سابته.
-// حساب عرض بس — periodLedger هو اللي بيحدد الأرقام، وده بيقول مصدرها.
-function carrySources(fam, row) {
-  if (!row || !(row.carryP > 0)) return [];
-  const rows = [...periodLedger(fam)].reverse();   // من الأقدم للأحدث
-  let leftP = row.carryP;
-  const out = [];
-  for (const r of rows) {
-    if (r.p.f >= row.p.f || leftP <= 0) break;     // الفترات اللي قبل الفترة الحالية بس
-    const owedP = Math.max(0, -r.remainingP);
-    if (!owedP) continue;
-    const takeP = Math.min(owedP, leftP);
-    out.push({ label: r.p.l, P: takeP });
-    leftP -= takeP;
-  }
-  return out;
-}
 function carryArithmetic(date) {
   const row = periodLedger(activeFamily()).find(r => date >= r.p.f && date < r.p.t);
   if (!row || !(row.carryP > 0)) return null;
@@ -2336,7 +2311,7 @@ function vCommitments(fam, p, P, items) {
   if (paidRows.length) {
     h += `<div class="li" style="margin-top:8px;border-top:1px solid var(--line)"><button type="button" class="btn-sec" id="paidOpen" style="flex:1;text-align:start">مدفوع (${paidRows.length}) · ${fmtExact(c.paidP)} ${state.paidOpen ? '▲' : '▼'}</button></div>`;
     if (state.paidOpen) {
-      h += `<div class="mut" style="margin-top:2px">اتسجلوا مصروف في القايمة. «تراجع» بيمسح المصروف ويرجّع الميعاد/الدين زي ما كانوا.</div>`;
+      h += `<div class="mut" style="margin-top:2px">اتسجلوا مصروف في السجل. «تراجع» بيمسح المصروف ويرجّع الميعاد/الدين زي ما كانوا.</div>`;
       paidRows.forEach(r => {
         h += `<div class="li" style="opacity:.85"><span class="sp">${esc(r.title || 'بند')} · ${fmtExact(Number(r.amountP) || 0)}${r.catName ? ' · ' + esc(r.catName) : ''}</span><button type="button" class="btn-sec" data-unpaid="${esc(r.key)}" style="flex:0 0 auto;padding:4px 9px;font-size:12px">تراجع</button></div>`;
       });
@@ -2391,10 +2366,6 @@ function vSum(fam, p, P, items) {
     : netP > 0
       ? (carryP > 0 ? `معاك ${fmtExactNum(netP)} ج.م فاضلين بعد ما غطّيت اللي عليك من قبل كده` : `معاك ${fmtExactNum(netP)} ج.م فاضلين من الشهر`)
       : 'قافل على قدّك — مفيش فاضل ولا ناقص';
-  // «عليك من اللي فات» بيتفتح ويقول جاي منين — اسم الفترة اللي سابته
-  const carrySrc = carrySources(fam, lg).map(x => ({
-    txt: `منها ${fmtExact(x.P)} زيادة صرف في ${x.label}`
-  }));
   let h = swReadyHint() + `<div class="card hero">
     <small style="display:block;font-size:14px;font-weight:800;opacity:.95;max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${esc(fam.name)}</small>
     <div class="big ${heroMoneyState(netP)}">${netP < 0 ? '−' + fmtExact(Math.abs(netP)) : fmtExact(netP)}</div>
@@ -2403,13 +2374,6 @@ function vSum(fam, p, P, items) {
       <div class="kpi in"><small>اللي قبضته</small>${fmtExact(incP)}</div>
       <div class="kpi out"><small>اللي صرفته</small>${fmtExact(outP)}</div>
     </div>
-    <details class="hero-more">
-      <summary>إزاي طلع الرقم ده؟</summary>
-      <div class="li"><span class="sp">قبضت</span><b>${fmtExact(incP)}</b></div>
-      <div class="li"><span class="sp">صرفت</span><b>${fmtExact(outP)}</b></div>
-      ${carryP > 0 ? `<div class="li"><span class="sp">عليك من قبل كده</span><b>${fmtExact(carryP)}</b></div>` + carrySrc.map(x => `<div class="mut">${x.txt}</div>`).join('') : ''}
-      <div class="li"><span class="sp">الباقي</span><b>${netP < 0 ? 'ناقص ' + fmtExact(Math.abs(netP)) : fmtExact(netP)}</b></div>
-    </details>
     <div class="hero-meta"><span>${incP > 0 ? '' : (outP > 0 ? 'مصروف من غير دخل مسجّل' : 'لسه مسجلتش دخل — سجّل دخلك الأول')}</span><span>${items.length} حركة</span></div>
   </div>`;
 
@@ -4089,7 +4053,7 @@ ${gMove ? `<div style="margin-top:8px;background:rgba(255,255,255,.12);border-ra
     </div>` : ''}
     ${lastAuto ? `<div style="margin-top:8px;background:rgba(255,255,255,.12);border-radius:12px;padding:8px 10px">
       <div style="font-size:12.5px;line-height:1.7">${lastAutoLoanDeltaP < 0 ? `رجع <b>${fmtExact(Math.abs(lastAutoLoanDeltaP))}</b> ج.م لمدخراتك` : lastAutoLoanDeltaP > 0 ? `اتحوّل <b>${fmtExact(lastAutoLoanDeltaP)}</b> ج.م من مدخراتك عشان تغطّي اللي صرفته` : (lastAuto.kind === 'debt_repay' ? `اتسدّد <b>${fmtExact(lastAutoP)}</b> من دينك لحد تاني` : lastAuto.kind === 'debt_out' ? `اتسجّل دين خارجي <b>${fmtExact(lastAutoP)}</b>` : `اتعدّلت مدخراتك بـ <b>${fmtExact(lastAutoP)}</b>`)}${lastAuto.date ? ' · ' + dl(lastAuto.date) : ''}</div>
-      <button type="button" class="btn-sec" id="savAutoLink" style="margin-top:6px;padding:4px 10px;font-size:12px">شوف الحركات في القايمة</button>
+      <button type="button" class="btn-sec" id="savAutoLink" style="margin-top:6px;padding:4px 10px;font-size:12px">شوف الحركات في السجل</button>
     </div>` : ''}
     ${t.unpriced ? `<div class="mut" style="margin-top:8px;color:#fff;opacity:.9">⚠️ ${t.unpriced} حيازة من غير سعر — مش محسوبة فوق.</div>` : ''}
   </div>`;
@@ -7577,12 +7541,12 @@ document.addEventListener('click', async e => {
     // الرسالة بتقول اللي حصل فعلًا، مش اللي كان المفروض يحصل
     let msg = '', kind = 'ok';
     if (del.ok) {
-      msg = 'اتلغى الدفع: المصروف اتمسح من القايمة، والبند رجع «مطلوب منك»';
+      msg = 'اتلغى الدفع: المصروف اتمسح من السجل، والبند رجع «مطلوب منك»';
     } else if (del.reason === 'missing') {
       msg = 'العلامة اتشالت والبند رجع «مطلوب منك». المصروف كان متمسوح قبل كده فمفيش حاجة تمسحها';
     } else if (del.reason === 'edited') {
       kind = 'err';
-      msg = 'العلامة اتشالت، بس المصروف سيبته زي ما هو لأنه اتعدل بإيدك (بقى ' + fmtExact(del.amountP) + ') — امسحه من القايمة لو مش صح';
+      msg = 'العلامة اتشالت، بس المصروف سيبته زي ما هو لأنه اتعدل بإيدك (بقى ' + fmtExact(del.amountP) + ') — امسحه من السجل لو مش صح';
     } else if (del.reason === 'no_tx') {
       msg = 'العلامة اتشالت والبند رجع «مطلوب منك». البند ده اتعلّم من نسخة قديمة ومفيش مصروف مربوط بيه';
     } else {
@@ -7707,7 +7671,7 @@ document.addEventListener('click', async e => {
   }
   else if (d.delDebt) {
     const removed = await deleteDebtWithMoves(fam, d.delDebt);
-    toast(removed ? ('اتمسح الدين و' + removed + ' حركة مرتبطة بيه من القايمة') : 'اتمسح الدين', 'ok');
+    toast(removed ? ('اتمسح الدين و' + removed + ' حركة مرتبطة بيه من السجل') : 'اتمسح الدين', 'ok');
   }
   else if (b.id === 'addGoalBtn') {
     const title = $('#g-title').value.trim(), targetP = toPiasters(numVal('#g-target'));
