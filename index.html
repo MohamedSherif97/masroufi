@@ -231,12 +231,12 @@ input:focus,select:focus{border-color:var(--ac)}
 header select{width:auto;max-width:230px;font-size:13px;padding:8px 12px;font-weight:600}
 .icon-btn{
   background:var(--card);border:1px solid var(--line);color:var(--tx);
-  border-radius:12px;width:38px;height:38px;display:grid;place-items:center;
+  border-radius:12px;width:44px;height:44px;display:grid;place-items:center;
   cursor:pointer;font-size:16px;flex:none;
 }
 .sync-pill{
   display:inline-flex;align-items:center;gap:6px;font-size:11.5px;font-weight:700;
-  padding:5px 11px;border-radius:999px;background:var(--gs);color:var(--g);border:0;cursor:pointer;font-family:inherit;
+  padding:5px 11px;min-height:40px;border-radius:999px;background:var(--gs);color:var(--g);border:0;cursor:pointer;font-family:inherit;
 }
 .sync-pill.offline{background:var(--ws);color:var(--w)}
 .grid{display:grid;grid-template-columns:1fr;gap:12px}
@@ -317,15 +317,15 @@ h2{font-size:15px;margin:0 0 12px;font-weight:800;display:flex;align-items:cente
 .fltlab{display:flex;flex-direction:column;gap:4px;font-size:11.5px;color:var(--mut)}
 .fltlab input{width:100%}
 .txl1{display:flex;align-items:baseline;gap:8px;justify-content:space-between;min-width:0}
-.txl1 .ttl{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-weight:700;font-size:14px}
+.txl1 .ttl{min-width:0;overflow:visible;text-overflow:clip;white-space:normal;overflow-wrap:anywhere;font-weight:700;font-size:14px}
 .txl1 .amt{flex:0 0 auto}
 .txl2{margin-top:3px;font-size:12px;color:var(--mut);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .tx-actions{display:flex;align-items:center;gap:2px}
-.x{background:none;border:0;color:var(--mut);font-size:16px;padding:6px 8px;cursor:pointer;border-radius:8px;font-family:inherit}
+.x{background:none;border:0;color:var(--mut);font-size:16px;padding:6px 8px;cursor:pointer;border-radius:8px;font-family:inherit;min-width:44px;min-height:44px;display:inline-flex;align-items:center;justify-content:center}
 .x:hover{background:var(--bg);color:var(--tx)}
 .x.danger{color:var(--r);font-weight:700;font-size:12.5px}
 nav{position:fixed;inset:auto 0 0 0;background:var(--card);border-top:1px solid var(--line);display:flex;justify-content:space-around;align-items:center;padding:8px 8px calc(8px + env(safe-area-inset-bottom,0px));z-index:15}
-nav button{background:none;border:0;color:var(--mut);font:inherit;font-size:10.5px;display:flex;flex-direction:column;align-items:center;gap:1px;cursor:pointer;flex:1;min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+nav button{background:none;border:0;color:var(--mut);font:inherit;font-size:10.5px;display:flex;flex-direction:column;align-items:center;gap:1px;cursor:pointer;flex:1;min-width:0;min-height:44px;justify-content:center;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 nav button b{font-size:15px;line-height:1.1}
 nav button.on{color:var(--ac);font-weight:700}
 nav b{font-size:20px;font-weight:400;line-height:1.1}
@@ -375,6 +375,11 @@ label{display:block;font-size:12px;color:var(--mut);margin:10px 0 4px;font-weigh
 .alert-pop.danger{background:var(--rs);color:var(--r);border-color:rgba(225,29,72,.35)}
 .alert-pop .x{background:none;border:0;color:inherit;font-size:16px;line-height:1;padding:0 2px;cursor:pointer}
 nav button{position:relative}
+/* البصمة البصرية للضغط: بتظهر على لمسة الإصبع نفسها، مش بعد ما يرفع */
+button,.chip,.seg button,[role="button"]{-webkit-tap-highlight-color:transparent;touch-action:manipulation}
+.is-pressed{transform:scale(.955)!important;filter:brightness(.9);transition:transform .07s ease-out,filter .07s ease-out}
+button:disabled,.is-busy{opacity:.45;cursor:not-allowed}
+button:disabled .is-pressed,.is-busy.is-pressed{transform:none!important;filter:none}
 nav button .ndot{position:absolute;top:4px;inset-inline-end:22%;width:8px;height:8px;border-radius:50%;background:var(--r);display:none}
 nav button.has-rec .ndot{display:block;background:var(--w)}
 nav button.has-alert .ndot{display:block;background:var(--r)}
@@ -956,7 +961,13 @@ async function loadSub(fid) {
     await loadSubRequest(famId);
   } catch (e) { console.warn('[sub]', e); }
 }
+let syncInFlight = 0;
 async function syncFromSupabase() {
+  syncInFlight++;
+  try { return await syncFromSupabaseInner(); }
+  finally { syncInFlight--; if (!state.cloudFamily && state.cloudUser && state.authChecked) { try { render(false); } catch (_) {} } }
+}
+async function syncFromSupabaseInner() {
   __mark('sync-start');
   if (!sb || state.mode !== 'cloud' || !state.cloudUser) return false;
   if (!state.online) return false;
@@ -4936,8 +4947,10 @@ function renderInner(preserveInput) {
     return;
   }
   const needsAuth = state.mode === 'cloud' && !state.cloudUser;
-  const needsSetup = (state.mode === 'cloud' && state.cloudUser && !state.cloudFamily) || (state.mode === 'local' && !state.setupDone);
-  const showApp = !needsAuth && !needsSetup;
+  // داخل بحساب لكن لسه بنجيب العيلة: دي مش «مفيش عيلة»، دي «استنى شوية»
+  const loadingFam = state.mode === 'cloud' && state.cloudUser && !state.cloudFamily && syncInFlight > 0;
+  const needsSetup = (state.mode === 'cloud' && state.cloudUser && !state.cloudFamily && !loadingFam) || (state.mode === 'local' && !state.setupDone);
+  const showApp = !needsAuth && !needsSetup && !loadingFam;
 
   $('#bottomNav').style.display = showApp ? 'flex' : 'none';
   $('#per').style.display = showApp ? '' : 'none';
@@ -4952,6 +4965,10 @@ function renderInner(preserveInput) {
   if (needsAuth) {
     if (!state.online && !state.cloudUser) { $('#view').innerHTML = vOfflineEmpty(); return; }
     $('#view').innerHTML = vAuth(); return;
+  }
+  if (loadingFam) {
+    $('#view').innerHTML = `<div class="card empty" style="margin:24px auto;max-width:520px">⏳ بنجيب بيانات عيلتك…</div>`;
+    return;
   }
   if (needsSetup) {
     // مفيش نت ومفيش أي حاجة متخزنة: نقولها صريح بدل ما نعرض شاشة "عائلة جديدة" كأن الحساب ضاع
@@ -6711,6 +6728,16 @@ function applyPendingTx(fam, tx, editId) {
   if (editId) { const ix = fam.tx.findIndex(x => x.id === editId); if (ix !== -1) { fam.tx[ix] = tx; return; } }
   fam.tx.unshift(tx);
 }
+
+// بصمة الضغط: الزر بيتحس إنه اتداس على لمسة الإصبع نفسها (مش على :active اللي بيتأخر على الموبايل)
+document.addEventListener('pointerdown', e => {
+  const b = e.target && e.target.closest ? e.target.closest('button,[role="button"],.chip') : null;
+  if (!b || b.disabled || b.classList.contains('is-busy')) return;
+  b.classList.add('is-pressed');
+  if (navigator.vibrate) { try { navigator.vibrate(8); } catch (_) {} }
+}, { passive: true });
+const clearPressed = () => { document.querySelectorAll('.is-pressed').forEach(el => el.classList.remove('is-pressed')); };
+['pointerup', 'pointercancel', 'pointerleave', 'touchend', 'blur'].forEach(ev => document.addEventListener(ev, clearPressed, true));
 
 function toast(msg, kind) {
   const d = document.createElement('div'); d.className = 'toast ' + (kind === 'ok' ? 'ok' : 'err');
