@@ -416,9 +416,9 @@ nav button.has-alert .ndot{display:block;background:var(--r)}
 
 <nav id="bottomNav" aria-label="القائمة الرئيسية">
   <button type="button" data-t="sum" class="on"><b>📊</b>الملخص</button>
-  <button type="button" data-t="log"><b>🧾</b>السجل</button>
+  <button type="button" data-t="log"><b>🧾</b>القايمة</button>
   <button type="button" data-t="plan"><b>🎯</b>التخطيط<i class="ndot"></i></button>
-  <button type="button" id="fab" aria-label="سجل حركة جديدة">+</button>
+  <button type="button" id="fab" aria-label="سجّل حركة جديدة">+</button>
   <button type="button" data-t="sav"><b>💰</b>المدخرات</button>
   <button type="button" data-t="more"><b>☰</b>المزيد<i class="ndot"></i></button>
 </nav>
@@ -2336,7 +2336,7 @@ function vCommitments(fam, p, P, items) {
   if (paidRows.length) {
     h += `<div class="li" style="margin-top:8px;border-top:1px solid var(--line)"><button type="button" class="btn-sec" id="paidOpen" style="flex:1;text-align:start">مدفوع (${paidRows.length}) · ${fmtExact(c.paidP)} ${state.paidOpen ? '▲' : '▼'}</button></div>`;
     if (state.paidOpen) {
-      h += `<div class="mut" style="margin-top:2px">اتسجلوا مصروف في السجل. «تراجع» بيمسح المصروف ويرجّع الميعاد/الدين زي ما كانوا.</div>`;
+      h += `<div class="mut" style="margin-top:2px">اتسجلوا مصروف في القايمة. «تراجع» بيمسح المصروف ويرجّع الميعاد/الدين زي ما كانوا.</div>`;
       paidRows.forEach(r => {
         h += `<div class="li" style="opacity:.85"><span class="sp">${esc(r.title || 'بند')} · ${fmtExact(Number(r.amountP) || 0)}${r.catName ? ' · ' + esc(r.catName) : ''}</span><button type="button" class="btn-sec" data-unpaid="${esc(r.key)}" style="flex:0 0 auto;padding:4px 9px;font-size:12px">تراجع</button></div>`;
       });
@@ -4089,7 +4089,7 @@ ${gMove ? `<div style="margin-top:8px;background:rgba(255,255,255,.12);border-ra
     </div>` : ''}
     ${lastAuto ? `<div style="margin-top:8px;background:rgba(255,255,255,.12);border-radius:12px;padding:8px 10px">
       <div style="font-size:12.5px;line-height:1.7">${lastAutoLoanDeltaP < 0 ? `رجع <b>${fmtExact(Math.abs(lastAutoLoanDeltaP))}</b> ج.م لمدخراتك` : lastAutoLoanDeltaP > 0 ? `اتحوّل <b>${fmtExact(lastAutoLoanDeltaP)}</b> ج.م من مدخراتك عشان تغطّي اللي صرفته` : (lastAuto.kind === 'debt_repay' ? `اتسدّد <b>${fmtExact(lastAutoP)}</b> من دينك لحد تاني` : lastAuto.kind === 'debt_out' ? `اتسجّل دين خارجي <b>${fmtExact(lastAutoP)}</b>` : `اتعدّلت مدخراتك بـ <b>${fmtExact(lastAutoP)}</b>`)}${lastAuto.date ? ' · ' + dl(lastAuto.date) : ''}</div>
-      <button type="button" class="btn-sec" id="savAutoLink" style="margin-top:6px;padding:4px 10px;font-size:12px">شوف الحركات في السجل</button>
+      <button type="button" class="btn-sec" id="savAutoLink" style="margin-top:6px;padding:4px 10px;font-size:12px">شوف الحركات في القايمة</button>
     </div>` : ''}
     ${t.unpriced ? `<div class="mut" style="margin-top:8px;color:#fff;opacity:.9">⚠️ ${t.unpriced} حيازة من غير سعر — مش محسوبة فوق.</div>` : ''}
   </div>`;
@@ -7577,12 +7577,12 @@ document.addEventListener('click', async e => {
     // الرسالة بتقول اللي حصل فعلًا، مش اللي كان المفروض يحصل
     let msg = '', kind = 'ok';
     if (del.ok) {
-      msg = 'اتلغى الدفع: المصروف اتمسح من السجل، والبند رجع «مطلوب منك»';
+      msg = 'اتلغى الدفع: المصروف اتمسح من القايمة، والبند رجع «مطلوب منك»';
     } else if (del.reason === 'missing') {
       msg = 'العلامة اتشالت والبند رجع «مطلوب منك». المصروف كان متمسوح قبل كده فمفيش حاجة تمسحها';
     } else if (del.reason === 'edited') {
       kind = 'err';
-      msg = 'العلامة اتشالت، بس المصروف سيبته زي ما هو لأنه اتعدل بإيدك (بقى ' + fmtExact(del.amountP) + ') — امسحه من السجل لو مش صح';
+      msg = 'العلامة اتشالت، بس المصروف سيبته زي ما هو لأنه اتعدل بإيدك (بقى ' + fmtExact(del.amountP) + ') — امسحه من القايمة لو مش صح';
     } else if (del.reason === 'no_tx') {
       msg = 'العلامة اتشالت والبند رجع «مطلوب منك». البند ده اتعلّم من نسخة قديمة ومفيش مصروف مربوط بيه';
     } else {
@@ -7707,7 +7707,7 @@ document.addEventListener('click', async e => {
   }
   else if (d.delDebt) {
     const removed = await deleteDebtWithMoves(fam, d.delDebt);
-    toast(removed ? ('اتمسح الدين و' + removed + ' حركة مرتبطة بيه من السجل') : 'اتمسح الدين', 'ok');
+    toast(removed ? ('اتمسح الدين و' + removed + ' حركة مرتبطة بيه من القايمة') : 'اتمسح الدين', 'ok');
   }
   else if (b.id === 'addGoalBtn') {
     const title = $('#g-title').value.trim(), targetP = toPiasters(numVal('#g-target'));
