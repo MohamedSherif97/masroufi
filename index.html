@@ -2414,7 +2414,10 @@ function vSum(fam, p, P, items) {
   const soonRec = recurringSoon(fam).filter(r => r.nextDueDate > today());
   if (soonRec.length) {
     const names = soonRec.slice(0, 3).map(r => '«' + esc(r.title) + '» ' + dl(r.nextDueDate)).join(' · ');
-    h += `<div class="alert-banner">⏰ قرب ميعاد: ${names}${soonRec.length > 3 ? ' وغيرها' : ''}.${notifPermissionBlocked() ? ' الإشعارات مقفولة على الموبايل، فالتنبيه بيظهر هنا جوّه التطبيق — افتح «التخطيط» ← «المتكرر».' : ' هنبعتلك إشعار قبل الميعاد بيومين.'}</div>`;
+    // البانر ده هو نفسه التنبيه — فمينفعش يوعد بإشعار جاي. بنقول باقي كام يوم على أقرب ميعاد.
+    const nearest = soonRec.reduce((a, r) => (!a || r.nextDueDate < a.nextDueDate) ? r : a, null);
+    const soonLeft = Math.max(1, Math.round((Date.parse(nearest.nextDueDate + 'T00:00:00Z') - Date.parse(today() + 'T00:00:00Z')) / 86400000));
+    h += `<div class="alert-banner">⏰ قرب ميعاد: ${names}${soonRec.length > 3 ? ' وغيرها' : ''}.${notifPermissionBlocked() ? ' الإشعارات مقفولة على الموبايل، فالتنبيه بيظهر هنا جوّه التطبيق — افتح «التخطيط» ← «المتكرر».' : ' باقي ' + daysCountAr(soonLeft) + ' على أقرب ميعاد.'}</div>`;
   }
   if (state.mode === 'cloud') {
     const dLeft = subDaysLeft();
