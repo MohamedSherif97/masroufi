@@ -592,13 +592,14 @@ function daysCountAr(n) {
 function numVal(sel) {
   const el = typeof sel === 'string' ? $(sel) : sel;
   if (!el) return NaN;
-  const v = parseFloat(String(el.value).replace(/[,\s]/g, ''));
+  const v = parseFloat(arToLatinDigits(String(el.value)).replace(/[,\s]/g, ''));
   return Number.isFinite(v) ? v : NaN;
 }
 function moneyLive(raw) {
   // السالب بيفضل ظاهر عشان يترفض برسالة واضحة، مش يتحول لرقم موجب في صمت
-  const neg = String(raw == null ? '' : raw).indexOf('-') >= 0;
-  const s = String(raw == null ? '' : raw).replace(/[^\d.]/g, '');
+  const src = arToLatinDigits(String(raw == null ? '' : raw));
+  const neg = src.indexOf('-') >= 0;
+  const s = src.replace(/[^\d.]/g, '');
   if (!s) return neg ? '-' : '';
   const parts = s.split('.');
   const ip = parts[0].replace(/^0+(?=\d)/, '');
