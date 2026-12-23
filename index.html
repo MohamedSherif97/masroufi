@@ -4651,7 +4651,7 @@ function vSubCard(fam) {
     ${!active && s && s.status === 'subscribed' && s.paidUntil ? `<div class="mut" style="margin-top:-2px">الاشتراك كان لحد ${esc(dl(String(s.paidUntil).slice(0, 10)))}</div>` : ''}
     <div class="li"><span class="sp">السعر</span><b>${subPriceTxt()}</b></div>
     <div class="mut" style="margin:2px 0 0">السعر ده بيغطي العائلة كلها — أي حد فيها بيدخل بنفس الاشتراك. وأول ${num(SUB_TRIAL_DAYS, 0)} يوم مجانًا.</div>
-    <div class="mut" style="margin:4px 0 0">الاسترداد خلال ٢٤ ساعة من الدفع.</div>
+    <div class="mut" style="margin:4px 0 0">الاسترداد خلال 24 ساعة من الدفع.</div>
     ${!active ? `<div class="alert-banner danger" style="margin-top:8px">${subLockKind() === 'sub' ? 'اشتراكك خلص — بياناتك كلها موجودة وتقدر تقرأها وتصدّرها، بس مش هتقدر تضيف أو تعدّل لحد ما تجدد.' : 'التجربة خلصت — تقدر تقرأ بياناتك وتصدّرها، بس مش هتقدر تضيف أو تعدّل لحد ما تشترك.'}</div>` : ''}
     <div class="mut" style="margin:10px 0 4px;font-weight:700">ادفع على أي رقم من دول</div>
     ${pay('إنستا باي', '01211464380')}${pay('أورنج كاش', '01211464380')}${pay('فودافون كاش', '01061059815')}
