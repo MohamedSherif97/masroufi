@@ -523,7 +523,7 @@ nav button.has-alert .ndot{display:block;background:var(--r)}
 
     <label for="f-mem" id="f-mem-label">مين اللي صرف</label>
     <select id="f-mem"></select>
-    <label for="f-date">التاريخ (يوم/شهر/سنة)</label>
+    <label for="f-date">التاريخ</label>
     <input id="f-date" type="date">
     <label for="f-note">ملاحظة (اختياري)</label>
     <input id="f-note" maxlength="120" placeholder="مثلاً: فاتورة الكهربا">
@@ -6576,7 +6576,7 @@ document.addEventListener('change', async e => {
 function checkTxDate(v) {
   if (!v) return { ok: true, date: today() };
   const t = String(v).trim();
-  if (!/^\d{4}-\d{2}-\d{2}$/.test(t)) return { ok: false, msg: 'التاريخ مش مظبوط — اختاره من التقويم تاني (يوم/شهر/سنة)' };
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(t)) return { ok: false, msg: 'التاريخ مش مظبوط — اختاره من التقويم تاني' };
   const [y, m, d] = t.split('-').map(Number);
   const dt = new Date(Date.UTC(y, m - 1, d, 12));
   if (dt.getUTCFullYear() !== y || dt.getUTCMonth() !== m - 1 || dt.getUTCDate() !== d || y < 1900 || y > 2200)
