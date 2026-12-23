@@ -272,6 +272,8 @@ header select{width:auto;max-width:230px;font-size:13px;padding:8px 12px;font-we
 .hero-carry{font-size:12.5px;margin-top:4px;opacity:.95;font-weight:600}
 .hero-verdict{font-size:14px;font-weight:800;margin-top:4px;opacity:.97}
 .hero-more{margin-top:10px;background:rgba(255,255,255,.12);border-radius:14px;padding:8px 12px}
+details>summary{min-height:44px;display:flex;align-items:center;gap:6px;flex-wrap:wrap;box-sizing:border-box}
+details>summary>.sp{margin-inline-start:auto}
 .hero-more summary{cursor:pointer;font-size:12.5px;font-weight:700;opacity:.95;list-style:none}
 .hero-more summary::after{content:'▾';margin-inline-start:6px;font-size:11px;opacity:.9}
 .hero-more[open] summary::after{content:'▴'}
@@ -707,6 +709,7 @@ const defaultLocalState = () => ({
 let state = defaultLocalState();
 let setupDraftMembers = [];
 let setupDraftFam = '';   // اسم العائلة المكتوب بيفضل موجود لما تضيف فرد
+let setupDraftOwner = null;   // اسم صاحب العائلة المكتوب بيفضل موجود لما تضيف أو تشيل فرد
 let editingMemberId = null;
 let tab = 'sum', planSub = 'budgets', moreSub = 'reports', reportMode = 'period', repPi = null, authMode = 'login';
 // الشاشة اللي في الـ hash (بعد ريفريش أو رجوع) بتتفتح زي ما هي من أول رسم
@@ -1705,7 +1708,7 @@ function smartBounds(scope, fam) {
   }
   if (scope === 'month') return [first,addMonthsUTC(first,1)];
   if (scope === 'prevMonth') return [addMonthsUTC(first,-1),first];
-  if (scope === 'period') { const p=periods(fam)[0]; return [p.f,p.t,p.l]; }
+  if (scope === 'period') { const p=periods(fam)[pi] || periods(fam)[0]; return [p.f,p.t,p.l]; }
   return [null,null];
 }
 function smartAmount(p) { return fromPiasters(p).toLocaleString('en-US',{maximumFractionDigits:2}) + ' ج.م'; }
@@ -1715,7 +1718,7 @@ function runSmartArabicSearch(fam, query) {
   const text = ' ' + cleanVoiceWords(q) + ' ';
   const has = list => list.some(term => hasVoicePhrase(text,term));
   const scopes = SMART_SCOPES.filter(s => has(s.terms));
-  const scope = scopes[0] || SMART_SCOPES.at(-1);
+  const scope = scopes[0] || SMART_SCOPES.find(s=>s.key==='period') || SMART_SCOPES.at(-1);
   const [start,end,periodName] = smartBounds(scope.key,fam);
   const scopeLabel = periodName || scope.label;
   const options = fam.cats.filter(c => !c.archived).map(c => c.name);
@@ -1983,7 +1986,7 @@ function vOfflineEmpty() {
 function setupNewFamilyForm(defaultOwnerName) {
   return `
     <label for="setup-owner">اسمك إنت</label>
-    <input id="setup-owner" value="${esc(defaultOwnerName)}" placeholder="مثلاً: محمد">
+    <input id="setup-owner" value="${esc(setupDraftOwner === null ? defaultOwnerName : setupDraftOwner)}" placeholder="مثلاً: محمد">
 
     <label for="setup-fam">اسم العائلة أو البيت</label>
     <input id="setup-fam" placeholder="مثلاً: بيتنا أو عائلة محمد" value="${esc(setupDraftFam)}">
@@ -6930,10 +6933,14 @@ document.addEventListener('click', async e => {
   else if (b.id === 'setupAddMemBtn') {
     const v = $('#setup-mem-inp').value.trim();
     const famNow = $('#setup-fam'); if (famNow) setupDraftFam = famNow.value;
+    const ownNow = $('#setup-owner'); if (ownNow) setupDraftOwner = ownNow.value;
     if (v && !setupDraftMembers.includes(v)) { setupDraftMembers.push(v); render(false); toast('«' + v + '» اتضافت للعائلة', 'ok'); }
     else render(false);
   }
-  else if (d.delDraft !== undefined) { setupDraftMembers.splice(+d.delDraft, 1); render(false); }
+  else if (d.delDraft !== undefined) {
+    const ownNow = $('#setup-owner'); if (ownNow) setupDraftOwner = ownNow.value;
+    const famNow = $('#setup-fam'); if (famNow) setupDraftFam = famNow.value;
+    setupDraftMembers.splice(+d.delDraft, 1); render(false); }
   else if (b.id === 'finishSetupBtn') {
     const ownerName = $('#setup-owner').value.trim();
     setupDraftFam = $('#setup-fam').value;
@@ -6956,6 +6963,7 @@ document.addEventListener('click', async e => {
       }
       setupDraftMembers = [];
       setupDraftFam = '';
+      setupDraftOwner = null;
       await syncFromSupabase();
       saveCache();
     } else {
@@ -6966,6 +6974,7 @@ document.addEventListener('click', async e => {
       state.setupDone = true;
       setupDraftMembers = [];
       setupDraftFam = '';
+      setupDraftOwner = null;
       saveCache(); render(false);
     }
     toast('أهلاً بك يا ' + ownerName + '!', 'ok');
