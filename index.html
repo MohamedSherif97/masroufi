@@ -366,6 +366,7 @@ label{display:block;font-size:12px;color:var(--mut);margin:10px 0 4px;font-weigh
 .badge{font-size:11px;font-weight:700;padding:2px 8px;border-radius:999px;background:var(--bg);border:1px solid var(--line)}
 .badge.owner{background:rgba(79,70,229,.12);color:var(--ac);border-color:rgba(79,70,229,.25)}
 .badge.pend{background:var(--ws);color:var(--w);border-color:transparent}
+.badge.late{background:rgba(220,38,38,.14);color:var(--r);border-color:rgba(220,38,38,.32);margin-inline-start:6px}
 .empty{text-align:center;color:var(--mut);padding:26px 12px;font-size:14px;line-height:1.7}
 .note{background:var(--bg);border:1px solid var(--line);border-radius:14px;padding:12px 14px;font-size:12.5px;color:var(--mut);line-height:1.7}
 .chk{display:flex;align-items:center;gap:8px;margin-top:10px;font-size:13.5px;cursor:pointer}
@@ -1496,6 +1497,13 @@ function savingsPriceOld() {
 function notifPermissionBlocked() {
   return !('Notification' in window) || Notification.permission !== 'granted';
 }
+// الفرق بين «مقفولة» و«لسه ما اتسألناش» — الرسالة لازم تقول الحقيقة عن حالة الموبايل
+function notifPermissionState() {
+  if (!('Notification' in window)) return 'unsupported';
+  if (Notification.permission === 'granted') return 'granted';
+  if (Notification.permission === 'denied') return 'denied';
+  return 'default';
+}
 function recurringSoon(fam) {
   if (!fam) return [];
   const cutoff = addDaysUTC(today(), REC_REMINDER_DAYS);
@@ -2417,7 +2425,13 @@ function vSum(fam, p, P, items) {
     // البانر ده هو نفسه التنبيه — فمينفعش يوعد بإشعار جاي. بنقول باقي كام يوم على أقرب ميعاد.
     const nearest = soonRec.reduce((a, r) => (!a || r.nextDueDate < a.nextDueDate) ? r : a, null);
     const soonLeft = Math.max(1, Math.round((Date.parse(nearest.nextDueDate + 'T00:00:00Z') - Date.parse(today() + 'T00:00:00Z')) / 86400000));
-    h += `<div class="alert-banner">⏰ قرب ميعاد: ${names}${soonRec.length > 3 ? ' وغيرها' : ''}.${notifPermissionBlocked() ? ' الإشعارات مقفولة على الموبايل، فالتنبيه بيظهر هنا جوّه التطبيق — افتح «التخطيط» ← «المتكرر».' : ' باقي ' + daysCountAr(soonLeft) + ' على أقرب ميعاد.'}</div>`;
+    const nps = notifPermissionState();
+    // «لسه ما اتسألناش» ≠ «مقفولة»: في الأولى الزرار بينفع فعلًا، في التانية مفيش زرار لأنه ميت
+    const notifTail = nps === 'denied'
+      ? ' الإشعارات مقفولة — فعّلها من إعدادات الموقع في المتصفح، والتنبيه بيظهر هنا جوّه التطبيق — افتح «التخطيط» ← «المتكرر».'
+      : nps === 'default' ? ' الإشعارات لسه مش متفعلة.' : '';
+    const notifBtn = nps === 'default' ? '<button type="button" class="btn-ok" id="notifAskBtn" style="flex:0 0 auto">فعّل الإشعارات</button>' : '';
+    h += `<div class="alert-banner">⏰ قرب ميعاد: ${names}${soonRec.length > 3 ? ' وغيرها' : ''}. باقي ${daysCountAr(soonLeft)} على أقرب ميعاد.${notifTail}${notifBtn}</div>`;
   }
   if (state.mode === 'cloud') {
     const dLeft = subDaysLeft();
@@ -2620,7 +2634,14 @@ function vDebtsCard(fam) {
     const why = d.reason === 'item' && d.item ? d.item : 'فلوس';
     const inst = Number(d.instalP) || 0;
     const due = d.dueDate || '';
-    return `<div class="li" style="align-items:flex-start;gap:8px;padding:8px 0"><span class="sp"><b>${esc(d.person || '—')}</b><div class="mut">${esc(why)}${inst ? ' · القسط ' + fmtExact(inst) : ''}${due ? ' · الجاي ' + dl(due) : ''}</div>${d.note ? `<div class="mut" style="margin-top:2px">📝 ${esc(d.note)}</div>` : ''}</span><b style="color:var(--${d.direction === 'lent' ? 'g' : 'r'})">${fmtExact(rem)}</b></div>`;
+    // «الجاي» على تاريخ عدّى كلام غلط عن فلوسه — بنقول اللي حصل فعلًا وكام يوم
+    const dueLeft = due ? Math.round((Date.parse(due + 'T00:00:00Z') - Date.parse(today() + 'T00:00:00Z')) / 86400000) : null;
+    const dueTxt = dueLeft === null ? ''
+      : dueLeft > 0 ? ' · باقي ' + daysCountAr(dueLeft) + ' · ' + dl(due)
+      : dueLeft === 0 ? ' · مستحق النهاردة · ' + dl(due)
+      : ' · متأخر ' + daysCountAr(-dueLeft) + ' · ' + dl(due);
+    const lateBadge = (dueLeft !== null && dueLeft < 0) ? '<span class="badge late">متأخر</span>' : '';
+    return `<div class="li" style="align-items:flex-start;gap:8px;padding:8px 0"><span class="sp"><b>${esc(d.person || '—')}${lateBadge}</b><div class="mut">${esc(why)}${inst ? ' · القسط ' + fmtExact(inst) : ''}${dueTxt}</div>${d.note ? `<div class="mut" style="margin-top:2px">📝 ${esc(d.note)}</div>` : ''}</span><b style="color:var(--${d.direction === 'lent' ? 'g' : 'r'})">${fmtExact(rem)}</b></div>`;
   };
   let h = `<div class="card"><h2>🤝 السلف والديون</h2>`;
   if (lent.length) { const tl = lent.reduce((a, d) => a + debtRemaining(d), 0); h += `<div class="mut" style="font-weight:700;margin:2px 0 4px">ليك عند الناس · ${fmtExact(tl)}</div>` + lent.map(row).join(''); }
@@ -2734,13 +2755,15 @@ function savingsEgAgeMs() {
   const eg = p && p.eg;
   return eg && eg.fetchedAt ? (Date.now() - eg.fetchedAt) : Infinity;
 }
+// العربي بيفرق بين 1 و2 و3-10 و11+ — «قبل 3 ساعة» غلط، الصح «قبل 3 ساعات»
+const arCount = (n, one, two, few, many) => n === 1 ? one : n === 2 ? two : (n >= 3 && n <= 10) ? n + ' ' + few : n + ' ' + many;
 function savingsAgo(ts) {
   if (!ts) return 'مش معروف';
   const m = Math.floor((Date.now() - ts) / 60000);
   if (m < 1) return 'دلوقتي';
-  if (m < 60) return 'قبل ' + m + ' دقيقة';
+  if (m < 60) return 'قبل ' + arCount(m, 'دقيقة', 'دقيقتين', 'دقائق', 'دقيقة');
   const h = Math.floor(m / 60);
-  if (h < 24) return 'قبل ' + h + ' ساعة';
+  if (h < 24) return 'قبل ' + arCount(h, 'ساعة', 'ساعتين', 'ساعات', 'ساعة');
   return 'من كام يوم';   // مفيش عدّاد أيام ظاهر (طلب محمد)
 }
 function savingsQuotedText(p) {
@@ -3203,7 +3226,8 @@ function savingsAlertCard(fam) {
     return h;
   }
   if (a.target) h += `<div class="li"><span class="sp">${dirLbl}</span><b>${fmtExact(toPiasters(a.target))}</b></div>`;
-  if (a.firedAt && !legacy) h += `<div class="mut">آخر تنبيه ${esc(savingsAgo(new Date(a.firedAt).getTime()))}</div>`;
+  // التنبيه اللي اتنبّه لازم يبان على الشاشة نفسها، مش سطر «آخر تنبيه» صغير
+  if (a.firedAt && !legacy) h += `<div class="note" style="margin:8px 0 0">حصل التنبيه: سعر جرام 21 بقى ${a.firedValue != null ? fmtExact(toPiasters(a.firedValue)) : 'عند حدك'} — ${a.dir === 'above' ? 'وصل أو زاد عن' : 'وصل أو قل عن'} حدك ${fmtExact(toPiasters(a.target))}. ${esc(savingsAgo(new Date(a.firedAt).getTime()))}</div>`;
   h += `<div class="row" style="margin-top:8px;gap:6px"><button type="button" class="btn-sec" id="savAlertOpen" style="flex:1">تعديل</button><button type="button" class="btn-sec" id="savAlertClear" style="flex:1">مسح</button></div></div>`;
   return h;
 }
@@ -7119,6 +7143,7 @@ document.addEventListener('click', async e => {
       saveCache(); render(false);
     }
   }
+  else if (b.id === 'notifAskBtn') { askNotificationPermission(); render(false); }
   else if (b.id === 'smartQBtn') { smartAnswer = runSmartArabicSearch(fam, $('#smartQInp')?.value); render(false); }
   else if (b.id === 'exportCsvBtn') { const P = periods(fam); exportCSV(reportMode === 'period' ? itemsInPeriod(fam, P[repPi == null ? pi : repPi]) : fam.tx.filter(t => !t.deletedAt)); }
   else if (b.id === 'exportPdfBtn') window.print();
