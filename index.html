@@ -830,7 +830,7 @@ const ADMIN_WA = '201211464380';
 const SUB_PRICE_P = 5000;
 const SUB_TRIAL_DAYS = 14;
 // رقم الإصدار الظاهر في الإعدادات — بيتغير مع كل نشرة (قاعدة محمد: الإصدار لازم يبان في الشاشة)
-const APP_VERSION = 'v224';
+const APP_VERSION = 'v225';
 // تنبيهات الميزانية مقفولة مؤقتًا بقرار ٢٢ ديسمبر ٢٠٢٦: أرقامها مضخمة لحد ما مشكلة
 // الفترات تتظبط (كل التاريخ بيتحسب على إنه الشهر الحالي). الرجوع بسطر واحد: خليها true.
 const BUDGET_ALERTS = false;
@@ -870,7 +870,7 @@ function readOnlyNow() { return state.mode === 'cloud' && !!subRow() && !subActi
 const WRITE_BTN_IDS = new Set([
   'save', 'saveFamNameBtn', 'addBudgetBtn', 'addDebtBtn', 'addGoalBtn', 'addRecBtn', 'planAdoptBtn', 'planSaveBtn',
   'savCashSet', 'savCashYes', 'savCashUndo', 'savAddHolding', 'savAlertSave', 'savAlertClear', 'savManualPrice',
-  'zakatNisabSave', 'admGenCode', 'copyInvBtn', 'voiceSave', 'importApplyBtn', 'setupAddMemBtn', 'finishSetupBtn', 'obJoinFamBtn'
+  'zakatNisabSave', 'admGenCode', 'copyInvBtn', 'voiceSave', 'vd-save', 'importApplyBtn', 'setupAddMemBtn', 'finishSetupBtn', 'obJoinFamBtn'
 ]);
 // نفس الحاجة للأزرار اللي بتشتغل بـ data-*
 const WRITE_DATA_KEYS = [
@@ -5046,7 +5046,7 @@ function renderInner(preserveInput) {
   if (planBtn) planBtn.classList.toggle('has-rec', showApp && (dueRecurring(activeFamily()).length > 0 || recurringSoon(activeFamily()).length > 0));
 
   if (preserveInput && document.activeElement && document.activeElement.closest('#view')) return;
-  $('#view').innerHTML = readOnlyBanner() + subReqBanner() + (voiceItems && voiceItems.length && activeFamily().id === voiceFamilyId ? voiceCardHtml() : '') + (tab === 'sum' ? vSum(fam, p, P, items) : tab === 'log' ? vLog(fam, items) : tab === 'plan' ? vPlan(fam, items) : vMore(fam, p, P, items));
+  $('#view').innerHTML = readOnlyBanner() + subReqBanner() + (voiceDebt ? voiceDebtCardHtml() : '') + (voiceItems && voiceItems.length && activeFamily().id === voiceFamilyId ? voiceCardHtml() : '') + (tab === 'sum' ? vSum(fam, p, P, items) : tab === 'log' ? vLog(fam, items) : tab === 'plan' ? vPlan(fam, items) : vMore(fam, p, P, items));
   bindDynamicInputs();
 }
 
@@ -5250,6 +5250,7 @@ const VOICE_CLIENT_TIMEOUT_MS = 10000;
 const VOICE_ONE_OFF = '__voice_one_off__';
 let editVoiceNames = null;
 let voiceDraft = null;
+let voiceDebt = null;   // دين اتقال بالكلام ومستني تأكيد قبل الحفظ
 const VOICE_AI_LABELS = new Map([
   ['البيت', ['صيانة', 'أكل وشرب', 'إيجار', 'أخرى']],
   ['المواصلات', ['بنزين', 'مواصلات الشغل', 'صيانة العربية', 'أخرى']],
@@ -5280,7 +5281,7 @@ const NUM_TENS = {عشرين:20, تلاتين:30, ثلاثين:30, اربعين:
 const NUM_HUNDREDS = {ميه:100, مايه:100, مئه:100, مائه:100, ميتين:200, مئتين:200, ميتان:200, تلتميه:300, تلتمائه:300, تلاتميه:300, اربعميه:400, خمسميه:500, خمسمائه:500,
   ستميه:600, سبعميه:700, تمنميه:800, تسعميه:900};
 const NUM_THOUSANDS = {الف:1000, الاف:1000, تلاف:1000, الالف:1000, الفين:2000};
-const NUM_WORDS = {...NUM_UNITS, ...NUM_TENS, ...NUM_HUNDREDS, ...NUM_THOUSANDS};
+const NUM_WORDS = {...NUM_UNITS, ...NUM_TENS, ...NUM_HUNDREDS, ...NUM_THOUSANDS, 'جنيهين':2, 'جنيهان':2};
 const DIGIT_AMOUNT = /[0-9]+(?:[.,][0-9]+)*/;
 const amountStart = (word = '') => /^\d/.test(word) || Object.hasOwn(NUM_WORDS, word);
 const VOICE_CURRENCY = new Set(['جنيه','جنيهات','جنيها','ج','egp']);
@@ -5412,6 +5413,195 @@ function parseSpokenItems(rawText, fam) {
     const date = own === undefined ? sentenceDate : own;
     return {amountP:amount>0?toPiasters(amount):0, catId:hit?.catId || '', subName, seg, note:note.slice(0,120), date, confident:!!(amount>0 && hit && subName)};
   });
+}
+// ===== الدين من الكلام =====
+// «بتاع الفلافل عايز مني اتنين جنيه» و«بتاع الفلافل ليه عندي اتنين جنيه» = دين عليّا.
+// «محمد عليه لي خمسين جنيه» = دين ليّا عند محمد. الاتجاهين عكس بعض، فمفيش تخمين هنا:
+// كل صيغة معروفة لها اتجاه واحد، واللي فيها الاتنين (أو صيغة مش معروفة خالص) بنسأله قبل الحفظ.
+const DEBT_I_OWE = 'borrowed';    // دين عليّا أنا
+const DEBT_THEY_OWE = 'lent';     // دين ليّا عند حد
+const DEBT_ASKERS = ['عايز','عاوز','عايزه','عاوزه','عايزين','عاوزين','طالب','بيطلب','محتاج','محتاجه','بياخد'];
+const DEBT_LEAD_WORDS = /^(?:و|بس|كمان|يعني|طيب|انا|انما|هو|هي|من|ل|على|عليا|عند|عندي|عنده|عندها|عندهم|عليه|لي|ليا|دين|دينه|سلفه|سلفة|باقي|ناقص|فلوس)(?=\s|$)/u;
+function debtTrim(s) {
+  return String(s || '').replace(/\s+/g, ' ').replace(/^[\s،,؛;.!؟?«»"']+|[\s،,؛;.!؟?«»"']+$/g, '').trim();
+}
+function debtClean(s) {
+  let out = debtTrim(s);
+  for (let i = 0; i < 3; i++) {
+    const next = debtTrim(out.replace(DEBT_LEAD_WORDS, ''));
+    if (next === out) break;
+    out = next;
+  }
+  // «لبتاع الفلافل» ← «بتاع الفلافل»: ل الملتصقة في أول الاسم
+  const first = out.split(' ')[0] || '';
+  if (first.length > 2 && first[0] === 'ل' && !NUM_WORDS[first.slice(1)] && !VOICE_CURRENCY.has(first.slice(1))) out = out.slice(1);
+  return out;
+}
+// بيرجّع {direction, person, amountP, note, date, sentence} أو null لو الجملة مش عن دين
+function detectDebt(rawText, fam) {
+  const txt = String(rawText || '');
+  if (!txt.trim()) return null;
+  const toks = voiceTokens(txt);
+  // «وعليه لي» = «عليه لي»: بنشيل «و» الابتدائية قبل ما ندوّر على الصيغة
+  const keys = toks.map(t => t.key).map(k => (k.length > 2 && k[0] === 'و' ? k.slice(1) : k));
+  const has = w => keys.includes(w);
+  const hasAny = (...ws) => ws.some(w => keys.includes(w));
+  const startsWith = p => keys.findIndex(k => k.startsWith(p));
+  const marks = new Set();
+  const mark = i => { if (i >= 0) marks.add(i); };
+  const iOwe = [], theyOwe = [];
+
+  // ===== دين عليّا: هو اللي بيطلب مني، أو ليه عندي، أو عليّا ليه =====
+  const asker = DEBT_ASKERS.find(w => has(w));
+  if (asker && has('مني')) { iOwe.push('عايز مني'); mark(keys.indexOf(asker)); mark(keys.indexOf('مني')); }
+  if (has('ليه') && has('عندي')) { iOwe.push('ليه عندي'); mark(keys.indexOf('ليه')); mark(keys.indexOf('عندي')); }
+  if (has('عليا')) { iOwe.push('عليا'); mark(keys.indexOf('عليا')); }
+  if (startsWith('استلف') >= 0) {
+    const i = startsWith('استلف');
+    if (has('مني')) { theyOwe.push('استلف مني'); mark(i); mark(keys.indexOf('مني')); }
+    else if (has('من')) { iOwe.push('استلفت من'); mark(i); mark(keys.indexOf('من')); }
+    else { iOwe.push('استلفت'); mark(i); }
+  }
+  if (has('سلفني')) { iOwe.push('سلفني'); mark(keys.indexOf('سلفني')); }
+  if (has('سلفت')) {
+    if (has('من')) { iOwe.push('سلفت من'); mark(keys.indexOf('سلفت')); mark(keys.indexOf('من')); }
+    else { theyOwe.push('سلفت'); mark(keys.indexOf('سلفت')); }
+  }
+  if (has('من') && (has('خدت') || has('اخدت'))) { iOwe.push('خدت من'); mark(Math.max(keys.indexOf('خدت'), keys.indexOf('اخدت'))); mark(keys.indexOf('من')); }
+  if (has('مديون')) {
+    if (hasAny('لي','ليا','مني')) theyOwe.push('مديون لي'); else iOwe.push('مديون');
+    mark(keys.indexOf('مديون'));
+  }
+
+  // ===== دين ليّا: هو اللي عليه، أو استلف مني، أو سلفته =====
+  const onHim = startsWith('عليه');
+  if (onHim >= 0) { theyOwe.push('عليه'); mark(onHim); }
+  if (has('مني') && hasAny('واخد','خد','اخد') && !has('خدت') && !has('اخدت')) {
+    theyOwe.push('واخد مني'); mark(Math.max(keys.indexOf('واخد'), keys.indexOf('خد'), keys.indexOf('اخد'))); mark(keys.indexOf('مني'));
+  }
+  if (has('ليا') && hasAny('عند','عنده','عندها')) { theyOwe.push('ليا عند'); mark(keys.indexOf('ليا')); }
+
+  // بنقرا المبلغ من غير حماية أسماء الأقسام: «مية» هنا رقم مش بند «ميه»
+  const amtSeg = splitSpokenSegments(txt, {cats: []}).find(part => part.amount > 0) || null;
+  if (!iOwe.length && !theyOwe.length) {
+    // صيغة مش معروفة: بنسأل بس لو الجملة شكلها دين فعلاً (دين/سلفة/باقي + شخص + مبلغ)
+    const debtish = hasAny('دين','دينه','سلفه','سلفة','مديون','حساب','باقي','قسط');
+    const personish = hasAny('مني','عندي','عليه','ليا','عنده','عندها','عليا');
+    if (!(debtish && personish && amtSeg)) return null;
+  }
+  // الاتنين مع بعض؟ مش بنختار اتجاه من دماغنا
+  const direction = iOwe.length && !theyOwe.length ? DEBT_I_OWE : (theyOwe.length && !iOwe.length ? DEBT_THEY_OWE : null);
+
+  // splitSpokenSegments بيرجّع نص المقطع مش مكانه، فبنجيب مكانه من الجملة نفسها
+  const amtStart = amtSeg ? Math.max(0, txt.indexOf(amtSeg.seg)) : txt.length;
+  const markIdx = [...marks].sort((a, b) => a - b);
+  const firstIdx = markIdx.length ? markIdx[0] : -1;
+  const lastIdx = markIdx.length ? markIdx[markIdx.length - 1] : -1;
+  let before = firstIdx >= 0 ? txt.slice(0, toks[firstIdx].start) : txt.slice(0, amtStart);
+  const afterEnd = (amtSeg && lastIdx >= 0 && amtStart > toks[lastIdx].end) ? amtStart : txt.length;
+  const after = lastIdx >= 0 ? txt.slice(toks[lastIdx].end, afterEnd) : '';
+  if (amtSeg && firstIdx >= 0 && amtStart < toks[firstIdx].start) before = '';   // المبلغ قبل الفعل
+  let person = debtClean(before);
+  let extra = '';
+  const rel = person.split(/\s+(?:اللي|اللى)\s+/u);
+  if (rel.length > 1) { person = debtTrim(rel[0]); extra = debtTrim(rel.slice(1).join(' ')); }
+  const tail = debtClean(after);
+  if (!person) person = tail;
+  else if (tail && !extra) extra = tail;
+  const said = spokenDate(txt);
+  return {
+    direction,
+    person: person.slice(0, 60),
+    amountP: amtSeg ? toPiasters(amtSeg.amount) : 0,
+    note: (extra || debtTrim(txt)).slice(0, 200),
+    date: (said === undefined || said === null) ? today() : said,
+    sentence: debtTrim(txt).slice(0, 200),
+    why: iOwe.concat(theyOwe),
+  };
+}
+function captureDebtCard() {
+  if (!voiceDebt) return;
+  const p = document.getElementById('vd-person'), a = document.getElementById('vd-amt'),
+    n = document.getElementById('vd-note'), dt = document.getElementById('vd-date');
+  if (p) voiceDebt.person = p.value.trim().slice(0, 60);
+  if (a) voiceDebt.amountP = toPiasters(numVal('#vd-amt'));
+  if (n) voiceDebt.note = n.value.trim().slice(0, 200);
+  if (dt && dt.value) voiceDebt.date = dt.value;
+}
+function voiceDebtCardHtml() {
+  const d = voiceDebt;
+  if (!d) return '';
+  const pick = (val, label, sub) => {
+    const on = d.direction === val;
+    return `<button type="button" data-ddebt="${val}" style="flex:1;text-align:right;padding:10px;border-radius:10px;border:${on ? '2px solid var(--ac)' : '1px solid var(--line)'};background:transparent;color:inherit;font:inherit;font-weight:${on ? '800' : '400'}">${on ? '✓ ' : ''}${label}<div class="mut" style="font-weight:400;font-size:12px;margin-top:2px">${sub}</div></button>`;
+  };
+  const head = d.direction === DEBT_I_OWE ? 'دين <b style="color:var(--r)">عليك</b> — انت اللي هتدفع'
+    : d.direction === DEBT_THEY_OWE ? 'دين <b style="color:var(--g)">ليك</b> — هو اللي هيدفعلك'
+    : 'مش عارف مين اللي عليه الدين — اختار تحت';
+  return `<div class="card" id="voiceDebt" tabindex="-1" style="border:2px solid var(--ac)"><h2>فهمت إن ده دين — راجعه</h2><div class="mut" style="margin-bottom:8px">«${esc(d.sentence)}»</div><div style="font-size:15px;line-height:1.8;margin-bottom:8px">${head}</div><div class="row" style="gap:6px;margin-bottom:10px">${pick(DEBT_I_OWE, 'عليّا أنا', 'أنا اللي هدفع')}${pick(DEBT_THEY_OWE, 'ليّا عند حد', 'هو اللي هيدفعلي')}</div><label for="vd-person">مين صاحب الدين</label><input id="vd-person" maxlength="60" value="${esc(d.person || '')}" placeholder="مثلاً: بتاع الفلافل"><label for="vd-amt">المبلغ (ج.م)</label><input id="vd-amt" type="text" inputmode="decimal" data-money value="${d.amountP ? num(fromPiasters(d.amountP)) : ''}" placeholder="المبلغ"><label for="vd-note">ملاحظة</label><input id="vd-note" maxlength="200" value="${esc(d.note || '')}" placeholder="المكان أو السبب"><label for="vd-date">التاريخ</label><input id="vd-date" type="date" value="${d.date || today()}"><button type="button" class="go" id="vd-save" style="margin-top:10px">سجّل الدين</button><button type="button" class="btn-sec" id="vd-cancel" style="margin-top:8px;width:100%">إلغاء</button></div>`;
+}
+// بيحوّل الكلام لدين ويعرض المراجعة. بيرجع true لو الجملة اتعاملت كدين.
+function maybeDebtReview(text) {
+  if (editId || ty !== 'out') return false;
+  const d = detectDebt(text, activeFamily());
+  if (!d) { if (voiceDebt) { voiceDebt = null; render(false); } return false; }
+  voiceDebt = d;
+  // بنقفل شاشة الحركة من غير رسالة «اتلغى» — احنا مش بنلغي، احنا بنسأل
+  clearVoiceDraft();
+  $('#sheet').classList.remove('show');
+  render(false);
+  const card = document.getElementById('voiceDebt');
+  if (card) { card.scrollIntoView({block:'center'}); card.focus({preventScroll:true}); }
+  return true;
+}
+async function saveVoiceDebt() {
+  const d = voiceDebt;
+  if (!d) return;
+  captureDebtCard();
+  const fam = activeFamily();
+  if (d.direction !== DEBT_I_OWE && d.direction !== DEBT_THEY_OWE) { toast('اختار مين اللي عليه الدين: انت ولا هو', 'err'); return; }
+  if (!d.person) { toast('اكتب اسم الشخص', 'err'); return; }
+  if (!(d.amountP > 0)) { toast('اكتب مبلغ الدين', 'err'); return; }
+  const dChk = checkTxDate(d.date || today());
+  if (!dChk.ok) { toast(dChk.msg, 'err'); return; }
+  const made = await createDebtRecord(fam, {
+    direction: d.direction, person: d.person, totalP: d.amountP, date: dChk.date, due: dChk.date,
+    reason: 'cash', item: '', instalP: 0, note: d.note || ''
+  });
+  if (!made) return;
+  voiceDebt = null;
+  saveCache(); render(false);
+  toast(d.direction === DEBT_I_OWE
+    ? 'اتسجل دين عليك ' + fmtExact(d.amountP) + ' لـ ' + d.person
+    : 'اتسجل دين ليك ' + fmtExact(d.amountP) + ' عند ' + d.person, 'ok');
+}
+// الحفظ نفسه: نفس مسار فورم الدين بالظبط (حركة السيولة + جدول الديون)
+async function createDebtRecord(fam, o) {
+  const dir = o.direction === DEBT_THEY_OWE ? DEBT_THEY_OWE : DEBT_I_OWE;
+  const newDebtId = uuid();
+  await savingsAddMove(fam, {
+    kind: dir === DEBT_THEY_OWE ? 'debt_lent' : 'debt_borrowed',
+    amountP: dir === DEBT_THEY_OWE ? -o.totalP : o.totalP,
+    note: (dir === DEBT_THEY_OWE ? 'سلّفت: ' : 'استلفت من: ') + o.person + (o.reason === 'item' && o.item ? ' · ' + o.item : ''),
+    debtId: newDebtId
+  });
+  const debtObj = {
+    id: newDebtId, direction: dir, person: o.person, totalP: o.totalP, paidP: 0,
+    date: o.date || today(), dueDate: o.due || o.date || today(),
+    reason: o.reason || 'cash', item: o.item || '', instalP: o.instalP || 0, note: o.note || ''
+  };
+  fam.debts.push(debtObj);
+  saveCache(); render(false);
+  if (state.mode === 'cloud' && sb) {
+    await cloudWriteThenSync({ table: 'debts', op: 'insert', payload: {
+      id: newDebtId, family_id: fam.id, direction: dir, person_name: o.person,
+      total_piasters: o.totalP, debt_date: debtObj.date, due_date: debtObj.dueDate,
+      reason: debtObj.reason, item_desc: debtObj.item || null,
+      installment_piasters: debtObj.instalP || null, note: debtObj.note || null,
+      created_by: state.cloudUser.id, updated_by: state.cloudUser.id
+    } }, 'اتحفظ على الموبايل وهيتـرفع لما النت يرجع');
+  }
+  return debtObj;
 }
 function voiceCardHtml() {
   const fam = activeFamily();
@@ -5730,6 +5920,7 @@ function showVoiceReview(transcript, items, status) {
   review?.focus({preventScroll:true});
 }
 function applyLocalVoiceReview(transcript, status) {
+  if (maybeDebtReview(transcript)) return;
   const fam = activeFamily();
   const parsed = dedupeSpokenItems(parseSpokenItems(transcript, fam).filter(x => x.amountP > 0 || x.catId));
   if (!parsed.length) {
@@ -5862,6 +6053,7 @@ async function sendVoiceDraft(raw, draft = voiceDraft) {
     $('#voiceAiStatus').hidden = false;
     return;
   }
+  if (maybeDebtReview(original)) return;
   const transcript = cloudVoiceText(original);
   if (!transcript || !voiceCanSend()) {
     const reason = localVoiceFallbackReason(transcript);
@@ -6835,6 +7027,9 @@ document.addEventListener('click', async e => {
   else if (d.gosavings) { tab = 'plan'; planSub = 'savings'; render(false); scrollTo(0, 0); savingsOpen(); }
   else if (d.msub) { moreSub = d.msub; render(false); }
   else if (d.amode) { authMode = d.amode; render(false); }
+  else if (b.id === 'vd-save') await saveVoiceDebt();
+  else if (b.id === 'vd-cancel') { voiceDebt = null; render(false); }
+  else if (d.ddebt) { captureDebtCard(); voiceDebt.direction = d.ddebt; render(false); }
   else if (b.id === 'fab') openSheet(null);
   else if (b.id === 'cancel' || b.id === 'cancelTop') dismissEntrySheet();
   else if (b.id === 'voiceTypeBtn' && !voiceHold && !voiceDraft && VOICE_AI_ENABLED && ty === 'out' && !editId) beginVoiceDraft('', true);
@@ -7694,16 +7889,7 @@ document.addEventListener('click', async e => {
     const noteTxt = (($('#d-note') && $('#d-note').value) || '').trim().slice(0, 200);
     if (reason === 'item' && !itemDesc) { toast('اكتب اسم الحاجة اللي اتشريتلك', 'err'); return; }
     // السلف مش مصروف: تسليف = كاش ينزل، استلاف = كاش يزيد. المصروف العادي بيفضل على wallet لوحده.
-    const newDebtId = uuid();
-    await savingsAddMove(fam, {
-      kind: dir === 'lent' ? 'debt_lent' : 'debt_borrowed',
-      amountP: dir === 'lent' ? -totalP : totalP,
-      note: (dir === 'lent' ? 'سلّفت: ' : 'استلفت من: ') + person + (reason === 'item' ? ' · ' + itemDesc : ''),
-      debtId: newDebtId
-    });
-    const debtObj = { id: newDebtId, direction: dir, person, totalP, paidP: 0, date: today(), dueDate: due, reason, item: itemDesc, instalP, note: noteTxt };
-    if (state.mode === 'cloud' && sb) { fam.debts.push(debtObj); saveCache(); render(false); await cloudWriteThenSync({ table: 'debts', op: 'insert', payload: { id: newDebtId, family_id: fam.id, direction: dir, person_name: person, total_piasters: totalP, debt_date: today(), due_date: due, reason, item_desc: itemDesc || null, installment_piasters: instalP || null, note: noteTxt || null, created_by: state.cloudUser.id, updated_by: state.cloudUser.id } }, 'اتحفظ على الموبايل وهيتـرفع لما النت يرجع'); }
-    else { fam.debts.push(debtObj); saveCache(); render(false); }
+    await createDebtRecord(fam, { direction: dir, person, totalP, date: today(), due, reason, item: itemDesc, instalP, note: noteTxt });
     toast(dir === 'lent' ? 'اتسجلت سلفة ' + fmtExact(totalP) + ' ونزلت من السيولة' : 'اتسجل دين ' + fmtExact(totalP) + ' وزاد السيولة', 'ok');
   }
   else if (d.payDebt) { state.debtPayId = d.payDebt; render(false); }
