@@ -833,7 +833,7 @@ const ADMIN_WA = '201211464380';
 const SUB_PRICE_P = 5000;
 const SUB_TRIAL_DAYS = 14;
 // رقم الإصدار الظاهر في الإعدادات — بيتغير مع كل نشرة (قاعدة محمد: الإصدار لازم يبان في الشاشة)
-const APP_VERSION = 'v233';
+const APP_VERSION = 'v234';
 // تنبيهات الميزانية مقفولة مؤقتًا بقرار ٢٢ ديسمبر ٢٠٢٦: أرقامها مضخمة لحد ما مشكلة
 // الفترات تتظبط (كل التاريخ بيتحسب على إنه الشهر الحالي). الرجوع بسطر واحد: خليها true.
 const BUDGET_ALERTS = false;
@@ -1238,8 +1238,8 @@ function toggleTheme() {
 }
 
 function periods(fam) {
-  // الفترة بتبدأ من أول حركة سجّلها (قرار محمد ٢٢ ديسمبر ٢٠٢٦)، وكل مرتب بعد كده بيفتح فترة جديدة.
-  // مفيش «قبل أول مرتب» خالص: الحركات اللي قبل أول مرتب بقت جزء من الفترة الأولى.
+  // الفترة بتبدأ من أول حركة سجّلها، وكل مرتب بيفتح فترة جديدة — أول مرتب كمان (قرار محمد ٢٤ ديسمبر ٢٠٢٦).
+  // الحركات اللي قبل أول مرتب بتبقى فترة مقفولة لو فيه حركات قبله؛ ولو أول مرتب هو أول حركة، مفيش فترة زيادة خالص.
   const live = fam.tx.filter(t => !t.deletedAt);
   const salaries = live.filter(t => t.type === 'in' && t.sal && String(t.date) <= today())
     .slice().sort((a, b) => String(a.date).localeCompare(String(b.date)));
@@ -1252,8 +1252,8 @@ function periods(fam) {
   const dates = live.map(t => String(t.date || '')).filter(d => /^\d{4}-\d{2}-\d{2}$/.test(d)).sort();
   const firstTx = dates.length ? dates[0] : null;
 
-  // حدود الفترات: أول حركة، وبعد كده كل مرتب إلا الأول (الأول مش حد — هو جوه الفترة الأولى)
-  const bounds = [...new Set([firstTx, ...starts.slice(1)].filter(Boolean))].sort();
+  // حدود الفترات: أول حركة، وكل مرتب — أول مرتب بيفتح فترة كمان. أول حركة وحدها مش بتعمل فترة فاضية
+  const bounds = [...new Set([firstTx, ...starts].filter(Boolean))].sort();
   if (!bounds.length) return [{ f: '0000-01-01', t: '9999-12-31', l: monthNameAr(today()), open: true }];
 
   const rows = bounds.map((d, i) => ({
