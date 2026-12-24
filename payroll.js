@@ -522,10 +522,12 @@ async function payrollWriteMonth(fam, rec, mode, existing) {
   }
 
   var data = payrollOf(fam);
+  var prevRec = (data.months || []).find(function (m) { return m.key === key; }) || null;
   data.months = (data.months || []).filter(function (m) { return m.key !== key; });
-  rec.incomeTxId = added && added.id ? added.id : (mode === 'keep' ? (rec.incomeTxId || null) : null);
-  rec.incomeAmountP = added ? amountP : (mode === 'keep' ? (rec.incomeAmountP || 0) : 0);
-  rec.incomeDate = added ? date : (mode === 'keep' ? (rec.incomeDate || null) : null);
+  // في حالة «سيب القديم» بنحتفظ برابط الدخل القديم، عشان لو مسح الشهر بعدين نقوله إنه لسه موجود
+  rec.incomeTxId = added && added.id ? added.id : (mode === 'keep' ? ((prevRec && prevRec.incomeTxId) || null) : null);
+  rec.incomeAmountP = added ? amountP : (mode === 'keep' ? ((prevRec && prevRec.incomeAmountP) || 0) : 0);
+  rec.incomeDate = added ? date : (mode === 'keep' ? ((prevRec && prevRec.incomeDate) || null) : null);
   data.months.push(rec);
   payrollPersist(fam, data);
   payrollPending = null;
