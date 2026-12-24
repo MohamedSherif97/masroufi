@@ -567,6 +567,29 @@ function payrollDeleteMonth(key) {
   toast(gone ? ('اتمسح ' + gone.label) : 'اتمسح', 'ok');
 }
 
+// كارت الملخص: إجمالي خصومات المرتب — عرض بس، مش داخل في المصاريف ولا الرصيد
+function payrollDeductionsCard(fam) {
+  var data = payrollOf(fam);
+  var months = (data && data.months) || [];
+  if (!months.length) return '';
+  var cur = today().slice(0, 7);
+  var m = null;
+  for (var i = 0; i < months.length; i++) { if (months[i].key === cur) { m = months[i]; break; } }
+  var isCur = !!m;
+  if (!m) m = months[0];
+  var t = m.totals || {};
+  var total = (t.totalDeductions != null) ? Number(t.totalDeductions)
+    : (m.deductions || []).reduce(function (a, d) { return a + (Number(d.amount) || 0); }, 0);
+  if (!(total > 0)) return '';
+  return '<div class="card">' +
+    '<h2>💵 خصومات المرتب — ' + esc(m.label) + '</h2>' +
+    '<div class="li" style="padding:0"><span class="sp"><b>الإجمالي اللي اتخصم</b></span>' +
+    '<b style="color:var(--r);font-variant-numeric:tabular-nums">' + prMoney(total) + '</b></div>' +
+    '<div class="mut" style="margin-top:8px;line-height:1.7">اتخصم من المرتب قبل ما يوصلك، فمش محسوب مصاريف' +
+    (isCur ? '' : ' — ده آخر شهر متحفظ') + '.</div>' +
+    '</div>';
+}
+
 // ---------- الشاشة ----------
 function payrollRowsHtml(rows, kind) {
   if (!rows || !rows.length) return '<div class="mut">مفيش بنود.</div>';
