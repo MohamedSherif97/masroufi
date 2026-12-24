@@ -231,12 +231,12 @@ input:focus,select:focus{border-color:var(--ac)}
 header select{width:auto;max-width:230px;font-size:13px;padding:8px 12px;font-weight:600}
 .icon-btn{
   background:var(--card);border:1px solid var(--line);color:var(--tx);
-  border-radius:12px;width:38px;height:38px;display:grid;place-items:center;
+  border-radius:12px;width:44px;height:44px;display:grid;place-items:center;
   cursor:pointer;font-size:16px;flex:none;
 }
 .sync-pill{
   display:inline-flex;align-items:center;gap:6px;font-size:11.5px;font-weight:700;
-  padding:5px 11px;border-radius:999px;background:var(--gs);color:var(--g);border:0;cursor:pointer;font-family:inherit;
+  padding:5px 11px;min-height:40px;border-radius:999px;background:var(--gs);color:var(--g);border:0;cursor:pointer;font-family:inherit;
 }
 .sync-pill.offline{background:var(--ws);color:var(--w)}
 .grid{display:grid;grid-template-columns:1fr;gap:12px}
@@ -271,14 +271,8 @@ header select{width:auto;max-width:230px;font-size:13px;padding:8px 12px;font-we
 .hero-meta{display:flex;justify-content:space-between;font-size:12px;opacity:.9;margin-top:6px}
 .hero-carry{font-size:12.5px;margin-top:4px;opacity:.95;font-weight:600}
 .hero-verdict{font-size:14px;font-weight:800;margin-top:4px;opacity:.97}
-.hero-more{margin-top:10px;background:rgba(255,255,255,.12);border-radius:14px;padding:8px 12px}
-.hero-more summary{cursor:pointer;font-size:12.5px;font-weight:700;opacity:.95;list-style:none}
-.hero-more summary::after{content:'▾';margin-inline-start:6px;font-size:11px;opacity:.9}
-.hero-more[open] summary::after{content:'▴'}
-.hero-more summary::-webkit-details-marker{display:none}
-.hero-more .li{color:#fff;border-top:1px solid rgba(255,255,255,.18);font-size:13px;padding:6px 0}
-.hero-more .li:first-of-type{border-top:0}
-.hero-more .mut{color:rgba(255,255,255,.85);font-size:11.5px;margin:0 0 4px 0;line-height:1.6}
+details>summary{min-height:44px;display:flex;align-items:center;gap:6px;flex-wrap:wrap;box-sizing:border-box}
+details>summary>.sp{margin-inline-start:auto}
 .stats-strip{display:grid;grid-template-columns:repeat(3,1fr);gap:8px;margin-bottom:12px}
 @media (max-width:480px){.stats-strip{grid-template-columns:1fr}}
 .stat-mini{background:var(--card);border:1px solid var(--line);border-radius:16px;padding:12px 14px;box-shadow:var(--sh)}
@@ -317,15 +311,15 @@ h2{font-size:15px;margin:0 0 12px;font-weight:800;display:flex;align-items:cente
 .fltlab{display:flex;flex-direction:column;gap:4px;font-size:11.5px;color:var(--mut)}
 .fltlab input{width:100%}
 .txl1{display:flex;align-items:baseline;gap:8px;justify-content:space-between;min-width:0}
-.txl1 .ttl{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-weight:700;font-size:14px}
+.txl1 .ttl{min-width:0;overflow:visible;text-overflow:clip;white-space:normal;overflow-wrap:anywhere;font-weight:700;font-size:14px}
 .txl1 .amt{flex:0 0 auto}
-.txl2{margin-top:3px;font-size:12px;color:var(--mut);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.txl2{margin-top:3px;font-size:12px;color:var(--mut);white-space:normal;overflow:visible;overflow-wrap:anywhere;line-height:1.6}
 .tx-actions{display:flex;align-items:center;gap:2px}
-.x{background:none;border:0;color:var(--mut);font-size:16px;padding:6px 8px;cursor:pointer;border-radius:8px;font-family:inherit}
+.x{background:none;border:0;color:var(--mut);font-size:16px;padding:6px 8px;cursor:pointer;border-radius:8px;font-family:inherit;min-width:44px;min-height:44px;display:inline-flex;align-items:center;justify-content:center}
 .x:hover{background:var(--bg);color:var(--tx)}
 .x.danger{color:var(--r);font-weight:700;font-size:12.5px}
 nav{position:fixed;inset:auto 0 0 0;background:var(--card);border-top:1px solid var(--line);display:flex;justify-content:space-around;align-items:center;padding:8px 8px calc(8px + env(safe-area-inset-bottom,0px));z-index:15}
-nav button{background:none;border:0;color:var(--mut);font:inherit;font-size:10.5px;display:flex;flex-direction:column;align-items:center;gap:1px;cursor:pointer;flex:1;min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+nav button{background:none;border:0;color:var(--mut);font:inherit;font-size:10.5px;display:flex;flex-direction:column;align-items:center;gap:1px;cursor:pointer;flex:1;min-width:0;min-height:44px;justify-content:center;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 nav button b{font-size:15px;line-height:1.1}
 nav button.on{color:var(--ac);font-weight:700}
 nav b{font-size:20px;font-weight:400;line-height:1.1}
@@ -364,17 +358,23 @@ label{display:block;font-size:12px;color:var(--mut);margin:10px 0 4px;font-weigh
 .badge{font-size:11px;font-weight:700;padding:2px 8px;border-radius:999px;background:var(--bg);border:1px solid var(--line)}
 .badge.owner{background:rgba(79,70,229,.12);color:var(--ac);border-color:rgba(79,70,229,.25)}
 .badge.pend{background:var(--ws);color:var(--w);border-color:transparent}
+.badge.late{background:rgba(220,38,38,.14);color:var(--r);border-color:rgba(220,38,38,.32);margin-inline-start:6px}
 .empty{text-align:center;color:var(--mut);padding:26px 12px;font-size:14px;line-height:1.7}
 .note{background:var(--bg);border:1px solid var(--line);border-radius:14px;padding:12px 14px;font-size:12.5px;color:var(--mut);line-height:1.7}
 .chk{display:flex;align-items:center;gap:8px;margin-top:10px;font-size:13.5px;cursor:pointer}
 .chk input{width:auto}
-.toast{position:fixed;top:calc(76px + env(safe-area-inset-top,0px));inset-inline:14px;max-width:520px;margin:0 auto;z-index:50;border-radius:14px;padding:11px 14px;font-size:13px;font-weight:700;box-shadow:var(--sh)}
+.toast{position:fixed;top:calc(116px + env(safe-area-inset-top,0px));inset-inline:14px;max-width:520px;margin:0 auto;z-index:50;border-radius:14px;padding:11px 14px;font-size:13px;font-weight:700;box-shadow:var(--sh)}
 .toast.err{background:var(--rs);color:var(--r);border:1px solid rgba(225,29,72,.25)}
 .toast.ok{background:var(--gs);color:var(--g);border:1px solid rgba(22,163,74,.25)}
 .alert-pop{position:fixed;top:14px;inset-inline:14px;max-width:520px;margin:0 auto;z-index:60;border-radius:16px;padding:12px 14px;font-size:13px;font-weight:700;background:var(--ws);color:var(--w);border:1px solid rgba(217,119,6,.35);box-shadow:var(--sh)}
 .alert-pop.danger{background:var(--rs);color:var(--r);border-color:rgba(225,29,72,.35)}
 .alert-pop .x{background:none;border:0;color:inherit;font-size:16px;line-height:1;padding:0 2px;cursor:pointer}
 nav button{position:relative}
+/* البصمة البصرية للضغط: بتظهر على لمسة الإصبع نفسها، مش بعد ما يرفع */
+button,.chip,.seg button,[role="button"]{-webkit-tap-highlight-color:transparent;touch-action:manipulation}
+.is-pressed{transform:scale(.955)!important;filter:brightness(.9);transition:transform .07s ease-out,filter .07s ease-out}
+button:disabled,.is-busy{opacity:.45;cursor:not-allowed}
+button:disabled .is-pressed,.is-busy.is-pressed{transform:none!important;filter:none}
 nav button .ndot{position:absolute;top:4px;inset-inline-end:22%;width:8px;height:8px;border-radius:50%;background:var(--r);display:none}
 nav button.has-rec .ndot{display:block;background:var(--w)}
 nav button.has-alert .ndot{display:block;background:var(--r)}
@@ -410,7 +410,7 @@ nav button.has-alert .ndot{display:block;background:var(--r)}
   <button type="button" data-t="sum" class="on"><b>📊</b>الملخص</button>
   <button type="button" data-t="log"><b>🧾</b>السجل</button>
   <button type="button" data-t="plan"><b>🎯</b>التخطيط<i class="ndot"></i></button>
-  <button type="button" id="fab" aria-label="سجل حركة جديدة">+</button>
+  <button type="button" id="fab" aria-label="سجّل حركة جديدة">+</button>
   <button type="button" data-t="sav"><b>💰</b>المدخرات</button>
   <button type="button" data-t="more"><b>☰</b>المزيد<i class="ndot"></i></button>
 </nav>
@@ -441,6 +441,20 @@ nav button.has-alert .ndot{display:block;background:var(--r)}
       <button type="button" class="btn-sec" id="micBtn" style="display:none" aria-label="اضغط باستمرار للتسجيل" aria-pressed="false" aria-describedby="micStatus">بالصوت</button>
     </div>
     <div id="micPreview" hidden><div id="micStatus" class="mut" role="status"></div><div id="micTranscript" dir="auto"></div></div>
+    <button type="button" class="btn-sec" id="metalBtn" style="margin-top:8px">🟡 دهب أو فضة — شراء أو بيع</button>
+    <section id="metalBox" hidden>
+      <div class="row" style="gap:6px;margin-top:6px">
+        <select id="m-metal"><option value="gold">ذهب</option><option value="silver">فضة</option></select>
+        <select id="m-side"><option value="buy">شراء</option><option value="sell">بيع</option></select>
+      </div>
+      <div class="row" style="gap:6px;margin-top:6px">
+        <input id="m-grams" type="number" inputmode="decimal" min="0.001" step="0.001" placeholder="الوزن بالجرام">
+        <select id="m-karat"><option value="24">عيار 24</option><option value="21" selected>عيار 21</option><option value="18">عيار 18</option></select>
+        <select id="m-purity" style="display:none"><option value="925">فضة 925</option><option value="999">فضة 999</option><option value="900">فضة 900</option><option value="800">فضة 800</option></select>
+      </div>
+      <select id="m-purpose" style="margin-top:6px"><option value="ادخار">ادخار</option><option value="استثمار">استثمار</option><option value="تجارة">تجارة</option><option value="زينة">زينة</option></select>
+      <div class="mut" style="margin-top:6px;line-height:1.7" id="mHint">شراء: المبلغ يتسجل مصروف والجرامات تزيد. بيع: المبلغ يتسجل دخل والجرامات تقل، وتقدر تبيع جزء.</div>
+    </section>
     <button type="button" class="btn-sec" id="rcptBtn">📷 صوّر فاتورة وقسّمها</button>
     <button type="button" class="btn-sec" id="rcptGalBtn" style="margin-top:6px">🖼️ من الصور</button>
     <div id="rcptHint" class="mut" style="margin-top:4px;font-size:12px" hidden></div>
@@ -502,7 +516,7 @@ nav button.has-alert .ndot{display:block;background:var(--r)}
 
     <label for="f-mem" id="f-mem-label">مين اللي صرف</label>
     <select id="f-mem"></select>
-    <label for="f-date">التاريخ (يوم/شهر/سنة)</label>
+    <label for="f-date">التاريخ</label>
     <input id="f-date" type="date">
     <label for="f-note">ملاحظة (اختياري)</label>
     <input id="f-note" maxlength="120" placeholder="مثلاً: فاتورة الكهربا">
@@ -571,13 +585,14 @@ function daysCountAr(n) {
 function numVal(sel) {
   const el = typeof sel === 'string' ? $(sel) : sel;
   if (!el) return NaN;
-  const v = parseFloat(String(el.value).replace(/[,\s]/g, ''));
+  const v = parseFloat(arToLatinDigits(String(el.value)).replace(/[,\s]/g, ''));
   return Number.isFinite(v) ? v : NaN;
 }
 function moneyLive(raw) {
   // السالب بيفضل ظاهر عشان يترفض برسالة واضحة، مش يتحول لرقم موجب في صمت
-  const neg = String(raw == null ? '' : raw).indexOf('-') >= 0;
-  const s = String(raw == null ? '' : raw).replace(/[^\d.]/g, '');
+  const src = arToLatinDigits(String(raw == null ? '' : raw));
+  const neg = src.indexOf('-') >= 0;
+  const s = src.replace(/[^\d.]/g, '');
   if (!s) return neg ? '-' : '';
   const parts = s.split('.');
   const ip = parts[0].replace(/^0+(?=\d)/, '');
@@ -594,6 +609,7 @@ document.addEventListener('input', e => {
     el.value = next;
     try { const pos = Math.max(0, next.length - fromEnd); el.setSelectionRange(pos, pos); } catch (_e) {}
   }
+  if (el.id === 'vd-amt') voiceDebtRefreshSummary();
 }, true);
 const uuid = () => (crypto && crypto.randomUUID) ? crypto.randomUUID() : ('00000000-0000-4000-8000-' + Date.now().toString(16).padStart(12, '0').slice(-12));
 const today = () => {
@@ -688,9 +704,13 @@ const defaultLocalState = () => ({
 let state = defaultLocalState();
 let setupDraftMembers = [];
 let setupDraftFam = '';   // اسم العائلة المكتوب بيفضل موجود لما تضيف فرد
+let setupDraftOwner = null;   // اسم صاحب العائلة المكتوب بيفضل موجود لما تضيف أو تشيل فرد
 let editingMemberId = null;
-let tab = 'sum', planSub = 'budgets', moreSub = 'reports', reportMode = 'period', authMode = 'login';
+let tab = 'sum', planSub = 'budgets', moreSub = 'reports', reportMode = 'period', repPi = null, authMode = 'login';
 // الشاشة اللي في الـ hash (بعد ريفريش أو رجوع) بتتفتح زي ما هي من أول رسم
+// (المصفوفات لازم تتعرف قبل النداء، وإلا النداء بيحصل وهي لسه مش متعرفة والتطبيق بيموت)
+const ROUTE_PLAN_SUBS = ['budgets', 'savings', 'rec', 'debts', 'goals'];
+const ROUTE_MORE_SUBS = ['reports', 'fam', 'set', 'admin'];
 const bootRoute = parseRoute(location.hash);
 if (bootRoute) { tab = bootRoute.tab; if (bootRoute.planSub) planSub = bootRoute.planSub; if (bootRoute.moreSub) moreSub = bootRoute.moreSub; }
 let pi = 0, ty = 'out', editId = null, recEditId = null, recConfirmId = null, smartAnswer = null, rtChannel = null;
@@ -811,7 +831,7 @@ const ADMIN_WA = '201211464380';
 const SUB_PRICE_P = 5000;
 const SUB_TRIAL_DAYS = 14;
 // رقم الإصدار الظاهر في الإعدادات — بيتغير مع كل نشرة (قاعدة محمد: الإصدار لازم يبان في الشاشة)
-const APP_VERSION = 'v199';
+const APP_VERSION = 'v231';
 // تنبيهات الميزانية مقفولة مؤقتًا بقرار ٢٢ ديسمبر ٢٠٢٦: أرقامها مضخمة لحد ما مشكلة
 // الفترات تتظبط (كل التاريخ بيتحسب على إنه الشهر الحالي). الرجوع بسطر واحد: خليها true.
 const BUDGET_ALERTS = false;
@@ -851,7 +871,7 @@ function readOnlyNow() { return state.mode === 'cloud' && !!subRow() && !subActi
 const WRITE_BTN_IDS = new Set([
   'save', 'saveFamNameBtn', 'addBudgetBtn', 'addDebtBtn', 'addGoalBtn', 'addRecBtn', 'planAdoptBtn', 'planSaveBtn',
   'savCashSet', 'savCashYes', 'savCashUndo', 'savAddHolding', 'savAlertSave', 'savAlertClear', 'savManualPrice',
-  'zakatNisabSave', 'admGenCode', 'copyInvBtn', 'voiceSave', 'importApplyBtn', 'setupAddMemBtn', 'finishSetupBtn', 'obJoinFamBtn'
+  'zakatNisabSave', 'admGenCode', 'copyInvBtn', 'voiceSave', 'vd-save', 'importApplyBtn', 'setupAddMemBtn', 'finishSetupBtn', 'obJoinFamBtn'
 ]);
 // نفس الحاجة للأزرار اللي بتشتغل بـ data-*
 const WRITE_DATA_KEYS = [
@@ -939,7 +959,13 @@ async function loadSub(fid) {
     await loadSubRequest(famId);
   } catch (e) { console.warn('[sub]', e); }
 }
+let syncInFlight = 0;
 async function syncFromSupabase() {
+  syncInFlight++;
+  try { return await syncFromSupabaseInner(); }
+  finally { syncInFlight--; if (!state.cloudFamily && state.cloudUser && state.authChecked) { try { render(false); } catch (_) {} } }
+}
+async function syncFromSupabaseInner() {
   __mark('sync-start');
   if (!sb || state.mode !== 'cloud' || !state.cloudUser) return false;
   if (!state.online) return false;
@@ -1029,6 +1055,15 @@ async function syncFromSupabase() {
       if (!cloudZ || localTs > cloudTs) { try { await savingsCfgPush(state.cloudFamily); } catch (_) {} }
     }
     if (prevAlert) state.cloudFamily.savings.alert = prevAlert;
+    // سجل سعر المحل مشترك للعيلة: السحابة هي الأصل، وكاش الجهاز بديل لو الصف لسه مش موجود
+    const cloudGold = (loadedSav && loadedSav.goldLogCloud) || null;
+    const localGold = (state.goldLog && typeof state.goldLog === 'object') ? state.goldLog : {};
+    const mergedGold = Object.assign({}, cloudGold || {}, localGold);
+    if (Object.keys(mergedGold).length) {
+      state.goldLog = mergedGold;
+      const missingGold = Object.keys(localGold).filter(d => !(cloudGold && cloudGold[d]));
+      if (missingGold.length) { try { await savingsCfgPush(state.cloudFamily); } catch (_) {} }
+    }
 
     saveCache();          // ← صورة العائلة بتتحفظ هنا، عشان الفتحة الجاية من غير نت
     try { await uploadLocalPaidMarks(state.cloudFamily); } catch (_) {}   // علامات «دفعته» القديمة بتترفع مرة واحدة
@@ -1455,6 +1490,13 @@ function savingsPriceOld() {
 function notifPermissionBlocked() {
   return !('Notification' in window) || Notification.permission !== 'granted';
 }
+// الفرق بين «مقفولة» و«لسه ما اتسألناش» — الرسالة لازم تقول الحقيقة عن حالة الموبايل
+function notifPermissionState() {
+  if (!('Notification' in window)) return 'unsupported';
+  if (Notification.permission === 'granted') return 'granted';
+  if (Notification.permission === 'denied') return 'denied';
+  return 'default';
+}
 function recurringSoon(fam) {
   if (!fam) return [];
   const cutoff = addDaysUTC(today(), REC_REMINDER_DAYS);
@@ -1533,23 +1575,6 @@ function periodLedger(fam) {
     return { p, incP, outP, carryP, remainingP };
   });
   return rows.reverse();
-}
-// منين جه «عليك من اللي فات»: بننسب كل جزء من العجز المتحصّل للفترة اللي سابته.
-// حساب عرض بس — periodLedger هو اللي بيحدد الأرقام، وده بيقول مصدرها.
-function carrySources(fam, row) {
-  if (!row || !(row.carryP > 0)) return [];
-  const rows = [...periodLedger(fam)].reverse();   // من الأقدم للأحدث
-  let leftP = row.carryP;
-  const out = [];
-  for (const r of rows) {
-    if (r.p.f >= row.p.f || leftP <= 0) break;     // الفترات اللي قبل الفترة الحالية بس
-    const owedP = Math.max(0, -r.remainingP);
-    if (!owedP) continue;
-    const takeP = Math.min(owedP, leftP);
-    out.push({ label: r.p.l, P: takeP });
-    leftP -= takeP;
-  }
-  return out;
 }
 function carryArithmetic(date) {
   const row = periodLedger(activeFamily()).find(r => date >= r.p.f && date < r.p.t);
@@ -1668,7 +1693,7 @@ function smartBounds(scope, fam) {
   }
   if (scope === 'month') return [first,addMonthsUTC(first,1)];
   if (scope === 'prevMonth') return [addMonthsUTC(first,-1),first];
-  if (scope === 'period') { const p=periods(fam)[0]; return [p.f,p.t,p.l]; }
+  if (scope === 'period') { const p=periods(fam)[pi] || periods(fam)[0]; return [p.f,p.t,p.l]; }
   return [null,null];
 }
 function smartAmount(p) { return fromPiasters(p).toLocaleString('en-US',{maximumFractionDigits:2}) + ' ج.م'; }
@@ -1678,7 +1703,7 @@ function runSmartArabicSearch(fam, query) {
   const text = ' ' + cleanVoiceWords(q) + ' ';
   const has = list => list.some(term => hasVoicePhrase(text,term));
   const scopes = SMART_SCOPES.filter(s => has(s.terms));
-  const scope = scopes[0] || SMART_SCOPES.at(-1);
+  const scope = scopes[0] || SMART_SCOPES.find(s=>s.key==='period') || SMART_SCOPES.at(-1);
   const [start,end,periodName] = smartBounds(scope.key,fam);
   const scopeLabel = periodName || scope.label;
   const options = fam.cats.filter(c => !c.archived).map(c => c.name);
@@ -1946,7 +1971,7 @@ function vOfflineEmpty() {
 function setupNewFamilyForm(defaultOwnerName) {
   return `
     <label for="setup-owner">اسمك إنت</label>
-    <input id="setup-owner" value="${esc(defaultOwnerName)}" placeholder="مثلاً: محمد">
+    <input id="setup-owner" value="${esc(setupDraftOwner === null ? defaultOwnerName : setupDraftOwner)}" placeholder="مثلاً: محمد">
 
     <label for="setup-fam">اسم العائلة أو البيت</label>
     <input id="setup-fam" placeholder="مثلاً: بيتنا أو عائلة محمد" value="${esc(setupDraftFam)}">
@@ -2342,10 +2367,6 @@ function vSum(fam, p, P, items) {
     : netP > 0
       ? (carryP > 0 ? `معاك ${fmtExactNum(netP)} ج.م فاضلين بعد ما غطّيت اللي عليك من قبل كده` : `معاك ${fmtExactNum(netP)} ج.م فاضلين من الشهر`)
       : 'قافل على قدّك — مفيش فاضل ولا ناقص';
-  // «عليك من اللي فات» بيتفتح ويقول جاي منين — اسم الفترة اللي سابته
-  const carrySrc = carrySources(fam, lg).map(x => ({
-    txt: `منها ${fmtExact(x.P)} زيادة صرف في ${x.label}`
-  }));
   let h = swReadyHint() + `<div class="card hero">
     <small style="display:block;font-size:14px;font-weight:800;opacity:.95;max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${esc(fam.name)}</small>
     <div class="big ${heroMoneyState(netP)}">${netP < 0 ? '−' + fmtExact(Math.abs(netP)) : fmtExact(netP)}</div>
@@ -2354,13 +2375,6 @@ function vSum(fam, p, P, items) {
       <div class="kpi in"><small>اللي قبضته</small>${fmtExact(incP)}</div>
       <div class="kpi out"><small>اللي صرفته</small>${fmtExact(outP)}</div>
     </div>
-    <details class="hero-more">
-      <summary>إزاي طلع الرقم ده؟</summary>
-      <div class="li"><span class="sp">قبضت</span><b>${fmtExact(incP)}</b></div>
-      <div class="li"><span class="sp">صرفت</span><b>${fmtExact(outP)}</b></div>
-      ${carryP > 0 ? `<div class="li"><span class="sp">عليك من قبل كده</span><b>${fmtExact(carryP)}</b></div>` + carrySrc.map(x => `<div class="mut">${x.txt}</div>`).join('') : ''}
-      <div class="li"><span class="sp">الباقي</span><b>${netP < 0 ? 'ناقص ' + fmtExact(Math.abs(netP)) : fmtExact(netP)}</b></div>
-    </details>
     <div class="hero-meta"><span>${incP > 0 ? '' : (outP > 0 ? 'مصروف من غير دخل مسجّل' : 'لسه مسجلتش دخل — سجّل دخلك الأول')}</span><span>${items.length} حركة</span></div>
   </div>`;
 
@@ -2373,7 +2387,16 @@ function vSum(fam, p, P, items) {
   const soonRec = recurringSoon(fam).filter(r => r.nextDueDate > today());
   if (soonRec.length) {
     const names = soonRec.slice(0, 3).map(r => '«' + esc(r.title) + '» ' + dl(r.nextDueDate)).join(' · ');
-    h += `<div class="alert-banner">⏰ قرب ميعاد: ${names}${soonRec.length > 3 ? ' وغيرها' : ''}.${notifPermissionBlocked() ? ' الإشعارات مقفولة على الموبايل، فالتنبيه بيظهر هنا جوّه التطبيق — افتح «التخطيط» ← «المتكرر».' : ' هنبعتلك إشعار قبل الميعاد بيومين.'}</div>`;
+    // البانر ده هو نفسه التنبيه — فمينفعش يوعد بإشعار جاي. بنقول باقي كام يوم على أقرب ميعاد.
+    const nearest = soonRec.reduce((a, r) => (!a || r.nextDueDate < a.nextDueDate) ? r : a, null);
+    const soonLeft = Math.max(1, Math.round((Date.parse(nearest.nextDueDate + 'T00:00:00Z') - Date.parse(today() + 'T00:00:00Z')) / 86400000));
+    const nps = notifPermissionState();
+    // «لسه ما اتسألناش» ≠ «مقفولة»: في الأولى الزرار بينفع فعلًا، في التانية مفيش زرار لأنه ميت
+    const notifTail = nps === 'denied'
+      ? ' الإشعارات مقفولة — فعّلها من إعدادات الموقع في المتصفح، والتنبيه بيظهر هنا جوّه التطبيق — افتح «التخطيط» ← «المتكرر».'
+      : nps === 'default' ? ' الإشعارات لسه مش متفعلة.' : '';
+    const notifBtn = nps === 'default' ? '<button type="button" class="btn-ok" id="notifAskBtn" style="flex:0 0 auto">فعّل الإشعارات</button>' : '';
+    h += `<div class="alert-banner">⏰ قرب ميعاد: ${names}${soonRec.length > 3 ? ' وغيرها' : ''}. باقي ${daysCountAr(soonLeft)} على أقرب ميعاد.${notifTail}${notifBtn}</div>`;
   }
   if (state.mode === 'cloud') {
     const dLeft = subDaysLeft();
@@ -2442,14 +2465,42 @@ function vSum(fam, p, P, items) {
   return h;
 }
 
+// ===== البحث بالمبلغ: رقم في خانة البحث = حركة قيمتها الرقم ده =====
+// «2000» و«٢٠٠٠» و«2,000» و«كهربا 2000» كلهم شغالين. البحث بالمبلغ بيدوّر في كل الحركات
+// (مش الفترة اللي فوق بس) عشان رقم في شهر فات ما يختفيش. ولو مفيش ولا حركة بالرقم بالظبط،
+// بنعرض أقرب 5 حركات ومكتوب جنب كل واحدة الفرق — عشان القريب ما يتلخبطش مع المطابق.
+const SEARCH_CUR_WORDS = /^(جنيه|جنية|جنيها|ج\.?م|egp|le)$/i;
+function searchParts(q) {
+  const raw = arToLatinDigits(String(q == null ? '' : q)).trim();
+  const out = { words: '', amountP: 0 };
+  if (!raw) return out;
+  const words = [];
+  raw.split(/\s+/).filter(Boolean).forEach(tok => {
+    if (SEARCH_CUR_WORDS.test(tok)) return;                 // «جنيه» / «ج.م» مش جزء من البحث
+    const bare = tok.replace(/,/g, '');
+    if (!out.amountP && /^\d+(\.\d{1,2})?$/.test(bare) && Number(bare) > 0) {
+      out.amountP = toPiasters(Number(bare));
+      return;
+    }
+    words.push(tok);
+  });
+  out.words = words.join(' ').toLowerCase();
+  return out;
+}
+
 function vLog(fam, items) {
   // السلف والديون مش مصاريف: بتتضاف للسجل كنوع «سلف» من غير ما تدخل في إجمالي المصاريف
   items = items.concat(debtLogRows(fam));
-  const allCats = [...new Set(items.filter(t => t.type === 'out').map(t => t.cat))];
-  const allMems = [...new Set(items.map(t => t.mem))];
+  const qp = searchParts(filters.q);
+  const byAmount = qp.amountP > 0;
+  // البحث بالمبلغ بيدوّر في كل الحركات (كل الفترات)، والبحث بالكلام زي ما هو في الفترة
+  const pool = byAmount ? fam.tx.filter(t => !t.deletedAt).concat(debtLogRows(fam)) : items;
+  const allCats = [...new Set(pool.filter(t => t.type === 'out').map(t => t.cat))];
+  const allMems = [...new Set(pool.map(t => t.mem))];
   const minP = filters.min ? toPiasters(parseFloat(String(filters.min).replace(/,/g, ''))) : 0;
   const maxP = filters.max ? toPiasters(parseFloat(String(filters.max).replace(/,/g, ''))) : 0;
-  let filtered = items.filter(t => {
+  const hay = t => `${t.cat || ''} ${t.sub || ''} ${t.mem || ''} ${t.note || ''}`.toLowerCase();
+  const keep = t => {
     if (filters.type !== 'all' && t.type !== filters.type) return false;
     if (filters.mem !== 'all' && t.mem !== filters.mem) return false;
     if (filters.cat !== 'all' && t.cat !== filters.cat) return false;
@@ -2457,27 +2508,75 @@ function vLog(fam, items) {
     if (filters.to && t.date > filters.to) return false;
     if (minP > 0 && (t.amountP || 0) < minP) return false;
     if (maxP > 0 && (t.amountP || 0) > maxP) return false;
-    if (filters.q) {
-      const hay = `${t.cat || ''} ${t.sub || ''} ${t.mem || ''} ${t.note || ''}`.toLowerCase();
-      if (!hay.includes(filters.q.toLowerCase())) return false;
-    }
     return true;
-  });
-  const outSumP = filtered.filter(t => t.type === 'out').reduce((a, t) => a + (t.amountP || 0), 0);
-  const inSumP = filtered.filter(t => t.type === 'in').reduce((a, t) => a + (t.amountP || 0), 0);
-  const anyFilter = !!(filters.q || filters.from || filters.to || filters.min || filters.max || filters.type !== 'all' || filters.mem !== 'all' || filters.cat !== 'all' || filters.sort !== 'newest');
+  };
+  const wordsHit = t => !qp.words || hay(t).includes(qp.words);
+  let filtered;
+  if (byAmount) filtered = pool.filter(t => keep(t) && wordsHit(t) && (t.amountP || 0) === qp.amountP);
+  else {
+    const qLow = String(filters.q || '').toLowerCase();
+    filtered = pool.filter(t => keep(t) && (!qLow || hay(t).includes(qLow)));
+  }
   if (filters.sort === 'oldest') filtered = [...filtered].reverse();
   else if (filters.sort === 'highest') filtered = [...filtered].sort((a, b) => b.amountP - a.amountP);
+  // مفيش ولا حركة بالرقم بالظبط: أقرب 5 حركات في حدود النص فوق والنص تحت (و١٠ ج.م على الأقل)،
+  // والفرق مكتوب جنب كل واحدة. برّه الحد ده الرقم مالوش علاقة باللي مكتوب، فمنعرضش حاجة.
+  let nearest = [];
+  if (byAmount && !filtered.length) {
+    const band = Math.max(1000, Math.round(qp.amountP * 0.5));
+    nearest = pool.filter(t => keep(t) && wordsHit(t) && (t.amountP || 0) > 0 && Math.abs((t.amountP || 0) - qp.amountP) <= band)
+      .map(t => ({ t, diff: Math.abs((t.amountP || 0) - qp.amountP) }))
+      .sort((a, b) => a.diff - b.diff || String(b.t.date).localeCompare(String(a.t.date)))
+      .slice(0, 5);
+  }
+  const shown = filtered.length ? filtered : nearest.map(n => n.t);
+  const outSumP = shown.filter(t => t.type === 'out').reduce((a, t) => a + (t.amountP || 0), 0);
+  const inSumP = shown.filter(t => t.type === 'in').reduce((a, t) => a + (t.amountP || 0), 0);
+  const anyFilter = !!(filters.q || filters.from || filters.to || filters.min || filters.max || filters.type !== 'all' || filters.mem !== 'all' || filters.cat !== 'all' || filters.sort !== 'newest');
 
   const activeFlt = [filters.q, filters.from, filters.to, filters.min, filters.max, filters.type !== 'all', filters.mem !== 'all', filters.cat !== 'all', filters.sort !== 'newest'].filter(Boolean).length;
   const fltOpen = !!state.logFilterOpen;
+  const rowHtml = (t, near) => {
+    const isLoan = t.type === 'loan';
+    const isIn = t.type === 'in' || (isLoan && t.dir === 'in');
+    const title = isLoan ? `🤝 ${esc(t.sub)}` : (isIn ? (t.sal ? (t.startsPeriod === false ? 'مرتب إضافي' : 'المرتب (بداية شهر)') : 'دخل إضافي') : `${esc(t.sub)} <span class="mut">· ${esc(t.cat)}</span>`);
+    const syncTag = t.syncStatus === 'pending' ? `<span class="badge pend">مستني نت</span>` : '';
+    const closedTag = periodNoteFor(fam, t.date) ? `<span class="badge pend" title="الحركة دي في فترة مالية خلصت">فترة خلصت</span>` : '';
+    const diffTag = near ? `<div style="margin-top:5px"><span class="badge pend">${near.t.amountP < qp.amountP ? 'أقل بـ ' : 'أكتر بـ '}${fmtExact(near.diff)} من اللي كتبته</span></div>` : '';
+    return `<div class="tx">
+        <div class="ic ${isIn ? 'in' : 'out'}">${isIn ? '⬆️' : '⬇️'}</div>
+        <div class="sp">
+          <div class="txl1"><span class="ttl">${title}</span><span class="amt" style="color:var(${isIn ? '--g' : '--r'})">${isIn ? '+' : '−'}${fmtExact(t.amountP)}</span></div>
+          <div class="txl2">${t.mem ? esc(t.mem) + ' · ' : ''}${dl(t.date)}${closedTag ? ' · ' + closedTag : ''}${t.note ? ' · ' + esc(t.note) : ''}${syncTag ? ' · ' + syncTag : ''}</div>
+          ${diffTag}
+        </div>
+        ${isLoan ? '<div class="tx-actions"><span class="badge pend">سلف</span></div>' : `<div class="tx-actions">
+          <button type="button" class="x" data-edit="${esc(t.id)}" title="تعديل">✏️</button>
+          <button type="button" class="x" data-del="${esc(t.id)}" title="مسح">✕</button>
+        </div>`}
+      </div>`;
+  };
+  // السطر اللي فوق النتيجة بيقول بندوّر فين بالظبط — عشان ما يبانش إننا دوّرنا في كل حاجة واحنا مقيّدين
+  const scopeTxt = (filters.from || filters.to)
+    ? 'بندوّر في حدود التواريخ اللي حطيتها فوق.'
+    : 'بندوّر في كل الحركات، مش الفترة اللي فوق بس.';
+  // لما مفيش مطابق، الرقم اللي فوق مايتقريش كأنه مجموع المطابق — بنقول بالظبط هو إيه
+  const noExact = byAmount && !filtered.length;
+  const sumHtml = noExact
+    ? `<b>0</b> حركة بـ ${fmtExact(qp.amountP)}${nearest.length ? ` · ودي <b>${num(nearest.length, 0)}</b> حركة قريبة مجموعها <b>${fmt(outSumP + inSumP)}</b>` : ''}`
+    : `<b>${num(shown.length, 0)}</b> حركة · مصروف <b>${fmt(outSumP)}</b>${inSumP ? ' · دخل <b>' + fmt(inSumP) + '</b>' : ''}`;
+  const amtNote = !byAmount ? '' : filtered.length
+    ? `<div class="note" style="margin-bottom:10px">لقينا <b>${num(filtered.length, 0)}</b> حركة قيمتها <b>${fmtExact(qp.amountP)}</b> بالظبط${qp.words ? ' وفيها «' + esc(qp.words) + '»' : ''}. ${scopeTxt}</div>`
+    : nearest.length
+      ? `<div class="note" style="margin-bottom:10px">مفيش ولا حركة قيمتها <b>${fmtExact(qp.amountP)}</b> بالظبط${qp.words ? ' وفيها «' + esc(qp.words) + '»' : ''}. دي أقرب <b>${num(nearest.length, 0)}</b> حركة لـ<b>${fmtExact(qp.amountP)}</b> — والفرق مكتوب على كل واحدة. ${scopeTxt}</div>`
+      : `<div class="note" style="margin-bottom:10px">مفيش ولا حركة قيمتها <b>${fmtExact(qp.amountP)}</b> بالظبط، ولا أي حركة قريبة منها. ${scopeTxt}</div>`;
   return `<div class="card">
     <div class="loghead">
-      <div class="logsum"><b>${num(filtered.length, 0)}</b> حركة · مصروف <b>${fmt(outSumP)}</b>${inSumP ? ' · دخل <b>' + fmt(inSumP) + '</b>' : ''}</div>
+      <div class="logsum">${sumHtml}</div>
       <button type="button" class="btn-sec logflt" id="flt-toggle">🔎 فلترة${activeFlt ? ' · ' + num(activeFlt, 0) : ''}</button>
     </div>
     ${fltOpen ? `<div class="fltpanel">
-      <input id="flt-q" value="${esc(filters.q)}" placeholder="🔍 دوّر في الملاحظات أو البنود أو الأسماء...">
+      <input id="flt-q" value="${esc(filters.q)}" placeholder="🔍 دوّر بالاسم أو الملاحظة أو المبلغ (مثلاً 2000)">
       <div class="fltgrid">
         <select id="flt-type"><option value="all">كله</option><option value="out"${filters.type === 'out' ? ' selected' : ''}>مصروفات</option><option value="in"${filters.type === 'in' ? ' selected' : ''}>دخل</option><option value="loan"${filters.type === 'loan' ? ' selected' : ''}>سلف وديون</option></select>
         <select id="flt-mem"><option value="all">كل الأفراد</option>${allMems.map(m => `<option value="${esc(m)}"${filters.mem === m ? ' selected' : ''}>${esc(m)}</option>`).join('')}</select>
@@ -2496,24 +2595,8 @@ function vLog(fam, items) {
       </div>
       ${anyFilter ? `<button type="button" class="btn-sec" id="flt-clear" style="width:100%">امسح الفلاتر</button>` : ''}
     </div>` : ''}
-    ${!filtered.length ? `<div class="empty">مفيش حركات بالوصف ده في الفترة دي.</div>` : filtered.map(t => {
-      const isLoan = t.type === 'loan';
-      const isIn = t.type === 'in' || (isLoan && t.dir === 'in');
-      const title = isLoan ? `🤝 ${esc(t.sub)}` : (isIn ? (t.sal ? (t.startsPeriod === false ? 'مرتب إضافي' : 'المرتب (بداية شهر)') : 'دخل إضافي') : `${esc(t.sub)} <span class="mut">· ${esc(t.cat)}</span>`);
-      const syncTag = t.syncStatus === 'pending' ? `<span class="badge pend">مستني نت</span>` : '';
-      const closedTag = periodNoteFor(fam, t.date) ? `<span class="badge pend" title="الحركة دي في فترة مالية خلصت">فترة خلصت</span>` : '';
-      return `<div class="tx">
-        <div class="ic ${isIn ? 'in' : 'out'}">${isIn ? '⬆️' : '⬇️'}</div>
-        <div class="sp">
-          <div class="txl1"><span class="ttl">${title}</span><span class="amt" style="color:var(${isIn ? '--g' : '--r'})">${isIn ? '+' : '−'}${fmtExact(t.amountP)}</span></div>
-          <div class="txl2">${t.mem ? esc(t.mem) + ' · ' : ''}${dl(t.date)}${closedTag ? ' · ' + closedTag : ''}${t.note ? ' · ' + esc(t.note) : ''}${syncTag ? ' · ' + syncTag : ''}</div>
-        </div>
-        ${isLoan ? '<div class="tx-actions"><span class="badge pend">سلف</span></div>' : `<div class="tx-actions">
-          <button type="button" class="x" data-edit="${esc(t.id)}" title="تعديل">✏️</button>
-          <button type="button" class="x" data-del="${esc(t.id)}" title="مسح">✕</button>
-        </div>`}
-      </div>`;
-    }).join('')}
+    ${amtNote}
+    ${!shown.length ? (byAmount ? '' : `<div class="empty">مفيش حركات بالوصف ده في الفترة دي.</div>`) : shown.map(t => rowHtml(t, nearest.find(n => n.t === t))).join('')}
   </div>`;
 }
 
@@ -2530,6 +2613,14 @@ function vLog(fam, items) {
 const sizeLbl = s => String(Number(s));
 const SAVINGS_KARATS = ['24', '21', '18'];
 const SAVINGS_PRICE_TTL_MS = 60 * 60 * 1000;          // السعر بيفضل «طازة» ساعة
+// مدة نافذة «أقل سعر» لسبيكة الجرام. محمد لسه بيحددها (ثابتة زي آخر شهر ولا هو اللي يختارها)،
+// فالتغيير هنا بس لما يرد.
+const GOLD_BAR_WINDOW_DAYS = 30;
+// سجل سعر المحل: قراءة واحدة كل يوم، محفوظة في كاش التطبيق بس (مش في السحابة ومش في أي جدول فلوس).
+// لما يكمل أيام كفاية، مقارنة السبيكة تبقى على سعر المحل بدل السعر العالمي.
+const GOLD_LOG_MIN_DAYS = 20;
+const GOLD_LOG_MAX_DAYS = 400;
+const OZ_GRAMS = 31.1034768;
 const SAVINGS_PRICE_MAX_AGE_MS = 24 * 60 * 60 * 1000; // بعده بنقول قديم صريح
 const SAVINGS_MOVE_LABEL = {
   init: 'بداية المدخرات', manual: 'تعديل رصيد الفلوس في البنك', loan_out: 'سحب من المدخرات لتغطية المصروف',
@@ -2565,15 +2656,22 @@ function vDebtsCard(fam) {
   const owed = open.filter(d => d.direction !== 'lent');
   const row = d => {
     const rem = debtRemaining(d);
-    const why = d.reason === 'item' && d.item ? d.item : 'فلوس';
+    const why = d.reason === 'item' ? (d.item || 'بضاعة') : 'فلوس';
     const inst = Number(d.instalP) || 0;
     const due = d.dueDate || '';
-    return `<div class="li" style="align-items:flex-start;gap:8px;padding:8px 0"><span class="sp"><b>${esc(d.person || '—')}</b><div class="mut">${esc(why)}${inst ? ' · القسط ' + fmtExact(inst) : ''}${due ? ' · الجاي ' + dl(due) : ''}</div>${d.note ? `<div class="mut" style="margin-top:2px">📝 ${esc(d.note)}</div>` : ''}</span><b style="color:var(--${d.direction === 'lent' ? 'g' : 'r'})">${fmtExact(rem)}</b></div>`;
+    // «الجاي» على تاريخ عدّى كلام غلط عن فلوسه — بنقول اللي حصل فعلًا وكام يوم
+    const dueLeft = due ? Math.round((Date.parse(due + 'T00:00:00Z') - Date.parse(today() + 'T00:00:00Z')) / 86400000) : null;
+    const dueTxt = dueLeft === null ? ''
+      : dueLeft > 0 ? ' · باقي ' + daysCountAr(dueLeft) + ' · ' + dl(due)
+      : dueLeft === 0 ? ' · مستحق النهاردة · ' + dl(due)
+      : ' · متأخر ' + daysCountAr(-dueLeft) + ' · ' + dl(due);
+    const lateBadge = (dueLeft !== null && dueLeft < 0) ? '<span class="badge late">متأخر</span>' : '';
+    return `<div class="li" style="align-items:flex-start;gap:8px;padding:8px 0"><span class="sp"><b>${esc(d.person || '—')}${lateBadge}</b><div class="mut">${esc(why)}${inst ? ' · القسط ' + fmtExact(inst) : ''}${dueTxt}</div>${d.note ? `<div class="mut" style="margin-top:2px">📝 ${esc(d.note)}</div>` : ''}</span><b style="color:var(--${d.direction === 'lent' ? 'g' : 'r'})">${fmtExact(rem)}</b></div>`;
   };
   let h = `<div class="card"><h2>🤝 السلف والديون</h2>`;
   if (lent.length) { const tl = lent.reduce((a, d) => a + debtRemaining(d), 0); h += `<div class="mut" style="font-weight:700;margin:2px 0 4px">ليك عند الناس · ${fmtExact(tl)}</div>` + lent.map(row).join(''); }
   if (owed.length) { const to = owed.reduce((a, d) => a + debtRemaining(d), 0); h += `<div class="mut" style="font-weight:700;margin:10px 0 4px">عليك للناس · ${fmtExact(to)}</div>` + owed.map(row).join(''); }
-  h += `<div class="mut" style="margin-top:8px">السلف مش مصروف: بتتخصم من السيولة، وبترجع للسيولة لما تتحصّل.</div></div>`;
+  h += `<div class="mut" style="margin-top:8px">السلف مش مصروف. القرض الكاش بيزيد السيولة لما تستلف، وبيقل لما ترد. الدين على بضاعة بيتسجل لوحده والكاش مايتغيّرش — الكاش بيتحرك بس لما تدفعه.</div></div>`;
   return h;
 }
 // آراء منشورة عن سوق الذهب والفضة (مصادر حقيقية بتاريخها ولينكها).
@@ -2674,20 +2772,23 @@ function savingsLocalDate(ts) {
 }
 function savingsPrice() { return state.savingsPrice || null; }
 function savingsPriceAgeMs() { const p = savingsPrice(); return p && p.fetchedAt ? (Date.now() - p.fetchedAt) : Infinity; }
-// عمر آخر قراءة ناجحة من أسعار المحلات (iSagha) — لو وقعت، بنفضل نعرض آخر أرقامها بنفس منطق الـ 30 دقيقة
-const SAVINGS_EG_STALE_MS = 30 * 60000;
+// عمر آخر قراءة ناجحة من أسعار المحلات (iSagha) — لو وقعت، بنفضل نعرض آخر أرقامها،
+// والتحذير ما يظهرش غير بعد ساعتين (قرار محمد ٢٢ ديسمبر)
+const SAVINGS_EG_STALE_MS = 2 * 60 * 60000;
 function savingsEgAgeMs() {
   const p = savingsPrice();
   const eg = p && p.eg;
   return eg && eg.fetchedAt ? (Date.now() - eg.fetchedAt) : Infinity;
 }
+// العربي بيفرق بين 1 و2 و3-10 و11+ — «قبل 3 ساعة» غلط، الصح «قبل 3 ساعات»
+const arCount = (n, one, two, few, many) => n === 1 ? one : n === 2 ? two : (n >= 3 && n <= 10) ? n + ' ' + few : n + ' ' + many;
 function savingsAgo(ts) {
   if (!ts) return 'مش معروف';
   const m = Math.floor((Date.now() - ts) / 60000);
   if (m < 1) return 'دلوقتي';
-  if (m < 60) return 'قبل ' + m + ' دقيقة';
+  if (m < 60) return 'قبل ' + arCount(m, 'دقيقة', 'دقيقتين', 'دقائق', 'دقيقة');
   const h = Math.floor(m / 60);
-  if (h < 24) return 'قبل ' + h + ' ساعة';
+  if (h < 24) return 'قبل ' + arCount(h, 'ساعة', 'ساعتين', 'ساعات', 'ساعة');
   return 'من كام يوم';   // مفيش عدّاد أيام ظاهر (طلب محمد)
 }
 function savingsQuotedText(p) {
@@ -2717,8 +2818,74 @@ function savingsGram(karat, basis) {
   const v = (basis && row[basis]) || row.ask || row.mid;
   return v > 0 ? v : null;
 }
+// آخر سعر محلات متسجل في السجل اليومي — بنرجع له قبل السعر العالمي (قرار محمد ٢٣ ديسمبر):
+// لو قراءة أسعار المحلات فشلت، بنعرض آخر سعر محلات اتسجل، ونقول إنه قديم ومتى.
+function savingsShopLogLast() {
+  const log = (state.goldLog && typeof state.goldLog === 'object') ? state.goldLog : {};
+  const days = Object.keys(log).filter(d => /^\d{4}-\d{2}-\d{2}$/.test(d) && log[d]).sort();
+  for (let i = days.length - 1; i >= 0; i--) {
+    const d = days[i], v = log[d];
+    if (v && typeof v === 'object') {
+      const g = v.gold || {}, sv = v.silver || {};
+      const any = ['24','21','18'].some(k => { const r = g[k] || {}; return Number(r.buy) > 0 || Number(r.sell) > 0; });
+      if (any) return { date: d, exact: true, gold: g, silver: sv, at: v.at || null };
+    } else {
+      const n = Number(v) || 0;
+      // السجل القديم: رقم واحد بالقرش = سعر بيع جرام 24 من المحل
+      if (n > 0) return { date: d, exact: false, sell24: n / 100, gold: null, silver: null, at: null };
+    }
+  }
+  return null;
+}
+// عمر آخر سعر محلات متسجل — نفس قاعدة الساعتين المستخدمة لتحذير أسعار المحلات
+function savingsShopLogAgeMs() {
+  const L = savingsShopLogLast();
+  if (!L) return Infinity;
+  return L.at ? (Date.now() - L.at) : Infinity;   // السجل القديم من غير وقت: بنعتبره قديم
+}
+function savingsShopLogFresh() { return savingsShopLogAgeMs() <= SAVINGS_EG_STALE_MS; }
+function savingsShopLogGram(karat, side) {
+  const L = savingsShopLogLast();
+  if (!L) return null;
+  const k = Number(karat) || 21;
+  if (L.exact) {
+    const row = (L.gold || {})[String(k)] || {};
+    const v = side === 'buy' ? Number(row.buy) : Number(row.sell);
+    if (v > 0) return v;
+    const r24 = (L.gold || {})['24'] || {};
+    const base = side === 'buy' ? Number(r24.buy) : Number(r24.sell);
+    if (base > 0) return Math.round(base * (k / 24) * 100) / 100;
+    return null;
+  }
+  // سجل قديم: الرقم الوحيد هو سعر بيع عيار 24، فبنحوّله للعيار وبنستخدمه للاتجاهين
+  if (!(L.sell24 > 0)) return null;
+  return Math.round(L.sell24 * (k / 24) * 100) / 100;
+}
+function savingsShopLogSilver(purity, side) {
+  const L = savingsShopLogLast();
+  if (!L || !L.exact) return null;
+  const row = (L.silver || {})[String(purity || 925)] || {};
+  const v = side === 'buy' ? Number(row.buy) : Number(row.sell);
+  return v > 0 ? v : null;
+}
+// منين جاي سعر الدهب اللي الكارت بيعرضه: أسعار محلات، ولا آخر سعر محلات متسجل، ولا السوق العالمي
+function savingsGoldBasis() {
+  const p = savingsPrice();
+  const eg = p && p.eg && p.eg.gold && p.eg.gold['21'];
+  if (eg && (Number(eg.buy) > 0 || Number(eg.sell) > 0)) return 'shop';
+  if (savingsShopLogGram(21, 'buy') > 0) return 'shop-log';
+  return 'global';
+}
+function savingsSilverBasis() {
+  const p = savingsPrice();
+  const eg = p && p.eg && p.eg.silver && (p.eg.silver['999'] || p.eg.silver['925']);
+  if (eg && (Number(eg.buy) > 0 || Number(eg.sell) > 0)) return 'shop';
+  if (savingsShopLogSilver(999, 'buy') > 0) return 'shop-log';
+  return 'global';
+}
 // سعر جرام الذهب في محلات مصر: side='buy' = المحل بيشتري منك (اللي هتقبضه لو بعت)،
-// side='sell' = المحل بيبيعلك (اللي هتدفعه لو اشتريت). المصدر iSagha، ولو مش متاح نرجع لسعر السوق العالمي.
+// side='sell' = المحل بيبيعلك (اللي هتدفعه لو اشتريت). المصدر iSagha، وبعده آخر سعر محلات متسجل،
+// وبعدهم بس سعر السوق العالمي.
 function savingsMarketGram(karat, side) {
   const p = savingsPrice();
   if (!p) return null;
@@ -2727,13 +2894,48 @@ function savingsMarketGram(karat, side) {
     const v = side === 'buy' ? eg.buy : eg.sell;
     if (v > 0) return v;
   }
+  const fromLog = savingsShopLogGram(karat, side);
+  if (fromLog > 0) return fromLog;
   const row = p.gold ? p.gold[String(karat)] : null;
   if (!row) return null;
   const v = row.mid || row.ask;
   return v > 0 ? v : null;
 }
+// سعر المحل «الحالي» بس: اللي اتقرأ في آخر ساعتين. أقدم من كده = مفيش سعر، مش رقم قديم
+// (قرار محمد ٢٤ ديسمبر: تنبيه واضح أحسن من رقم مبني على سعر إمبارح).
+function savingsShopGramCurrent(karat, side) {
+  const p = savingsPrice();
+  if (!p) return null;
+  const eg = p.eg && p.eg.gold ? p.eg.gold[String(karat)] : null;
+  if (eg && savingsEgAgeMs() <= SAVINGS_EG_STALE_MS) {
+    const v = side === 'buy' ? eg.buy : eg.sell;
+    if (v > 0) return v;
+  }
+  if (savingsShopLogFresh()) {
+    const fromLog = savingsShopLogGram(karat, side);
+    if (fromLog > 0) return fromLog;
+  }
+  return null;
+}
+// السوق العالمي من نفس القراءة — بديل للنصاب بس لو القراءة نفسها حديثة
+function savingsGlobalGramCurrent(karat) {
+  const p = savingsPrice();
+  if (!p || savingsPriceAgeMs() > SAVINGS_EG_STALE_MS) return null;
+  const row = p.gold ? p.gold[String(karat)] : null;
+  if (!row) return null;
+  const v = row.mid || row.ask;
+  return v > 0 ? v : null;
+}
+// سعر جرام 21 اللي النصاب بيتحسب عليه، ومنين جاي: 'shop' ولا 'global' ولا null (مفيش سعر حديث)
+function savingsNisabGram() {
+  const shop = savingsShopGramCurrent('21', 'buy');
+  if (shop > 0) return { price: shop, basis: 'shop' };
+  const global = savingsGlobalGramCurrent('21');
+  if (global > 0) return { price: global, basis: 'global' };
+  return { price: null, basis: null };
+}
 // ------------------------------ الزكاة ------------------------------
-const ZAKAT_GOLD_NISAB_G = 85;     // 85 جرام دهب خالص
+const ZAKAT_GOLD_NISAB_G = 85;     // 85 جرام عيار 21 (دار الإفتاء المصرية، فتوى 1984 ومؤكدة 2024)
 const ZAKAT_SILVER_NISAB_G = 595;  // 595 جرام فضة
 const ZAKAT_HAWL_DAYS = 354;       // سنة هجرية
 function savingsZakatCfg(fam) {
@@ -2746,6 +2948,7 @@ function savingsZakatCfg(fam) {
     includeJewellery: z.includeJewellery === true,
     purposes: (z.purposes && typeof z.purposes === 'object') ? z.purposes : {},
     nisabFrom: z.nisabFrom || null,
+    paidTxId: z.paidTxId || null,
     ownedSince: (z.ownedSince && typeof z.ownedSince === 'object') ? z.ownedSince : {}
   };
 }
@@ -2765,7 +2968,7 @@ async function savingsCfgPush(fam) {
     const z = savingsOf(fam).zakat || null;
     const { error } = await sb.from('family_settings').upsert({
       family_id: fam.id,
-      savings_cfg: { zakat: z },
+      savings_cfg: { zakat: z, goldLog: (state.goldLog && typeof state.goldLog === 'object') ? state.goldLog : {} },
       updated_at: new Date().toISOString(),
       updated_by: state.cloudUser && state.cloudUser.id ? state.cloudUser.id : null
     }, { onConflict: 'family_id' });
@@ -2794,39 +2997,45 @@ function savingsZakatCalc(fam, t) {
   const cfg = savingsZakatCfg(fam);
   const s = savingsOf(fam);
   const p24 = savingsMarketGram('24', 'buy');
-  const pAg = savingsSilverGram(999, 'buy');
+  // سعر النصاب لازم يكون سعر النهارده: سعر محلات حديث، وإلا السوق العالمي من قراءة حديثة، وإلا مفيش نصاب
+  const nisabGram = savingsNisabGram();
+  const p21 = nisabGram.price;
+  const pAg = savingsSilverGramCurrent(999, 'buy');
   // الأوزان بالعيار + استثناء الزينة المعتادة (افتراضيًا مستثناة)
   const byKarat = {};
   let jewelP = 0, jewelG = 0;
   // تاريخ الشراء لكل حيازة داخلة في الزكاة — منه بيتحدد بداية الحول
-  let latestOwned = null, missingOwned = 0;
+  let earliestOwned = null, missingOwned = 0;
   const needOwned = [];
   (s.holdings || []).forEach(h => {
     if (h.kind !== 'gold' && h.kind !== 'silver') return;
     const pur = savingsHoldingPurpose(fam, h);
-    const v = savingsHoldValueP(h, 'bid') || 0;
     const g = Number(h.grams) || 0;
+    // قيمة الدهب بعيار 21: (الوزن × العيار ÷ 21) × سعر جرام 21
+    const v = h.kind === 'gold'
+      ? (p21 ? Math.round(g * (Number(h.karat) || 21) / 21 * toPiasters(p21)) : 0)
+      : (savingsHoldValueP(h, 'bid') || 0);
     if (pur === 'زينة' && !cfg.includeJewellery) { jewelP += v; jewelG += g; return; }
     const k = h.kind === 'gold' ? String(h.karat) : ('فضة ' + String(h.purity || 925));
     byKarat[k] = (byKarat[k] || 0) + g;
     const od = cfg.ownedSince[h.id];
-    if (od) { if (!latestOwned || od > latestOwned) latestOwned = od; }
+    if (od) { if (!earliestOwned || od < earliestOwned) earliestOwned = od; }
     else { missingOwned++; needOwned.push(h.id); }
   });
   const goldP = t.goldP - jewelP;            // الدهب الداخل في الزكاة
   const cashP = t.cashP + t.fxP;             // الكاش + العملات
   const baseP = goldP + t.silverP + cashP;   // اللي عليه زكاة
-  const nisabGoldP = p24 ? Math.round(ZAKAT_GOLD_NISAB_G * toPiasters(p24)) : null;
+  // النصاب 85 جرام عيار 21 (دار الإفتاء المصرية): كل عيار بيتحوّل لقيمته بعيار 21، مش للخالص
+  const nisabGoldP = p21 ? Math.round(ZAKAT_GOLD_NISAB_G * toPiasters(p21)) : null;
   const nisabSilverP = pAg ? Math.round(ZAKAT_SILVER_NISAB_G * toPiasters(pAg)) : null;
   const nisabP = cfg.basis === 'silver' ? nisabSilverP : nisabGoldP;
   const reached = nisabP != null && baseP >= nisabP;
   const zakatP = reached ? Math.round(baseP * 0.025) : 0;
-  // الحول بيتحسب من تاريخ بلوغ النصاب اللي بيسجله هو — مش من تاريخ شراء أي حيازة.
-  // الدفعة الأخيرة («دفعت الزكاة») بتبدأ حول جديد من تاريخها لو هي الأحدث.
-  // لو كل الحيازات لها تاريخ شراء، الحول يبدأ من آخر شراء — من غير ما نسأله.
-  const hawlFromOwned = !cfg.nisabFrom && missingOwned === 0 && !!latestOwned;
-  let hawlStart = cfg.nisabFrom || (hawlFromOwned ? latestOwned : null);
-  if (hawlStart && cfg.paidAt && cfg.paidAt > hawlStart) hawlStart = cfg.paidAt;
+  // الحول بيبدأ من أقدم تاريخ شراء بين الحيازات الداخلة في الزكاة (قرار محمد ٢٢ ديسمبر).
+  // مفيش أي اعتماد على تاريخ بلوغ النصاب ولا على أول سجل — لو مفيش تاريخ شراء بنسأله.
+  // «دفعت الزكاة» بتبدأ حول جديد من يوم الدفع.
+  let hawlStart = earliestOwned || null;
+  if (cfg.paidAt && (!hawlStart || cfg.paidAt > hawlStart)) hawlStart = cfg.paidAt;
   let hawlEnd = null, daysLeft = null;
   if (hawlStart) {
     const end = new Date(new Date(hawlStart + 'T00:00:00').getTime() + ZAKAT_HAWL_DAYS * 86400000);
@@ -2836,31 +3045,130 @@ function savingsZakatCalc(fam, t) {
   // نصاب كل عيار بالجرام = 85 جم دهب خالص ÷ نسبة العيار
   const nisabG = {};
   ['24', '22', '21', '18'].forEach(k => { nisabG[k] = Math.round((ZAKAT_GOLD_NISAB_G * 24 / Number(k)) * 100) / 100; });
-  return { cfg, p24, pAg, goldP, silverP: t.silverP, cashP, otherP: t.otherP, baseP, nisabGoldP, nisabSilverP, nisabP, reached, zakatP, hawlStart, hawlEnd, daysLeft, byKarat, jewelP, jewelG, nisabG, hawlFromOwned, missingOwned, needsNisab: reached && !hawlStart };
+  return { cfg, p24, pAg, goldP, silverP: t.silverP, cashP, otherP: t.otherP, baseP, nisabGoldP, nisabSilverP, nisabP, nisabBasis: nisabGram.basis, nisabGram: p21, reached, zakatP, hawlStart, hawlEnd, daysLeft, byKarat, jewelP, jewelG, nisabG, earliestOwned, needOwned, missingOwned, needsPurchase: reached && !hawlStart };
+}
+// «دفعت الزكاة» بيسجّل مصروف اسمه «زكاة» في اليوم ده (قرار محمد ٢٢ ديسمبر)
+async function zakatRecordExpense(fam, amountP, date) {
+  if (!(amountP > 0)) return null;
+  const memObj = (fam.members || []).find(m => m.role === 'owner') || (fam.members || [])[0];
+  if (!memObj) return null;
+  const idemKey = uuid();
+  const txId = uuid();
+  const pendingTx = { id: txId, idempotencyKey: idemKey, type: 'out', amountP: amountP, cat: 'زكاة', sub: 'زكاة',
+    catOverride: 'زكاة', subOverride: 'زكاة', catId: '', mem: memObj.name, date: date, note: 'زكاة',
+    sal: false, startsPeriod: false, src: null, ts: Date.now(), syncStatus: 'pending' };
+  if (state.mode === 'cloud' && sb && state.cloudFamily) {
+    const cloudRow = {
+      id: txId, family_id: fam.id, type: 'out', amount_piasters: amountP,
+      category_id: null, subcategory_id: null,
+      category_name_override: 'زكاة', subcategory_name_override: 'زكاة',
+      member_id: memObj.id, tx_date: date, note: 'زكاة', is_salary: false, starts_new_period: false,
+      income_source: null, idempotency_key: idemKey,
+      created_by: state.cloudUser.id, updated_by: state.cloudUser.id
+    };
+    const r = await runCloudWrite({ table: 'transactions', op: 'insert', payload: cloudRow });
+    applyPendingTx(fam, pendingTx);
+    saveCache();
+    return r === 'blocked' ? null : txId;
+  }
+  applyPendingTx(fam, pendingTx);
+  saveCache();
+  return txId;
 }
 function savingsZakatCard(fam, t) {
   const z = savingsZakatCalc(fam, t);
   // لو تاريخ بلوغ النصاب مش مسجل، مفيش رقم ولا عدّاد — بنسأله بدل ما نخمّن.
-  const due = z.reached && !z.needsNisab && z.daysLeft != null && z.daysLeft <= 0;
-  const line = !z.reached
-    ? 'مفيش زكاة — لسه تحت النصاب'
-    : (z.needsNisab
-      ? 'محتاج تاريخ بلوغ النصاب عشان أحسب الحول'
-      : (due ? 'الزكاة المفروضة: ' + fmtExact(z.zakatP) : 'الحول لسه ما تمّ'));
+  const due = z.reached && !!z.hawlStart && z.daysLeft != null && z.daysLeft <= 0;
+  // لو النصاب نفسه مش معروف (مفيش سعر حديث) ما ينفعش نقول «تحت النصاب» — ده تخمين
+  const line = z.nisabP == null
+    ? 'مش قادر أقول عليه — محتاج سعر الدهب النهارده'
+    : !z.reached
+      ? 'مفيش زكاة — لسه تحت النصاب'
+      : (!z.hawlStart
+        ? 'محتاج تاريخ شراء الدهب عشان أعرف الحول بدأ إمتى'
+        : (due ? 'الزكاة المفروضة: ' + fmtExact(z.zakatP) : 'الحول لسه ما تمّ'));
   const b = (key, label) => {
     const on = z.cfg.basis === key;
     return `<button type="button" class="btn-sec" data-zakat-basis="${key}" style="flex:1;padding:7px 6px;font-size:12.5px${on ? ';border-color:var(--g);color:var(--g);font-weight:800' : ''}">${label}${on ? ' ✓' : ''}</button>`;
   };
   const jw = z.cfg.includeJewellery;
-  let h = `<div class="card"><h2>🕌 الزكاة</h2>
-    ${due ? `<div style="color:var(--g);font-size:28px;font-weight:800;margin:2px 0">${fmtExact(z.zakatP)}</div><div class="mut" style="margin-bottom:6px">الزكاة المفروضة</div>` : `<div style="font-weight:700;font-size:15px">${line}</div>`}`;
-  if (due) h += `<button type="button" class="btn-sec" id="savZakatPaid" style="width:100%;margin-top:8px">دفعت الزكاة</button>`;
-  if (z.needsNisab) {
-    h += `<button type="button" class="btn-sec" id="zakatNisabBtn" style="width:100%;margin-top:8px">${state.zakatNisabOpen ? 'إخفاء' : 'حدّد التاريخ'}</button>`;
-    if (state.zakatNisabOpen) {
-      h += `<div class="mut" style="margin-top:6px">إمتى بقى معاك المال ده فوق النصاب؟ (أو ذكرى الزكاة اللي انت متأكد منها)</div>
-        <div class="add" style="margin-top:0"><input type="date" id="nisabFromInp" max="${today()}"><button type="button" id="zakatNisabSave">حفظ</button></div>`;
+  let h = `<div class="card"><h2>🕌 الزكاة</h2>`;
+  // النصاب بيتحسب من سعر النهارده — بنوريه بالرقم بدل ما نسأله يعرفه
+  const nisabNowP = z.cfg.basis === 'silver' ? z.nisabSilverP : z.nisabGoldP;
+  const nisabLbl = z.cfg.basis === 'silver'
+    ? 'النصاب النهارده (' + ZAKAT_SILVER_NISAB_G + ' جرام فضة)'
+    : 'النصاب النهارده (' + ZAKAT_GOLD_NISAB_G + ' جرام عيار 21)';
+  if (nisabNowP != null) {
+    h += `<div class="li" style="padding:2px 0"><span class="sp">${nisabLbl}</span><b>${fmtExact(nisabNowP)}</b></div>`;
+    h += `<div class="mut" style="margin:2px 0 0;line-height:1.7">النصاب هو الحد الأدنى: أقل منه مفيش زكاة، ولو فضلت فوقه سنة قمرية (${ZAKAT_HAWL_DAYS} يوم) تطلع 2.5%.</div>`;
+    // سعر الجرام اللي النصاب اتحسب بيه، وليه ممكن يختلف عن السعر اللي فوق (طلب محمد ٢٤ ديسمبر)
+    const nisabRate = z.cfg.basis === 'silver' ? z.pAg : z.nisabGram;
+    const nisabGrams = z.cfg.basis === 'silver' ? ZAKAT_SILVER_NISAB_G : ZAKAT_GOLD_NISAB_G;
+    if (nisabRate > 0) {
+      h += `<div class="mut" style="margin:2px 0 0">الحساب: ${nisabGrams} جرام × ${fmtExact(toPiasters(nisabRate))} للجرام = ${fmtExact(nisabNowP)}.</div>`;
+      const shopSell = z.cfg.basis === 'silver' ? savingsShopGramCurrent('999', 'sell') : savingsShopGramCurrent('21', 'sell');
+      if (z.nisabBasis === 'shop' && shopSell > 0 && Math.abs(shopSell - nisabRate) >= 0.5) {
+        h += `<div class="mut" style="margin:2px 0 0;line-height:1.7">الـ${fmtExact(toPiasters(nisabRate))} ده سعر المحل لما يشتري منك لو بعت. اللي فوق في كارت السعر ${fmtExact(toPiasters(shopSell))} هو اللي بتدفعه لو اشتريت. الفرق بين الرقمين هو الفرق بين سعر المحل لما يبيع ولما يشتري. النصاب محسوب بسعر اللي هتقبضه لو بعت.</div>`;
+      }
     }
+    const px = savingsPrice();
+    if (z.nisabBasis === 'global') {
+      h += `<div class="mut" style="margin:4px 0 0">مفيش سعر محلات حديث، فالنصاب محسوب على سعر السوق العالمي${px && px.fetchedAt ? ' (اتقرأ ' + esc(savingsAgo(px.fetchedAt)) + ')' : ''}.</div>`;
+    } else if (savingsEgAgeMs() > SAVINGS_EG_STALE_MS) {
+      const L = savingsShopLogLast();
+      const when = L ? (L.at ? savingsAgo(L.at) : 'يوم ' + dl(L.date) + ' ' + L.date.slice(0, 4)) : '';
+      h += `<div class="mut" style="margin:4px 0 0">النصاب محسوب على آخر قراءة مسجلة لسعر المحلات — ${esc(when)}.</div>`;
+    }
+  } else {
+    // النصاب مش بيتحسب على سعر قديم — بنقولها صريحة وبنعرض تحديث
+    const stalePx = savingsPrice();
+    h += `<div class="mut" style="margin:2px 0 0;line-height:1.7">سعر الدهب مش متاح دلوقتي، فمش بحسب النصاب — عشان ما يتحسبش على سعر قديم${stalePx && stalePx.fetchedAt ? ' (آخر قراءة ' + esc(savingsAgo(stalePx.fetchedAt)) + ')' : ''}.</div>`;
+    h += `<button type="button" class="btn-sec" data-price-refresh="1" style="width:100%;margin-top:6px;padding:6px 10px;font-size:12.5px">تحديث السعر</button>`;
+  }
+  h += `${due ? `<div style="color:var(--g);font-size:28px;font-weight:800;margin:2px 0">${fmtExact(z.zakatP)}</div><div class="mut" style="margin-bottom:6px">الزكاة المفروضة</div>` : `<div style="font-weight:700;font-size:15px;margin-top:8px">${line}</div>`}`;
+  if (due) h += `<button type="button" class="btn-sec" id="savZakatPaid" style="width:100%;margin-top:8px">دفعت الزكاة</button>`;
+  // مسجّل إنه دفع: لازم يبان على الكارت، ويكون فيه تراجع عن الدفعة نفسها
+  if (z.cfg.paidAt) {
+    h += `<div class="mut" style="margin-top:8px">مسجّل إنك دفعت الزكاة يوم ${esc(dl(z.cfg.paidAt))}.</div>`;
+    if (state.zakatUndoConfirm) {
+      h += `<div class="alert-banner" style="margin-top:8px">هيرجّع الزكاة لحالتها قبل الدفع${z.cfg.paidTxId ? '، وهيشيل مصروف «زكاة» اللي اتسجل معاها' : ''}.</div>
+        <div class="row" style="gap:6px;margin-top:8px"><button type="button" class="go" id="savZakatUndoYes" style="flex:1">أيوه، ارجعها</button><button type="button" class="btn-sec" id="savZakatUndoNo" style="flex:0 0 auto">إلغاء</button></div>`;
+    } else {
+      h += `<button type="button" class="btn-sec" id="savZakatUndo" style="width:100%;margin-top:8px">تراجع عن «دفعت الزكاة»</button>`;
+    }
+  }
+  // الحول بيبان من إمتى بيتحسب وفاضل كام — عشان مايتسألش تاني
+  if (z.hawlStart) {
+    const leftTxt = z.daysLeft > 0
+      ? 'فاضل ' + z.daysLeft + ' يوم على آخر الحول'
+      : (z.daysLeft < 0 ? 'الحول تمّ خلاص — عدّى عليه ' + Math.abs(z.daysLeft) + ' يوم' : 'الحول بيتمّ النهارده');
+    const fromPaid = z.cfg.paidAt && z.cfg.paidAt === z.hawlStart;
+    const hawlTxt = dl(z.hawlStart) + ' ' + z.hawlStart.slice(0, 4);
+    h += `<div class="li" style="padding:2px 0;margin-top:6px"><span class="sp">الحول بيعدّ من</span><b>${esc(hawlTxt)}</b></div>
+      <div class="mut" style="margin:2px 0 0">${leftTxt}${fromPaid ? ' — بدأ من يوم ما دفعت' : ' — من أقدم تاريخ شراء عندك'}.</div>`;
+  }
+  // تاريخ الشراء: سؤال صغير على الكارت لكل حيازة اتضافت بإيده من غير تاريخ (مرة واحدة وبيتحفظ عليها)
+  const allBase = (savingsOf(fam).holdings || [])
+    .filter(hd => hd.kind === 'gold' || hd.kind === 'silver')
+    .sort((a, b) => (a.createdAt || 0) - (b.createdAt || 0));
+  const askList = allBase.filter(hd => z.needOwned.indexOf(hd.id) >= 0);
+  let showDates = askList;
+  if (state.zakatDatesOpen) showDates = allBase;
+  // لو مفيش ولا تاريخ شراء متسجل، بنسأل عن أقدم حيازة بس — هي اللي بتحدد بداية الحول
+  else if (askList.length && !z.hawlStart) showDates = askList.slice(0, 1);
+  if (showDates.length) {
+    if (!z.hawlStart && !state.zakatDatesOpen) h += `<div class="mut" style="margin-top:8px">الحول بيبدأ من أقدم تاريخ شراء، فمحتاج تاريخ أقدم حيازة عندك الأول.</div>`;
+    if (state.zakatDatesOpen) h += `<div class="mut" style="margin-top:8px">تواريخ الشراء — الأقدم فيهم هو بداية الحول.</div>`;
+    showDates.forEach(hd => {
+      const nm = hd.label || (hd.kind === 'gold' ? 'دهب عيار ' + (hd.karat || 21) : 'فضة ' + (hd.purity || 925));
+      const cur = (z.cfg.ownedSince[hd.id] || '');
+      h += `<div class="mut" style="margin-top:8px">إمتى اشتريت ${esc(nm)} (${num(hd.grams, 3)} جرام)؟${cur ? ' — مسجل ' + esc(dl(cur)) + ' ' + esc(cur.slice(0, 4)) : ''}</div>
+        <div class="add" style="margin-top:0"><input type="date" id="ownedInp_${esc(hd.id)}" max="${today()}" value="${esc(cur)}" aria-label="تاريخ الشراء"><button type="button" data-owned-save="${esc(hd.id)}">حفظ</button></div>`;
+    });
+  }
+  // التاريخ المسجل لازم يتعدل لو غلط — من غير كده الحول يفضل ماسك تاريخ مش صح
+  if (allBase.length && (state.zakatDatesOpen || allBase.some(hd => z.cfg.ownedSince[hd.id]))) {
+    h += `<button type="button" class="btn-sec" id="zakatDatesBtn" style="width:100%;margin-top:8px;padding:7px 6px;font-size:12.5px">${state.zakatDatesOpen ? 'إخفاء تواريخ الشراء' : 'تعديل تواريخ الشراء'}</button>`;
   }
   // إعدادات صغيرة تحت الخانة — الاختيارات تفضل موجودة من غير ما نعرض تفاصيل
   h += `<div class="row" style="margin-top:10px;gap:6px">${b('gold', 'نصاب الدهب')}${b('silver', 'نصاب الفضة')}</div>
@@ -2874,8 +3182,17 @@ const GOLD_ALERT_PURCHASE_BASIS = 'shop-sell';
 function savingsAlertCfg(fam) {
   const s = savingsOf(fam);
   const a = (s.alert && typeof s.alert === 'object') ? s.alert : {};
+  const target = Number(a.target) || null;
+  let dir = a.dir === 'above' || a.dir === 'below' ? a.dir : null;
+  let derived = false;
+  if (target && !dir) {
+    // تنبيه قديم من غير اتجاه: بنختار الاتجاه اللي رقمه بيوصفه مقارنة بسعر النهارده، وبنقوله
+    const now = savingsAlertPurchasePrice();
+    if (now > 0) { dir = target <= now ? 'below' : 'above'; derived = true; }
+  }
   return {
-    target: Number(a.target) || null, pct: Number(a.pct) || null, base: Number(a.base) || null,
+    target, dir, derived,
+    pct: Number(a.pct) || null, base: Number(a.base) || null,
     firedAt: a.firedAt || null, firedValue: Number(a.firedValue) || null,
     basis: a.basis === GOLD_ALERT_PURCHASE_BASIS ? GOLD_ALERT_PURCHASE_BASIS : null
   };
@@ -2886,10 +3203,44 @@ function savingsSetAlert(fam, patch) {
   saveCache();
   return s.alert;
 }
+function goldLogSeries() {
+  const log = (state.goldLog && typeof state.goldLog === 'object') ? state.goldLog : {};
+  return Object.keys(log)
+    .filter(d => /^\d{4}-\d{2}-\d{2}$/.test(d) && log[d])
+    .sort()
+    .map(d => {
+      const v = log[d];
+      // السجل الجديد بيحفظ صورة كاملة (شرا وبيع لكل عيار + الفضة)، والقديم كان رقم واحد لبيع عيار 24
+      const n = (v && typeof v === 'object')
+        ? (Number(((v.gold || {})['24'] || {}).sell) || Number(((v.gold || {})['21'] || {}).sell) || 0)
+        : (Number(v) || 0);
+      return [new Date(d + 'T12:00:00').getTime(), n];
+    })
+    .filter(x => x[1] > 0);
+}
+function goldLogRecord(priceP, snap) {
+  if (!(priceP > 0)) return;
+  const d = today();
+  const log = (state.goldLog && typeof state.goldLog === 'object') ? state.goldLog : {};
+  if (snap) {
+    const g24 = (snap.gold || {})['24'] || {};
+    const cur = log[d];
+    if (cur && typeof cur === 'object' && Number(((cur.gold || {})['24'] || {}).sell) === Number(g24.sell)) return;
+    log[d] = { at: Date.now(), gold: snap.gold || {}, silver: snap.silver || {} };
+  } else {
+    if (log[d] === Math.round(priceP)) return;
+    log[d] = Math.round(priceP);
+  }
+  const keys = Object.keys(log).filter(k => /^\d{4}-\d{2}-\d{2}$/.test(k)).sort();
+  while (keys.length > GOLD_LOG_MAX_DAYS) delete log[keys.shift()];
+  state.goldLog = log;
+  saveCache();
+  // نفس اليوم على تليفون تاني لازم يشوف نفس الرقم، فبنرفع السجل على صف العيلة
+  if (state.mode === 'cloud' && sb && state.online) { try { savingsCfgPush(activeFamily()); } catch (_) {} }
+}
 function savingsAlertPurchasePrice() {
-  if (savingsEgAgeMs() > SAVINGS_EG_STALE_MS) return null;
-  const price = Number(savingsPrice()?.eg?.gold?.['21']?.sell);
-  return Number.isFinite(price) && price > 0 ? price : null;
+  // نفس سعر الشراء اللي النصاب بيتحسب عليه: سعر محلات حديث بس
+  return savingsShopGramCurrent('21', 'sell');
 }
 function savingsNotify(title, body) {
   try { if ('Notification' in window && Notification.permission === 'granted') new Notification(title, { body, tag: 'masroufi-price' }); } catch (_) {}
@@ -2898,45 +3249,52 @@ function savingsNotify(title, body) {
 function savingsAlertCheck(fam) {
   if (!fam) return;
   const a = savingsAlertCfg(fam);
-  if ((!a.target && !a.pct) || a.basis !== GOLD_ALERT_PURCHASE_BASIS) return;
+  if (!a.target || !a.dir || a.basis !== GOLD_ALERT_PURCHASE_BASIS) return;
   const p = savingsAlertPurchasePrice();
   if (!(p > 0)) return;
-  // إعادة تسليح الهدف لما السعر ينزل تحته تاني
-  if (a.target && a.firedValue && p < a.target) savingsSetAlert(fam, { firedValue: null });
-  const notes = [];
-  if (a.target && p >= a.target && !(a.firedValue && a.firedValue >= a.target)) {
-    notes.push('جرام 21 وصل ' + fmtExact(toPiasters(p)) + ' (هدفك ' + fmtExact(toPiasters(a.target)) + ')');
+  const hit = a.dir === 'below' ? p <= a.target : p >= a.target;
+  // بعد ما ينبّه مرة بيسكت لحد ما السعر يرجع يعبر الرقم في الاتجاه التاني، وبعدها يتسلّح تاني،
+  // عشان مايبعتش تنبيه مع كل قراءة سعر وهو واقف على نفس الحالة.
+  if (!hit) {
+    if (a.firedValue != null) savingsSetAlert(fam, { firedValue: null });
+    return;
   }
-  if (a.pct && a.base) {
-    const ch = ((p - a.base) / a.base) * 100;
-    if (Math.abs(ch) >= a.pct) notes.push('جرام 21 اتحرك ' + (ch > 0 ? '+' : '') + ch.toFixed(1) + '٪ عن ' + fmtExact(toPiasters(a.base)) + ' وبقى ' + fmtExact(toPiasters(p)));
-  }
-  if (!notes.length) return;
-  savingsSetAlert(fam, { firedAt: new Date().toISOString(), firedValue: p, base: a.pct ? p : a.base });
-  savingsNotify('🔔 تنبيه سعر شراء الدهب من المحل', notes.join(' · '));
+  if (a.firedValue != null) return;
+  const line = a.dir === 'below'
+    ? 'جرام 21 بقى ' + fmtExact(toPiasters(p)) + ' — وصل أو قل عن ' + fmtExact(toPiasters(a.target))
+    : 'جرام 21 بقى ' + fmtExact(toPiasters(p)) + ' — وصل أو زاد عن ' + fmtExact(toPiasters(a.target));
+  savingsSetAlert(fam, { firedAt: new Date().toISOString(), firedValue: p, dir: a.dir, basis: GOLD_ALERT_PURCHASE_BASIS });
+  savingsNotify('🔔 تنبيه سعر شراء الدهب من المحل', line);
 }
 function savingsAlertCard(fam) {
   const a = savingsAlertCfg(fam);
   const cur = savingsAlertPurchasePrice();
-  const on = !!(a.target || a.pct);
+  const on = !!a.target;
   const legacy = on && a.basis !== GOLD_ALERT_PURCHASE_BASIS;
+  const dirLbl = a.dir === 'above' ? 'نبّهني لما السعر يوصل أو يزيد عن' : 'نبّهني لما السعر يوصل أو يقل عن';
   let h = `<div class="card"><h2>🔔 تنبيه سعر شراء الدهب</h2>
     <div class="mut" style="margin-bottom:8px">سعر جرام 21 اللي بتدفعه لما تشتري من المحل: ${cur ? fmtExact(toPiasters(cur)) : 'مش متاح دلوقتي'}</div>`;
-  if (legacy) h += `<div class="note" style="margin-bottom:8px">تنبيهك القديم متوقّف لحد ما تراجعه: كان على السعر اللي بتقبضه لما تبيع. ${a.target ? 'رقم الهدف زي ما كتبته. ' : ''}${a.pct ? 'لو حفظته تاني، النسبة هتبدأ من سعر الشراء وقت الحفظ. ' : ''}راجع التنبيه واحفظه عشان يشتغل على السعر الجديد.</div>`;
+  if (legacy) h += `<div class="note" style="margin-bottom:8px">تنبيهك القديم متوقّف لحد ما تراجعه: كان على السعر اللي بتقبضه لما تبيع. رقمك زي ما كتبته. راجعه واحفظه عشان يشتغل على سعر الشراء.</div>`;
+  if (a.derived) h += `<div class="note" style="margin-bottom:8px">تنبيهك القديم كان من غير اتجاه، فظبطناه على «${a.dir === 'above' ? 'يزيد عن' : 'يقل عن'} ${fmtExact(toPiasters(a.target))}» لأن ده اللي رقمك بوصفه مقابل سعر النهارده. تقدر تغيّره من «تعديل».</div>`;
   if (state.savAlertOpen) {
-    h += `<div class="row" style="gap:6px"><input id="sav-alert-price" type="text" inputmode="decimal" data-money placeholder="سعر جرام 21" value="${a.target || ''}"><input id="sav-alert-pct" type="text" inputmode="decimal" placeholder="حركة ٪" value="${a.pct || ''}"></div>
+    h += `<div class="row" style="gap:6px"><input id="sav-alert-price" type="text" inputmode="decimal" data-money placeholder="سعر جرام 21" value="${a.target || ''}"></div>
+      <select id="sav-alert-dir" style="width:100%;margin-top:8px">
+        <option value="below"${a.dir === 'above' ? '' : ' selected'}>نبّهني لما السعر يوصل أو يقل عن الرقم ده</option>
+        <option value="above"${a.dir === 'above' ? ' selected' : ''}>نبّهني لما السعر يوصل أو يزيد عن الرقم ده</option>
+      </select>
+      <div class="mut" style="margin-top:6px;line-height:1.7">الرقم هو سعر جرام 21 اللي بتدفعه لما تشتري. التنبيه بييجي مرة واحدة لما السعر يعبره، ويرجع يتسلّح لما يعبره في الاتجاه التاني.</div>
       <div class="row" style="margin-top:8px;gap:6px"><button type="button" class="go" id="savAlertSave" style="flex:1">حفظ</button><button type="button" class="btn-sec" id="savAlertCancel" style="flex:0 0 auto">إلغاء</button></div>
       </div>`;
     return h;
   }
   if (!on) {
-    h += `<div class="mut">عيّن سعر أو نسبة حركة لعيار 21</div>
+    h += `<div class="mut">عيّن سعر لعيار 21 وقولّي أنبّهك لما يقل عنه ولا لما يزيد عنه</div>
       <button type="button" class="btn-sec" id="savAlertOpen" style="width:100%;margin-top:8px">＋ تنبيه</button></div>`;
     return h;
   }
-  if (a.target) h += `<div class="li"><span class="sp">عيار 21 يوصل</span><b>${fmtExact(toPiasters(a.target))}</b></div>`;
-  if (a.pct) h += `<div class="li"><span class="sp">حركة ${num(a.pct, 1)}٪ من</span><b>${legacy ? 'يتحدد من جديد عند الحفظ' : a.base ? fmtExact(toPiasters(a.base)) : '—'}</b></div>`;
-  if (a.firedAt && !legacy) h += `<div class="mut">آخر تنبيه ${esc(savingsAgo(new Date(a.firedAt).getTime()))}</div>`;
+  if (a.target) h += `<div class="li"><span class="sp">${dirLbl}</span><b>${fmtExact(toPiasters(a.target))}</b></div>`;
+  // التنبيه اللي اتنبّه لازم يبان على الشاشة نفسها، مش سطر «آخر تنبيه» صغير
+  if (a.firedAt && !legacy) h += `<div class="note" style="margin:8px 0 0">حصل التنبيه: سعر جرام 21 بقى ${a.firedValue != null ? fmtExact(toPiasters(a.firedValue)) : 'عند حدك'} — ${a.dir === 'above' ? 'وصل أو زاد عن' : 'وصل أو قل عن'} حدك ${fmtExact(toPiasters(a.target))}. ${esc(savingsAgo(new Date(a.firedAt).getTime()))}</div>`;
   h += `<div class="row" style="margin-top:8px;gap:6px"><button type="button" class="btn-sec" id="savAlertOpen" style="flex:1">تعديل</button><button type="button" class="btn-sec" id="savAlertClear" style="flex:1">مسح</button></div></div>`;
   return h;
 }
@@ -2949,6 +3307,27 @@ function savingsSilverGram(purity, side) {
     const v = side === 'buy' ? eg.buy : eg.sell;
     if (v > 0) return v;
   }
+  const fromLog = savingsShopLogSilver(pur, side);
+  if (fromLog > 0) return fromLog;
+  const fine = savingsSilverFine(side);
+  if (!fine) return null;
+  return Math.round(fine * (Number(pur) / 999) * 100) / 100;
+}
+// نفس منطق الدهب: الفضة اللي النصاب بيتحسب عليها لازم تكون من قراءة حديثة
+function savingsSilverGramCurrent(purity, side) {
+  const p = savingsPrice();
+  if (!p) return null;
+  const pur = String(purity || 925);
+  const eg = p.eg && p.eg.silver ? p.eg.silver[pur] : null;
+  if (eg && savingsEgAgeMs() <= SAVINGS_EG_STALE_MS) {
+    const v = side === 'buy' ? eg.buy : eg.sell;
+    if (v > 0) return v;
+  }
+  if (savingsShopLogFresh()) {
+    const fromLog = savingsShopLogSilver(pur, side);
+    if (fromLog > 0) return fromLog;
+  }
+  if (savingsPriceAgeMs() > SAVINGS_EG_STALE_MS) return null;
   const fine = savingsSilverFine(side);
   if (!fine) return null;
   return Math.round(fine * (Number(pur) / 999) * 100) / 100;
@@ -3056,18 +3435,56 @@ async function fetchSaghaPrice() {
 }
 
 // ------------------------------ السعر ------------------------------
+// نداء واحد للفانكشن. أول نداء بعد سكون على السيرفر بيبقى بطيء، فبنستنى شوية ونجرّب تاني
+// قبل ما نعلن إن المصدر واقف — عشان فتحة واحدة على نت ضعيف ما تسيبش الشاشة من غير سعر.
+async function fetchGoldPriceJson() {
+  const res = await withNetTimeout(fetch(SUPABASE_URL + '/functions/v1/gold-price', {
+    headers: { apikey: SUPABASE_KEY, authorization: 'Bearer ' + SUPABASE_KEY }
+  }), 30000);
+  if (!res || !res.ok) throw new Error('HTTP ' + (res ? res.status : 'timeout'));
+  const d = await res.json();
+  const g21 = d && d.goldPerGram && d.goldPerGram['21'];
+  if (!d || !d.ok || !g21 || !(g21.ask > 0)) throw new Error('رد غير متوقع');
+  return d;
+}
+// لو القراءة فشلت، بنحاول تاني بعد ٥ و٢٠ و٦٠ ثانية — الأول كان بيستنى ١٠ دقايق
+// والفاتحة اللي فشلت تفضل فاضية لحد التحديث اليدوي (شكوى الشريك ٢٤ ديسمبر).
+const SAVINGS_PRICE_RETRY_MS = [5000, 20000, 60000];
+let savingsPriceRetryTimer = null;
+let savingsPriceFailCount = 0;
+function savingsPriceRetryLater() {
+  if (savingsPriceRetryTimer) return;
+  if (savingsPriceFailCount >= SAVINGS_PRICE_RETRY_MS.length) return;
+  const delay = SAVINGS_PRICE_RETRY_MS[savingsPriceFailCount];
+  savingsPriceFailCount++;
+  savingsPriceRetryTimer = setTimeout(() => { savingsPriceRetryTimer = null; fetchSavingsPrice(true); }, delay);
+}
+function savingsPriceRetryReset() {
+  savingsPriceFailCount = 0;
+  if (savingsPriceRetryTimer) { clearTimeout(savingsPriceRetryTimer); savingsPriceRetryTimer = null; }
+}
+// رجوع التطبيق للمقدمة وفيه مفيش سعر خالص؟ بنحاول على طول، من غير ما نستنى المؤقت
+function savingsPriceTryOnVisible() {
+  if (document.visibilityState === 'visible' && !savingsPrice()) fetchSavingsPrice(true);
+}
+let savingsPriceInFlight = false;
 async function fetchSavingsPrice(force) {
   __mark('price-start');
   if (!sb) return false;
+  if (savingsPriceInFlight) return false;
   if (!force && savingsPriceAgeMs() < SAVINGS_PRICE_TTL_MS) return false;
+  savingsPriceInFlight = true;
   try {
-    const res = await withNetTimeout(fetch(SUPABASE_URL + '/functions/v1/gold-price', {
-      headers: { apikey: SUPABASE_KEY, authorization: 'Bearer ' + SUPABASE_KEY }
-    }), 20000);
-    if (!res || !res.ok) throw new Error('HTTP ' + (res ? res.status : 'timeout'));
-    const d = await res.json();
-    const g21 = d && d.goldPerGram && d.goldPerGram['21'];
-    if (!d || !d.ok || !g21 || !(g21.ask > 0)) throw new Error('رد غير متوقع');
+    let d = null;
+    for (let attempt = 1; attempt <= 2; attempt++) {
+      try { d = await fetchGoldPriceJson(); break; }
+      catch (e) {
+        console.warn('[savings price] attempt ' + attempt, e);
+        if (attempt === 1) await new Promise(r => setTimeout(r, 1500));
+      }
+    }
+    if (!d) throw new Error('مصدر السعر مش راد');
+    savingsPriceRetryReset();
     const next = {
       source: d.source || 'LivePriceofGold', sourceUrl: d.sourceUrl || '',
       quotedAt: d.quotedAt || null, fetchedAt: Date.now(), manual: false,
@@ -3084,12 +3501,20 @@ async function fetchSavingsPrice(force) {
       if (prevEg) next.eg = prevEg;
     }
     state.savingsPrice = next;
+    // قراءة واحدة كل يوم لسعر المحل، من نفس الرقم اللي الكارت بيعرضه
+    try {
+      const g24 = next.eg && next.eg.gold && next.eg.gold['24'];
+      if (g24 && g24.sell > 0) goldLogRecord(toPiasters(g24.sell), { gold: next.eg.gold, silver: next.eg.silver });
+    } catch (_) {}
     saveCache(); render(false);
     try { savingsAlertCheck(activeFamily()); } catch (_) {}
     return true;
   } catch (e) {
     console.warn('[savings price]', e);
+    savingsPriceRetryLater();
     render(false); return false;
+  } finally {
+    savingsPriceInFlight = false;
   }
 }
 function savingsOpen() {
@@ -3150,10 +3575,30 @@ async function savingsSetManualPrice() {
 }
 
 // ------------------------------ الكتابة ------------------------------
+// معرّف ثابت من نص: عمود id في السحابة uuid، فالمفتاح المقروء (auto-loan-...) لازم يتحوّل لـ uuid
+// بنفس القيمة على أي جهاز، عشان نفس التغطية ما تتسجلش مرتين
+function uuidFromKey(key) {
+  const k = String(key || '');
+  let h1 = 0x811c9dc5, h2 = 0x01000193, h3 = 0x9e3779b9, h4 = 0x85ebca6b;
+  for (let i = 0; i < k.length; i++) {
+    const c = k.charCodeAt(i);
+    h1 = Math.imul(h1 ^ c, 16777619) >>> 0;
+    h2 = Math.imul(h2 + c + 1, 2246822519) >>> 0;
+    h3 = Math.imul(h3 ^ (c + i), 3266489917) >>> 0;
+    h4 = Math.imul(h4 + c * (i + 7), 668265263) >>> 0;
+  }
+  const hex = n => (n >>> 0).toString(16).padStart(8, '0');
+  const h = hex(h1) + hex(h2) + hex(h3) + hex(h4);
+  return h.slice(0, 8) + '-' + h.slice(8, 12) + '-4' + h.slice(12, 15) + '-8' + h.slice(15, 18) + '-' + h.slice(18, 30);
+}
+const isUuidStr = v => /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(String(v || ''));
 async function savingsAddMove(fam, opts) {
   const s = savingsOf(fam);
+  // مفتاح ثابت للحركة التلقائية: نفس التغطية ما تتسجلش مرتين حتى لو جهازين راجعوا في نفس اللحظة
+  const moveId = opts.id ? (isUuidStr(opts.id) ? opts.id : uuidFromKey(opts.id)) : uuid();
+  if (opts.id && s.moves.some(m => m.id === moveId)) return moveId;
   const row = {
-    id: uuid(), family_id: fam.id, kind: opts.kind, amount_piasters: Math.round(opts.amountP || 0),
+    id: moveId, family_id: fam.id, kind: opts.kind, amount_piasters: Math.round(opts.amountP || 0),
     move_date: opts.date || today(), period_key: opts.periodKey || null,
     salary_key: opts.salaryKey || null, note: opts.note || null, debt_id: opts.debtId || null
   };
@@ -3220,6 +3665,23 @@ async function savingsAddHolding(kind) {
   }
   toast('اتضاف للمدخرات', 'ok');
 }
+async function savingsUpdateHolding(id, patch) {
+  const fam = activeFamily(); const s = savingsOf(fam);
+  const h = s.holdings.find(x => x.id === id);
+  if (!h) return false;
+  if (patch.grams != null) h.grams = Math.round(Number(patch.grams) * 1000) / 1000;
+  if (patch.karat != null) h.karat = patch.karat;
+  if (patch.purity != null) h.purity = patch.purity;
+  saveCache(); render(false);
+  if (state.mode === 'cloud' && sb && state.cloudFamily) {
+    const payload = {};
+    if (patch.grams != null) payload.grams = h.grams;
+    if (patch.karat != null) payload.karat = h.karat;
+    if (patch.purity != null) payload.purity = h.purity;
+    await cloudWriteThenSync({ table: 'savings_holdings', op: 'update', payload, match: [['id', id], ['family_id', fam.id]] }, 'التعديل اتحفظ على الموبايل وهيتـرفع لما النت يرجع');
+  }
+  return true;
+}
 async function savingsDelHolding(id) {
   const fam = activeFamily(); const s = savingsOf(fam);
   s.holdings = s.holdings.filter(x => x.id !== id);
@@ -3228,6 +3690,50 @@ async function savingsDelHolding(id) {
     await cloudWriteThenSync({ table: 'savings_holdings', op: 'delete', match: [['id', id]] }, 'اتمسح على الموبايل وهيتـمسح من السحابة لما النت يرجع');
   }
 }
+// شراء أو بيع دهب/فضة من نفس شاشة الحركة: الحركة بتتسجل عادي، والحيازة بتتظبط معاها.
+// البيع بينقص من الحيازات الموجودة (الأقدم الأول) وبيرفض لو الجرامات أكتر من اللي معاه.
+async function applyMetalEntry(fam, entry) {
+  const s = savingsOf(fam);
+  const metal = entry.metal === 'silver' ? 'silver' : 'gold';
+  const grams = Math.round(Number(entry.grams) * 1000) / 1000;
+  if (!(grams > 0)) return { ok: false, error: 'اكتب وزن الجرامات' };
+  const karat = Number(entry.karat) || 21;
+  const purity = Number(entry.purity) || 925;
+  if (entry.side === 'buy') {
+    const row = {
+      id: uuid(), family_id: fam.id, kind: metal,
+      grams, karat: metal === 'gold' ? karat : null, purity: metal === 'silver' ? purity : null,
+      note: null, label: entry.label || null
+    };
+    s.holdings.push({ id: row.id, kind: metal, karat: row.karat, purity: row.purity, grams, label: row.label || '', code: '', qty: 0, amountP: 0, createdAt: Date.now() });
+    if (entry.purpose && entry.purpose !== 'ادخار') savingsSetPurpose(fam, row.id, entry.purpose);
+    if (entry.date) savingsSetOwnedSince(fam, row.id, entry.date);
+    saveCache(); render(false);
+    if (state.mode === 'cloud' && sb && state.cloudFamily) {
+      row.created_by = state.cloudUser && state.cloudUser.id ? state.cloudUser.id : null;
+      await cloudWriteThenSync({ table: 'savings_holdings', op: 'insert', payload: row }, 'الدهب اتحفظ على الموبايل وهيتـرفع لما النت يرجع');
+    }
+    return { ok: true, added: grams };
+  }
+  const same = s.holdings
+    .filter(h => h.kind === metal && (metal === 'gold' ? String(h.karat) === String(karat) : String(h.purity || 925) === String(purity)))
+    .sort((a, b) => (a.createdAt || 0) - (b.createdAt || 0));
+  const total = same.reduce((a, h) => a + (Number(h.grams) || 0), 0);
+  if (grams > total + 1e-9) {
+    return { ok: false, error: 'الجرامات اللي بتبيعها أكتر من اللي معاك (' + num(total, 3) + ' جرام). عدّل الوزن أو سجّل الشراء الأول.' };
+  }
+  let left = grams;
+  for (const h of same) {
+    if (left <= 1e-9) break;
+    const have = Number(h.grams) || 0;
+    const take = Math.min(left, have);
+    left = Math.round((left - take) * 1000) / 1000;
+    if (have - take <= 1e-9) await savingsDelHolding(h.id);
+    else await savingsUpdateHolding(h.id, { grams: have - take });
+  }
+  return { ok: true, sold: grams };
+}
+
 async function savingsSetCash(targetP) {
   const fam = activeFamily(); const s = savingsOf(fam);
   // الأساس = حركات السيولة بس، زي ما الإجمالي بيحسبها — الديون الخارجية مش جزء من السيولة
@@ -3299,19 +3805,46 @@ async function savingsReconcile(fam) {
   const deficitP = Math.max(0, -walletP);
   const owedP = owedSavingsP + owedExtP;
 
-  if (deficitP > owedP) {
+  // عجز الفترة المفتوحة نفسها: صرف أكتر من الدخل، من غير السلف والرد لأنهم هما التغطية.
+  // المقارنة القديمة كانت بتقارن عجز النهارده بكل اللي اتسلف من الأول، فما كانتش بتكمّل الناقص.
+  const openP = periods(fam).find(x => x.open) || periods(fam)[0] || null;
+  let uncoveredP = 0, periodKey = null;
+  if (openP) {
+    periodKey = openP.f;
+    const items = itemsInPeriod(fam, openP);
+    const incP = items.filter(t => t.type === 'in' && t.src !== 'جمعية').reduce((a, t) => a + (t.amountP || 0), 0);
+    const outP = items.filter(t => t.type === 'out').reduce((a, t) => a + (t.amountP || 0), 0);
+    const gapP = Math.max(0, outP - incP);
+    // المغطّى = اللي اتسلف في الفترة ناقص اللي اترد فيها. المقارنة بالإجمالي (من غير الرد)
+    // كانت بتخلّي أي استلاف قديم يبان كأنه غطّى العجز، فالباقي الصغير ما كانش بيتغطى أبداً.
+    const financedGrossP = s.moves
+      .filter(m => (m.kind === 'loan_out' || m.kind === 'debt_out') && m.date >= openP.f && m.date < openP.t)
+      .reduce((a, m) => a + Math.abs(Number(m.amountP) || 0), 0);
+    const repaidInPeriodP = s.moves
+      .filter(m => (m.kind === 'loan_repay' || m.kind === 'debt_repay') && m.date >= openP.f && m.date < openP.t)
+      .reduce((a, m) => a + Math.max(0, Number(m.amountP) || 0), 0);
+    const financedP = Math.max(0, financedGrossP - repaidInPeriodP);
+    uncoveredP = Math.max(0, gapP - financedP);
+  }
+  // مش بنغطي أكتر من العجز الحقيقي في المحفظة، ومفيش تغطية لو مفيش عجز
+  let needP = Math.min(uncoveredP, deficitP);
+  const coveredP = needP;
+
+  if (needP > 0) {
     // محتاج يستلف أكتر
-    let needP = deficitP - owedP;
     const t = savingsTotals(fam);
     const fromSavingsP = Math.min(needP, Math.max(0, t.cashP));
     if (fromSavingsP > 0) {
-      await savingsAddMove(fam, { kind: 'loan_out', amountP: -fromSavingsP, note: 'سحب تلقائي من مدخراتك — الفلوس خلصت' });
+      await savingsAddMove(fam, { kind: 'loan_out', amountP: -fromSavingsP, id: 'auto-loan-' + periodKey + '-' + fromSavingsP,
+        note: 'سحب تلقائي من مدخراتك — الفلوس خلصت' });
       needP -= fromSavingsP;
     }
     if (needP > 0) {
-      await savingsAddMove(fam, { kind: 'debt_out', amountP: needP, note: 'دين خارجي — مفيش سيولة' });
+      // الناقص اللي المدخرات ما غطّتهوش بيفضل على نفس مسار الدين الخارجي زي ما هو
+      await savingsAddMove(fam, { kind: 'debt_out', amountP: needP, id: 'auto-debt-' + periodKey + '-' + needP,
+        note: 'دين خارجي — مفيش سيولة' });
     }
-    toast('الفلوس خلصت: التطبيق سحب ' + fmt(deficitP - owedP) + ' من مدخراتك', 'ok');
+    toast('الفلوس خلصت: اتحوّل ' + fmt(coveredP) + ' عشان تغطّي اللي صرفته', 'ok');
   } else if (owedP > deficitP) {
     // معاه فلوس تاني (المرتب نزل): بيرجّع اللي عليه، وبس اللي معاه يقدر عليه
     let payP = Math.min(owedP - deficitP, Math.max(0, walletP));
@@ -3400,6 +3933,7 @@ async function loadSavings(fid) {
     return {
       zakat: prevZ || undefined,
       zakatCloud: (cloudCfg && cloudCfg.zakat && typeof cloudCfg.zakat === 'object') ? cloudCfg.zakat : null,
+      goldLogCloud: (cloudCfg && cloudCfg.goldLog && typeof cloudCfg.goldLog === 'object') ? cloudCfg.goldLog : null,
       holdings: (hRes.data || []).map(x => ({
         id: x.id, kind: x.kind, karat: x.karat, purity: x.purity,
         grams: Number(x.grams) || 0, label: x.label || '',
@@ -3446,8 +3980,13 @@ async function fetchGoldHistory(force) {
     if (prices.length < 48) throw new Error('مفيش تاريخ كفاية');
     const vals = prices.map(x => Number(x[1])).filter(v => v > 0);
     const avg = vals.reduce((a, v) => a + v, 0) / vals.length;
+    let low = vals[0], lowAt = prices[0][0];
+    prices.forEach(x => { const v = Number(x[1]); if (v > 0 && v < low) { low = v; lowAt = x[0]; } });
     state.savingsHistory = {
       avg30: avg, last: vals[vals.length - 1], points: vals.length,
+      min: low, minAt: new Date(lowAt).toISOString(),
+      series: prices.map(x => [x[0], Number(x[1])]).filter(x => x[1] > 0),
+      windowDays: GOLD_BAR_WINDOW_DAYS,
       from: new Date(prices[0][0]).toISOString(), to: new Date(prices[prices.length - 1][0]).toISOString(),
       fetchedAt: Date.now()
     };
@@ -3577,7 +4116,12 @@ function savingsAdviceCard(fam, t) {
       bars = `<div class="alert-banner">لسه مجبتش أسعار السبائك من BTC. دوس «حدّث» في كارت السعر — مش هحسبلك سبايك بأرقام مخترعة.</div>`;
     }
   } else {
-    bars = `<div class="empty">محتاج سعر الجرام والسيولة الأول عشان أحسبلك السبايك.</div>`;
+    // بنقول الناقص بالظبط: سعر ولا سيولة — مش الاتنين على طول (طلب محمد ٢٤ ديسمبر)
+    const noPrice = !g24;
+    const noCash = !(cashP > 0);
+    if (noPrice && noCash) bars = `<div class="empty">محتاج سعر الجرام، ومحتاج أعرف سيولتك (فلوسك في البنك) عشان أحسبلك السبايك.</div>`;
+    else if (noCash) bars = `<div class="empty">محتاج أعرف سيولتك الأول: سجّل فلوسك في البنك في كارت «السيولة» اللي تحت، وأنا أحسبلك تقدر تشتري سبيكة إيه.</div>`;
+    else bars = `<div class="empty">محتاج سعر الجرام الأول عشان أحسبلك السبايك — دوس «حدّث» في كارت السعر.</div>`;
   }
 
   let adviceHtml;
@@ -3617,8 +4161,9 @@ function vSavings(fam, items) {
   const priceOld = !p || ageMs > SAVINGS_PRICE_MAX_AGE_MS;
 
   const frozenP = t.goldP + t.silverP;
-  // «المرتب» = الفلوس اللي في إيده دلوقتي (دخل الفترة − مصروفها − السداد + اللي استلافه)
+  // «المتاح دلوقتي» = الفلوس اللي في إيده فعلاً (دخل الفترة − مصروفها − السداد + اللي استلافه)
   const salaryP = Math.round(savingsWalletP(fam));
+  const openLedger = periodLedger(fam)[0] || null;
   // إجمالي الكارت = الأصول بس: المجمّد + البنك + العملات + أصول تانية.
   // «المرتب» كاش في إيدك وهو أصلاً محسوب جوه البنك، فماينفعش يتحسب مرتين
   const grandP = t.totalP;
@@ -3660,7 +4205,7 @@ function vSavings(fam, items) {
         <div style="font-weight:800;font-size:14.5px;margin-top:2px;color:#7CF7B0;white-space:nowrap">${fmtExact(t.cashP + t.fxP)}</div>
       </div>
       <div style="flex:1;min-width:0;background:rgba(255,255,255,.16);border-radius:14px;padding:9px 6px;text-align:center">
-        <div style="font-size:11.5px;opacity:.9">المرتب</div>
+        <div style="font-size:11.5px;opacity:.9">الفاضل من الشهر</div>
         <div style="font-weight:800;font-size:14.5px;margin-top:2px;color:${salaryP < 0 ? '#FFB4B4' : '#7CF7B0'};white-space:nowrap">${fmtExact(salaryP)}</div>
       </div>
       ${t.otherP ? `<div style="flex:1;min-width:0;background:rgba(255,255,255,.16);border-radius:14px;padding:9px 6px;text-align:center">
@@ -3668,7 +4213,7 @@ function vSavings(fam, items) {
         <div style="font-weight:800;font-size:14.5px;margin-top:2px;color:#7CF7B0;white-space:nowrap">${fmtExact(t.otherP)}</div>
       </div>` : ''}
     </div>
-        <div style="font-size:11px;opacity:.85;margin-top:8px;line-height:1.6">«المرتب» = اللي فاضل من قبضك بعد المصروف واللي رجّعته للمدخرات، وبره الإجمالي فوق عشان مايتحسبش مرتين.${salaryP <= 0 ? '<br>مفيش فاضل منه دلوقتي — سجّل مرتب الشهر من + ← «دخل» ← النوع «مرتب».' : ''}</div>
+        <div style="font-size:12.5px;opacity:.85;margin-top:8px;line-height:1.6">«الفاضل من الشهر» = اللي قبضته في الفترة${openLedger ? ' ' + fmtExact(openLedger.incP) : ''} ناقص اللي صرفته${openLedger ? ' ' + fmtExact(openLedger.outP) : ''}${openLedger ? (openLedger.remainingP < 0 ? ' = ناقص ' + fmtExact(Math.abs(openLedger.remainingP)) + '، واللي ناقص بيتغطى من مدخراتك أو من دين' : ' = ' + fmtExact(openLedger.remainingP)) : ''}. وهو بره الإجمالي فوق عشان مايتحسبش مرتين.</div>
 ${gMove ? `<div style="margin-top:8px;background:rgba(255,255,255,.12);border-radius:12px;padding:8px 10px;display:flex;justify-content:space-between;align-items:center"><span style="font-size:12.5px">🤝 قبض جمعية · ${esc(dl(gMove.date))}</span><b style="color:#7CF7B0">+${fmtExact(Number(gMove.amountP) || 0)}</b></div>` : ''}
     ${(t.loanP > 0 || t.extP > 0) ? `<div style="display:flex;gap:8px;margin-top:8px;flex-wrap:wrap">
       ${t.loanP > 0 ? `<div style="flex:1;min-width:130px;background:rgba(255,255,255,.12);border-radius:12px;padding:8px 6px;text-align:center"><div style="font-size:11.5px;opacity:.9">مسحوب من مدخراتك (بيرجع مع القبض)</div><div style="font-weight:800;margin-top:2px;color:#FFD36B">${fmtExact(t.loanP)}</div></div>` : ''}
@@ -3681,16 +4226,45 @@ ${gMove ? `<div style="margin-top:8px;background:rgba(255,255,255,.12);border-ra
     ${t.unpriced ? `<div class="mut" style="margin-top:8px;color:#fff;opacity:.9">⚠️ ${t.unpriced} حيازة من غير سعر — مش محسوبة فوق.</div>` : ''}
   </div>`;
 
+  // سبيكة الجرام: النهارده بكام، وآخر مرة كان السعر ده أو أقل، والمدى في الفترة المتاحة
+  // سعر المحل لو متاح، وإلا السعر العالمي عيار 24 (وبنقول أي واحد فيهم)
+  const shopBarP = savingsMarketGram('24', 'sell');
+  const intlBarP = (p && p.gold && p.gold['24'] && p.gold['24'].ask > 0) ? p.gold['24'].ask : null;
+  const barP = shopBarP || intlBarP;
+  const barLabel = shopBarP ? 'سعرها النهارده (عيار 24 من المحل)' : 'سعرها النهارده (عيار 24 عالمي — سعر المحل مش متاح)';
+  const barHist = state.savingsHistory;
+  const usdEgp = savingsCurrencyEgp('USD');
+  const barSeries = (barHist && Array.isArray(barHist.series)) ? barHist.series : [];
+  const egpGram = v => (usdEgp && v > 0) ? (v / OZ_GRAMS) * usdEgp : null;
+  const shopLog = goldLogSeries();
+  const useShopLog = shopLog.length >= GOLD_LOG_MIN_DAYS;
+  const cmpSeries = useShopLog ? shopLog : barSeries;
+  let barCheap = null, barHigh = null, barLow = null;
+  if (cmpSeries.length > 2) {
+    const lastIdx = cmpSeries.length - 1;
+    const todayUsd = cmpSeries[lastIdx][1];
+    let hitIdx = -1;
+    for (let i = lastIdx - 1; i >= 0; i--) { if (cmpSeries[i][1] <= todayUsd) { hitIdx = i; break; } }
+    const slice = cmpSeries.slice(hitIdx >= 0 ? hitIdx : 0).map(x => x[1]);
+    // النسبة مئوية من مستوى النهارده: سعر المحل والعالمي مستواهم مختلف، فأرقام مطلقة من الاتنين هتتناقض
+    barHigh = ((Math.max(...slice) - todayUsd) / todayUsd) * 100;
+    barLow = ((Math.min(...slice) - todayUsd) / todayUsd) * 100;
+    barCheap = hitIdx >= 0 ? { days: Math.max(0, Math.round((cmpSeries[lastIdx][0] - cmpSeries[hitIdx][0]) / 86400000)), at: cmpSeries[hitIdx][0] } : null;
+  }
+  const barWindowDays = (barHist && barHist.windowDays) ? barHist.windowDays : GOLD_BAR_WINDOW_DAYS;
+
   h += `<details class="card" id="priceCard"${state.savPriceOpen ? ' open' : ''}><summary style="cursor:pointer;font-weight:800;font-size:16px">💵 سعر النهارده في مصر</summary><div style="margin-top:10px"><div class="li" style="padding:0"><button type="button" class="btn-sec" id="savPriceRefresh">حدّث</button></div>`;
   if (!p) {
-    h += `<div class="alert-banner danger">لسه مجبتش السعر. دوس «حدّث»، ولو المصدر واقف اكتب السعر بإيدك تحت.</div>`;
+    h += `<div class="alert-banner danger">مصدر السعر مش متاح دلوقتي، ومفيش سعر محفوظ أستخدمه. مش بعرض رقم قديم — دوس «حدّث»، ولو المصدر لسه واقف اكتب السعر بإيدك تحت. والتطبيق بيجرّب لوحده تاني كل شوية.</div>`;
   } else {
-    if (priceOld) h += `<div class="alert-banner">⚠️ السعر قديم — آخر تحديث ${savingsAgo(p.fetchedAt)}. المصدر مش متاح دلوقتي.</div>`;
+    if (priceOld) h += `<div class="alert-banner">⚠️ السعر قديم — آخر تحديث ${savingsAgo(p.fetchedAt)}. المصدر مش متاح دلوقتي، وده آخر رقم معروف — النصاب مش بيتحسب عليه.</div>`;
     const eg = p.eg || null;
     const egOld = savingsEgAgeMs() > SAVINGS_EG_STALE_MS;
     if (eg && egOld) h += `<div class="alert-banner">⚠️ أسعار المحلات قديمة — آخر قراءة ناجحة ${savingsAgo(eg.fetchedAt)}. بنعرض آخر أرقام iSagha زي ما هي، مش بنستبدلها بأسعار عالمية.</div>`;
     const pair = (label, buy, sell) => `<div class="li"><span class="sp">${label}</span><span style="text-align:left;line-height:1.5"><b>${sell == null ? '—' : fmtExact(toPiasters(sell))}</b> <span class="mut">لو اشتريت</span><br><b>${buy == null ? '—' : fmtExact(toPiasters(buy))}</b> <span class="mut">لو بعت</span></span></div>`;
-    const srcName = eg ? 'iSagha — أسعار الصاغة في مصر' : p.source;
+    const shopLastPc = savingsShopLogLast();
+    const srcName = eg ? 'iSagha — أسعار الصاغة في مصر'
+      : (shopLastPc ? 'آخر سعر محلات متسجل — ' + dl(shopLastPc.date) + ' ' + shopLastPc.date.slice(0, 4) : p.source);
     const srcUrl = eg ? SAGHA_URL : (p.sourceUrl || '');
     const srcTime = eg && eg.asOf ? eg.asOf : savingsQuotedText(p);
     const readAgo = eg && eg.fetchedAt ? savingsAgo(eg.fetchedAt) : savingsAgo(p.fetchedAt);
@@ -3738,27 +4312,87 @@ ${gMove ? `<div style="margin-top:8px;background:rgba(255,255,255,.12);border-ra
   // «اللي بتملكه» مطوي افتراضيًا — الصفحة تبدأ قصيرة وبتتفتح بدوسة
   h += `<details class="card" id="holdCard"${state.savHoldOpen ? ' open' : ''}><summary style="cursor:pointer;font-weight:800;font-size:16px">🪙 اللي بتملكه</summary><div style="margin-top:10px">`;
   const egP = savingsPrice() && savingsPrice().eg;
-  if (!egP) h += `<div class="mut" style="margin-bottom:6px">مفيش قراءة ناجحة من أسعار المحلات — الأرقام دي من السوق العالمي.</div>`;
-  else if (savingsEgAgeMs() > SAVINGS_EG_STALE_MS) h += `<div class="mut" style="margin-bottom:6px">⚠️ أسعار المحلات — آخر قراءة ناجحة ${esc(savingsAgo(egP.fetchedAt))}.</div>`;
+  const shopLast = savingsShopLogLast();
+  const hasSilver = (s.holdings || []).some(x => x.kind === 'silver');
+  if (!egP) {
+    if (shopLast) {
+      const when = dl(shopLast.date) + ' ' + shopLast.date.slice(0, 4);
+      const fresh = savingsShopLogFresh();
+      const silverNote = (hasSilver && savingsSilverBasis() === 'global') ? ' والفضة محسوبة على سعر السوق العالمي.' : '';
+      // أقل من ساعتين = سعر حالي زي أي قراءة ناجحة. أكتر = قديم ومكتوب إمتى.
+      h += fresh
+        ? `<div class="mut" style="margin-bottom:6px">أسعار المحلات — آخر قراءة ${esc(shopLast.at ? savingsAgo(shopLast.at) : when)}${shopLast.exact ? '' : ' (سعر البيع في المحل، وممكن يفرق عن اللي هتقبضه)'}.${silverNote}</div>`
+        : `<div class="mut" style="margin-bottom:6px">⚠️ أسعار المحلات قديمة — آخر قراءة ناجحة ${esc(shopLast.at ? savingsAgo(shopLast.at) : 'يوم ' + when)}${shopLast.exact ? '' : ' (سعر البيع في المحل، وممكن يفرق عن اللي هتقبضه)'}.${silverNote}</div>`;
+    } else {
+      h += `<div class="mut" style="margin-bottom:6px">مفيش سعر محلات متسجل خالص — الأرقام دي سعر السوق العالمي، مش اللي المحل هيديهولك.</div>`;
+    }
+  }
+  else if (savingsEgAgeMs() > SAVINGS_EG_STALE_MS) h += `<div class="mut" style="margin-bottom:6px">⚠️ أسعار المحلات قديمة — آخر قراءة ناجحة ${esc(savingsAgo(egP.fetchedAt))}.</div>`;
+  if (s.holdings.length) h += `<div class="li" style="padding:0 0 4px;gap:8px"><span class="mut" style="flex:1">القيمة بسعر المحل لو بعت النهارده.</span><button type="button" class="btn-sec" data-price-refresh="1" style="padding:5px 10px;font-size:12px">تحديث</button></div>`;
   if (!s.holdings.length) h += `<div class="empty">لسه مضفتش ذهب ولا فضة.</div>`;
   else h += s.holdings.map(x => {
     const val = savingsHoldValueP(x, 'bid');
-    let title = '', sub = '';
-    if (x.kind === 'gold') { title = 'ذهب عيار ' + esc(String(x.karat)); sub = num(x.grams) + ' جرام · سعر المحل لو بعت'; }
-    else if (x.kind === 'silver') { title = 'فضة عيار ' + esc(String(x.purity || 925)); sub = num(x.grams) + ' جرام · سعر المحل لو بعت'; }
-    else if (x.kind === 'currency') {
-      const per = savingsCurrencyEgp(x.code);
-      title = esc(x.code) + ' — ' + esc(x.label || '');
-      sub = num(x.qty) + ' وحدة' + (per ? ' · الوحدة بـ ' + fmtExact(toPiasters(per)) + ' (سعر السوق)' : ' · سعر العملة مش متاح دلوقتي');
-    } else { title = esc(x.label || 'أصل'); sub = 'قيمة يدوية'; }
-    if (x.label && (x.kind === 'gold' || x.kind === 'silver')) sub += ' · ' + esc(x.label);
     const isMetal = (x.kind === 'gold' || x.kind === 'silver');
     const pur = isMetal ? savingsHoldingPurpose(fam, x) : '';
-    if (isMetal) sub += ` · <button type="button" data-purpose-holding="${esc(x.id)}" style="background:none;border:0;padding:0;font:inherit;color:inherit;text-decoration:underline">${esc(pur)}</button>`;
+    let title = '', facts = '';
+    if (x.kind === 'gold') { title = 'ذهب عيار ' + esc(String(x.karat)); facts = num(x.grams) + ' جم'; }
+    else if (x.kind === 'silver') { title = 'فضة عيار ' + esc(String(x.purity || 925)); facts = num(x.grams) + ' جم'; }
+    else if (x.kind === 'currency') {
+      const per = savingsCurrencyEgp(x.code);
+      title = esc(x.code) + (x.label ? ' — ' + esc(x.label) : '');
+      facts = num(x.qty) + ' وحدة' + (per ? ' · الوحدة بـ ' + fmtExact(toPiasters(per)) : ' · سعر العملة مش متاح دلوقتي');
+    } else { title = esc(x.label || 'أصل'); facts = 'قيمة يدوية'; }
+    const editing = state.savHoldEdit === x.id;
+    // والفورم مفتوح: بياخد الصف كله لوحده، وصف الحيازة نفسه بيتخفي تحته
+    if (editing) {
+      const isGold = x.kind === 'gold';
+      return `<div style="padding:12px 0;border-top:1px solid var(--line)">
+        <div style="display:grid;gap:10px">
+          <div style="font-weight:800;font-size:14px">تعديل: ${title}</div>
+          <div>
+            <div class="mut" style="margin-bottom:4px">الوزن (جرام)</div>
+            <input id="he-grams" type="number" inputmode="decimal" min="0.001" step="0.001" value="${num(x.grams, 3)}" style="width:100%;box-sizing:border-box">
+          </div>
+          <div>
+            <div class="mut" style="margin-bottom:4px">${isGold ? 'العيار' : 'النقاء'}</div>
+            ${isGold
+              ? `<select id="he-karat" style="width:100%;box-sizing:border-box">${['24','21','18'].map(k => `<option value="${k}"${String(x.karat) === k ? ' selected' : ''}>عيار ${k}</option>`).join('')}</select>`
+              : `<select id="he-purity" style="width:100%;box-sizing:border-box">${['999','925','900','800'].map(k => `<option value="${k}"${String(x.purity || 925) === k ? ' selected' : ''}>فضة ${k}</option>`).join('')}</select>`}
+          </div>
+          <div>
+            <div class="mut" style="margin-bottom:4px">الغرض</div>
+            <select id="he-purpose" style="width:100%;box-sizing:border-box">${SAVINGS_PURPOSES.map(pn => `<option value="${pn}"${pn === pur ? ' selected' : ''}>${pn}</option>`).join('')}</select>
+          </div>
+          <div style="display:flex;gap:8px;margin-top:2px">
+            <button type="button" class="go" data-save-holding="${esc(x.id)}" style="flex:1;margin-top:0">حفظ</button>
+            <button type="button" class="btn-sec" data-cancel-holding="1" style="flex:1">إلغاء</button>
+          </div>
+        </div>
+      </div>`;
+    }
     const chips = (isMetal && state.savPurFor === x.id)
       ? `<div class="row" style="gap:6px;margin-top:6px">${SAVINGS_PURPOSES.map(pn => `<button type="button" class="btn-sec" data-set-purpose="${esc(x.id)}|${pn}" style="flex:1;padding:5px 3px;font-size:11.5px${pn === pur ? ';border-color:var(--g);color:var(--g);font-weight:800' : ''}">${pn}</button>`).join('')}</div>`
       : '';
-    return `<div class="tx"><div class="sp"><div style="font-weight:700">${title}</div><div class="mut">${sub}${val == null ? ' · من غير سعر' : ''}</div>${chips}</div><b>${val == null ? '—' : fmtExact(val)}</b><button type="button" class="x" data-del-holding="${esc(x.id)}">✕</button></div>`;
+    const confirming = state.savDelConfirm === x.id;
+    const actions = confirming
+      ? `<div class="alert-banner" style="margin-top:8px">هيتشال من المدخرات خالص. تأكد؟</div>
+        <div style="display:flex;gap:8px;margin-top:8px">
+          <button type="button" class="go" data-del-holding-yes="${esc(x.id)}" style="flex:1;padding:7px 10px;font-size:12.5px">أيوه، احذفه</button>
+          <button type="button" class="btn-sec" data-del-holding-no="1" style="flex:1;padding:7px 10px;font-size:12.5px">إلغاء</button>
+        </div>`
+      : `<div style="display:flex;gap:8px;margin-top:8px">
+          ${isMetal ? `<button type="button" class="btn-sec" data-edit-holding="${esc(x.id)}" style="flex:1;padding:7px 10px;font-size:12.5px">تعديل</button>` : ''}
+          <button type="button" class="btn-sec" data-del-holding="${esc(x.id)}" style="flex:1;padding:7px 10px;font-size:12.5px">حذف</button>
+        </div>`;
+    return `<div style="padding:12px 0;border-top:1px solid var(--line)">
+      <div style="display:flex;align-items:baseline;gap:10px">
+        <div style="flex:1;min-width:0;font-weight:800;font-size:14px">${title}</div>
+        <b style="white-space:nowrap;font-size:14px;font-variant-numeric:tabular-nums">${val == null ? '—' : fmtExact(val)}</b>
+      </div>
+      <div class="mut" style="margin-top:3px">${facts}${isMetal ? ` · <button type="button" data-purpose-holding="${esc(x.id)}" style="background:none;border:0;padding:0;font:inherit;color:inherit;text-decoration:underline">${esc(pur)}</button>` : ''}${(x.label && isMetal) ? ' · ' + esc(x.label) : ''}${val == null ? ' · من غير سعر' : ''}</div>
+      ${chips}
+      ${actions}
+    </div>`;
   }).join('');
   if (state.savAddOpen) {
   h += `<div class="grid" style="gap:8px;margin-top:12px" id="sav-add-form">
@@ -4150,8 +4784,8 @@ function vPlan(fam, items) {
     const totB = (fam.debts || []).filter(d => d.direction === 'borrowed').reduce((s, d) => s + (d.totalP - d.paidP), 0);
     const totL = (fam.debts || []).filter(d => d.direction === 'lent').reduce((s, d) => s + (d.totalP - d.paidP), 0);
     h += `<div class="stats-strip" style="grid-template-columns:1fr 1fr"><div class="stat-mini"><small>فلوس عليك للناس</small><b style="color:var(--r)">${fmtExact(totB)}</b></div><div class="stat-mini"><small>فلوس ليك عند الناس</small><b style="color:var(--g)">${fmtExact(totL)}</b></div></div>
-    <div class="note" style="margin-bottom:12px">الديون لوحدها بره حساب صافي المرتب عشان الفلوس متتحسبش مرتين.</div>
-    <div class="card"><h2>🤝 سجّل دين جديد</h2><div class="grid" style="gap:8px"><div class="row"><select id="d-dir"><option value="borrowed">عليّا فلوس لفلان</option><option value="lent">فلوس ليّا عند فلان</option></select><input id="d-person" placeholder="اسم الشخص"></div><div class="row"><input id="d-amt" type="text" inputmode="decimal" data-money placeholder="المبلغ الإجمالي (ج.م)"><input id="d-due" type="date" value="${today()}"></div><input id="d-note" maxlength="200" placeholder="ملاحظات (اختياري) — على إيه أو امتى"><div id="d-borrow-only" style="display:flex;flex-direction:column;gap:8px"><div class="row"><select id="d-reason"><option value="cash">فلوس استلمتها</option><option value="item">حاجة اتشريتلي</option></select><input id="d-item" placeholder="اسم الحاجة (لو اتشريتلك)"></div><div class="row"><input id="d-inst" type="text" inputmode="decimal" data-money placeholder="قيمة القسط (اختياري)"><span class="mut" style="font-size:12px;align-self:center">التاريخ فوق = ميعاد القسط الجاي</span></div></div></div><button type="button" class="go" id="addDebtBtn" style="margin-top:10px">حفظ الدين</button></div>
+    <div class="note" style="margin-bottom:12px">الديون لوحدها بره حساب الفاضل من الشهر عشان الفلوس متتحسبش مرتين.</div>
+    <div class="card"><h2>🤝 سجّل دين جديد</h2><div class="grid" style="gap:8px"><div class="row"><select id="d-dir"><option value="borrowed">عليّا فلوس لفلان</option><option value="lent">فلوس ليّا عند فلان</option></select><input id="d-person" placeholder="اسم الشخص"></div><div class="row"><input id="d-amt" type="text" inputmode="decimal" data-money placeholder="المبلغ الإجمالي (ج.م)"><input id="d-due" type="date" value="${today()}"></div><input id="d-note" maxlength="200" placeholder="ملاحظات (اختياري) — على إيه أو امتى"><div id="d-borrow-only" style="display:flex;flex-direction:column;gap:8px"><div class="row"><select id="d-reason"><option value="cash">فلوس استلمتها</option><option value="item">حاجة اتشريتلي</option></select><input id="d-item" placeholder="اسم الحاجة (لو اتشريتلك)"></div><div class="mut" style="font-size:12px;line-height:1.7">«فلوس استلمتها»: الكاش بيزيد بالمبلغ. «حاجة اتشريتلي»: الدين بيتسجل والكاش مش بيتغيّر.</div><div class="row"><input id="d-inst" type="text" inputmode="decimal" data-money placeholder="قيمة القسط (اختياري)"><span class="mut" style="font-size:12px;align-self:center">التاريخ فوق = ميعاد القسط الجاي</span></div></div></div><button type="button" class="go" id="addDebtBtn" style="margin-top:10px">حفظ الدين</button></div>
     <div class="card"><h2>📋 دفتر الديون</h2>${!(fam.debts || []).length ? `<div class="empty">الحمد لله مفيش ديون متسجلة.</div>` : fam.debts.map(d => { const rem = d.totalP - d.paidP; return `<div class="tx"><div class="sp"><div style="font-weight:700">${d.direction === 'borrowed' ? 'عليك لـ' : 'ليك عند'} ${esc(d.person)}</div><div class="mut">${d.reason === 'item' && d.item ? esc(d.item) + ' · ' : ''}${Number(d.instalP) > 0 ? 'قسط ' + fmtExact(d.instalP) + ' · ' : ''}المبلغ: ${fmtExact(d.totalP)} · ادفع: ${fmtExact(d.paidP)} · الفاضل: <b>${fmtExact(rem)}</b></div></div>${rem > 0 ? (state.debtPayId === d.id
       ? `<div style="width:100%;display:flex;gap:6px;flex-wrap:wrap;margin-top:6px"><input id="dpay-amt" type="text" inputmode="decimal" data-money placeholder="المبلغ اللي دفعته (الفاضل ${fmtExact(rem)})" style="flex:1;min-width:150px"><button type="button" class="btn-ok" data-pay-debt-go="${esc(d.id)}">سجّل</button><button type="button" class="btn-sec" data-pay-debt-cancel="${esc(d.id)}">إلغاء</button></div>`
       : `<button type="button" class="btn-sec" data-pay-debt="${esc(d.id)}">سجّل دفعة</button>`) : `<span class="badge owner">خالص ✓</span>`}<button type="button" class="x" data-del-debt="${esc(d.id)}">✕</button></div>`; }).join('')}</div>`;
@@ -4176,7 +4810,7 @@ function vSubCard(fam) {
     ${!active && s && s.status === 'subscribed' && s.paidUntil ? `<div class="mut" style="margin-top:-2px">الاشتراك كان لحد ${esc(dl(String(s.paidUntil).slice(0, 10)))}</div>` : ''}
     <div class="li"><span class="sp">السعر</span><b>${subPriceTxt()}</b></div>
     <div class="mut" style="margin:2px 0 0">السعر ده بيغطي العائلة كلها — أي حد فيها بيدخل بنفس الاشتراك. وأول ${num(SUB_TRIAL_DAYS, 0)} يوم مجانًا.</div>
-    <div class="mut" style="margin:4px 0 0">الاسترداد خلال ٢٤ ساعة من الدفع.</div>
+    <div class="mut" style="margin:4px 0 0">الاسترداد خلال 24 ساعة من الدفع.</div>
     ${!active ? `<div class="alert-banner danger" style="margin-top:8px">${subLockKind() === 'sub' ? 'اشتراكك خلص — بياناتك كلها موجودة وتقدر تقرأها وتصدّرها، بس مش هتقدر تضيف أو تعدّل لحد ما تجدد.' : 'التجربة خلصت — تقدر تقرأ بياناتك وتصدّرها، بس مش هتقدر تضيف أو تعدّل لحد ما تشترك.'}</div>` : ''}
     <div class="mut" style="margin:10px 0 4px;font-weight:700">ادفع على أي رقم من دول</div>
     ${pay('إنستا باي', '01211464380')}${pay('أورنج كاش', '01211464380')}${pay('فودافون كاش', '01061059815')}
@@ -4270,13 +4904,16 @@ function vMore(fam, p, P, items) {
   }
 
   if (moreSub === 'reports') {
-    const repItems = reportMode === 'period' ? items : fam.tx.filter(t => !t.deletedAt);
+    // التقرير بيفتح على الفترة المختارة من القايمة (نفس فترات الملخص)، و«كل الفترات» لسه موجودة
+    const repPeriods = periods(fam);
+    const repP = repPeriods[repPi == null ? pi : repPi] || p;
+    const repItems = reportMode === 'period' ? itemsInPeriod(fam, repP) : fam.tx.filter(t => !t.deletedAt);
     const incP = repItems.filter(t => t.type === 'in').reduce((s, t) => s + t.amountP, 0);
     const outP = repItems.filter(t => t.type === 'out').reduce((s, t) => s + t.amountP, 0);
     const byCat = sumByPiasters(repItems.filter(t => t.type === 'out'), t => t.cat);
     // كل معاملة مالية بتظهر في التقرير بوسمها: مفيش نوع بيتسجل ومش ظاهر
     const allMoves = savingsOf(fam).moves || [];
-    const inPeriod = d => reportMode === 'all' ? true : (!d || ((!p.f || d >= p.f) && (!p.t || d <= p.t)));
+    const inPeriod = d => reportMode === 'all' ? true : (!d || ((!repP.f || d >= repP.f) && (!repP.t || d <= repP.t)));
     const moveRows = Object.keys(SAVINGS_MOVE_LABEL).map(k => {
       const list = allMoves.filter(m => m.kind === k && inPeriod(m.date));
       return { label: SAVINGS_MOVE_LABEL[k], count: list.length, totalP: list.reduce((a, m) => a + (Number(m.amountP) || 0), 0) };
@@ -4293,7 +4930,7 @@ function vMore(fam, p, P, items) {
       ${smartAnswerHtml(smartAnswer)}
     </div>
     <div class="card"><div class="li" style="padding-top:0"><h2 class="sp" style="margin:0">📊 ملخص الحسابات والتنزيل</h2>
-      <select id="repModeSel" style="width:auto"><option value="period"${reportMode === 'period' ? ' selected' : ''}>الفترة دي</option><option value="all"${reportMode === 'all' ? ' selected' : ''}>كل الفترات</option></select></div>
+      <select id="repModeSel" style="width:auto">${repPeriods.map((x, i) => `<option value="p${i}"${reportMode === 'period' && (repPi == null ? pi : repPi) === i ? ' selected' : ''}>${esc(x.l)}</option>`).join('')}<option value="all"${reportMode === 'all' ? ' selected' : ''}>كل الفترات</option></select></div>
       <div style="display:flex;gap:8px;flex-wrap:wrap;margin-bottom:12px"><button type="button" class="btn-sec" id="exportCsvBtn">📥 نزّل شيت إكسل</button><button type="button" class="btn-sec" id="exportPdfBtn">🖨️ اطبع / احفظ PDF</button></div>
       <table class="tbl"><thead><tr><th>البند</th><th>المبلغ</th></tr></thead><tbody>
         <tr><td>إجمالي اللي دخل</td><td style="color:var(--g);font-weight:700">${fmtExact(incP)}</td></tr>
@@ -4396,8 +5033,6 @@ function vMore(fam, p, P, items) {
 
 // ------------------------------ المسار (زرار الرجوع + الريفريش) ------------------------------
 // كل شاشة بتتسجل في الـ hash: الرجوع بيرجّعك جوا البرنامج، والريفريش/السحب لتحت بيفتح نفس الشاشة.
-const ROUTE_PLAN_SUBS = ['budgets', 'savings', 'rec', 'debts', 'goals'];
-const ROUTE_MORE_SUBS = ['reports', 'fam', 'set', 'admin'];
 function routeString() {
   let r = tab;
   if (tab === 'plan' && ROUTE_PLAN_SUBS.indexOf(planSub) >= 0) r += '/' + planSub;
@@ -4475,8 +5110,10 @@ function renderInner(preserveInput) {
     return;
   }
   const needsAuth = state.mode === 'cloud' && !state.cloudUser;
-  const needsSetup = (state.mode === 'cloud' && state.cloudUser && !state.cloudFamily) || (state.mode === 'local' && !state.setupDone);
-  const showApp = !needsAuth && !needsSetup;
+  // داخل بحساب لكن لسه بنجيب العيلة: دي مش «مفيش عيلة»، دي «استنى شوية»
+  const loadingFam = state.mode === 'cloud' && state.cloudUser && !state.cloudFamily && syncInFlight > 0;
+  const needsSetup = (state.mode === 'cloud' && state.cloudUser && !state.cloudFamily && !loadingFam) || (state.mode === 'local' && !state.setupDone);
+  const showApp = !needsAuth && !needsSetup && !loadingFam;
 
   $('#bottomNav').style.display = showApp ? 'flex' : 'none';
   $('#per').style.display = showApp ? '' : 'none';
@@ -4492,6 +5129,10 @@ function renderInner(preserveInput) {
     if (!state.online && !state.cloudUser) { $('#view').innerHTML = vOfflineEmpty(); return; }
     $('#view').innerHTML = vAuth(); return;
   }
+  if (loadingFam) {
+    $('#view').innerHTML = `<div class="card empty" style="margin:24px auto;max-width:520px">⏳ بنجيب بيانات عيلتك…</div>`;
+    return;
+  }
   if (needsSetup) {
     // مفيش نت ومفيش أي حاجة متخزنة: نقولها صريح بدل ما نعرض شاشة "عائلة جديدة" كأن الحساب ضاع
     if (state.mode === 'cloud' && !state.cloudFamily && !state.online && setupMode === 'choose') { $('#view').innerHTML = vOfflineEmpty(); return; }
@@ -4504,7 +5145,6 @@ function renderInner(preserveInput) {
   $('#per').innerHTML = P.map((x, i) => `<option value="${i}"${i === pi ? ' selected' : ''}>${esc(x.l)}</option>`).join('');
   document.querySelectorAll('nav [data-t]').forEach(b => b.classList.toggle('on', b.dataset.t === tab || (b.dataset.t === 'sav' && tab === 'plan' && planSub === 'savings')));
   const planBtn = document.querySelector('nav [data-t="plan"]');
-  if (planBtn) planBtn.classList.toggle('has-alert', showApp && currentBudgetAlerts().length > 0);
   const moreBtn = document.querySelector('#bottomNav [data-t="more"]');
   if (moreBtn) {
     const famM = activeFamily();
@@ -4514,7 +5154,7 @@ function renderInner(preserveInput) {
   if (planBtn) planBtn.classList.toggle('has-rec', showApp && (dueRecurring(activeFamily()).length > 0 || recurringSoon(activeFamily()).length > 0));
 
   if (preserveInput && document.activeElement && document.activeElement.closest('#view')) return;
-  $('#view').innerHTML = readOnlyBanner() + subReqBanner() + (voiceItems && voiceItems.length && activeFamily().id === voiceFamilyId ? voiceCardHtml() : '') + (tab === 'sum' ? vSum(fam, p, P, items) : tab === 'log' ? vLog(fam, items) : tab === 'plan' ? vPlan(fam, items) : vMore(fam, p, P, items));
+  $('#view').innerHTML = readOnlyBanner() + subReqBanner() + (voiceDebt ? voiceDebtCardHtml() : '') + (voiceItems && voiceItems.length && activeFamily().id === voiceFamilyId ? voiceCardHtml() : '') + (tab === 'sum' ? vSum(fam, p, P, items) : tab === 'log' ? vLog(fam, items) : tab === 'plan' ? vPlan(fam, items) : vMore(fam, p, P, items));
   bindDynamicInputs();
 }
 
@@ -4583,7 +5223,12 @@ function bindDynamicInputs() {
     const el = $('#flt-' + k);
     if (el) el.onchange = e => { filters[k] = e.target.value; render(false); };
   });
-  if ($('#repModeSel')) $('#repModeSel').onchange = e => { reportMode = e.target.value; render(false); };
+  if ($('#repModeSel')) $('#repModeSel').onchange = e => {
+    const v = e.target.value;
+    if (v === 'all') { reportMode = 'all'; }
+    else { reportMode = 'period'; repPi = Number(String(v).slice(1)); }
+    render(false);
+  };
 }
 
 // ===== مصادر الدخل =====
@@ -4713,6 +5358,7 @@ const VOICE_CLIENT_TIMEOUT_MS = 10000;
 const VOICE_ONE_OFF = '__voice_one_off__';
 let editVoiceNames = null;
 let voiceDraft = null;
+let voiceDebt = null;   // دين اتقال بالكلام ومستني تأكيد قبل الحفظ
 const VOICE_AI_LABELS = new Map([
   ['البيت', ['صيانة', 'أكل وشرب', 'إيجار', 'أخرى']],
   ['المواصلات', ['بنزين', 'مواصلات الشغل', 'صيانة العربية', 'أخرى']],
@@ -4727,6 +5373,8 @@ const AR_DIGIT_MAP = {'0':'0','1':'1','2':'2','3':'3','4':'4','5':'5','6':'6','7
 
 function normAr(t) {
   return (t || '')
+    // الأرقام الهندية (٢٠٠) والفارسية (۲۰۰) بتتحول لاتيني قبل أي تحليل، عشان «٢٠٠ جنيه» تساوي «200 جنيه» بالظبط
+    .replace(/[٠-٩]/g, d => String(d.charCodeAt(0) - 1632))
     .replace(/[۰-۹]/g, d => String(d.charCodeAt(0) - 1776))
     .replace(/[0-9٫٬]/g, d => (AR_DIGIT_MAP[d] !== undefined ? AR_DIGIT_MAP[d] : d))
     .replace(/[أإآٱ]/g, 'ا')
@@ -4743,7 +5391,7 @@ const NUM_TENS = {عشرين:20, تلاتين:30, ثلاثين:30, اربعين:
 const NUM_HUNDREDS = {ميه:100, مايه:100, مئه:100, مائه:100, ميتين:200, مئتين:200, ميتان:200, تلتميه:300, تلتمائه:300, تلاتميه:300, اربعميه:400, خمسميه:500, خمسمائه:500,
   ستميه:600, سبعميه:700, تمنميه:800, تسعميه:900};
 const NUM_THOUSANDS = {الف:1000, الاف:1000, تلاف:1000, الالف:1000, الفين:2000};
-const NUM_WORDS = {...NUM_UNITS, ...NUM_TENS, ...NUM_HUNDREDS, ...NUM_THOUSANDS};
+const NUM_WORDS = {...NUM_UNITS, ...NUM_TENS, ...NUM_HUNDREDS, ...NUM_THOUSANDS, 'جنيهين':2, 'جنيهان':2};
 const DIGIT_AMOUNT = /[0-9]+(?:[.,][0-9]+)*/;
 const amountStart = (word = '') => /^\d/.test(word) || Object.hasOwn(NUM_WORDS, word);
 const VOICE_CURRENCY = new Set(['جنيه','جنيهات','جنيها','ج','egp']);
@@ -4817,6 +5465,15 @@ function splitSpokenSegments(txt, fam) {
     for (let j=0; j<hit.length; j++) words[i+j].protected = true;
     i += hit.length-1;
   }
+  // «٢٤/١٢» و«2026-12-24» تواريخ مش مبالغ: بنحمي أرقام التاريخ عشان مايتقروش مصروفين
+  const isNumTok = k => /^\d+$/.test(k || '');
+  const gap = (a, b) => txt.slice(words[a].end, words[b].start);
+  const dateSep = g => /^[\s]*[\/\-][\s]*$/.test(g);
+  for (let i = 0; i + 1 < words.length; i++) {
+    if (!isNumTok(words[i].key) || !isNumTok(words[i+1].key) || !dateSep(gap(i, i+1))) continue;
+    words[i].protected = true; words[i+1].protected = true;
+    if (i + 2 < words.length && isNumTok(words[i+2].key) && dateSep(gap(i+1, i+2))) words[i+2].protected = true;
+  }
   const number = i => words[i]?.protected ? '' : amountToken(words[i]?.key || '');
   const spans = [];
   for (let i=0;i<words.length;i++) {
@@ -4875,6 +5532,252 @@ function parseSpokenItems(rawText, fam) {
     const date = own === undefined ? sentenceDate : own;
     return {amountP:amount>0?toPiasters(amount):0, catId:hit?.catId || '', subName, seg, note:note.slice(0,120), date, confident:!!(amount>0 && hit && subName)};
   });
+}
+// ===== الدين من الكلام =====
+// «بتاع الفلافل عايز مني اتنين جنيه» و«بتاع الفلافل ليه عندي اتنين جنيه» = دين عليّا.
+// «محمد عليه لي خمسين جنيه» = دين ليّا عند محمد. الاتجاهين عكس بعض، فمفيش تخمين هنا:
+// كل صيغة معروفة لها اتجاه واحد، واللي فيها الاتنين (أو صيغة مش معروفة خالص) بنسأله قبل الحفظ.
+const DEBT_I_OWE = 'borrowed';    // دين عليّا أنا
+const DEBT_THEY_OWE = 'lent';     // دين ليّا عند حد
+const DEBT_ASKERS = ['عايز','عاوز','عايزه','عاوزه','عايزين','عاوزين','طالب','بيطلب','محتاج','محتاجه','بياخد'];
+const DEBT_LEAD_WORDS = /^(?:و|بس|كمان|يعني|طيب|انا|انما|هو|هي|من|ل|على|عليا|عند|عندي|عنده|عندها|عندهم|عليه|لي|ليا|دين|دينه|سلفه|سلفة|باقي|ناقص|فلوس)(?=\s|$)/u;
+function debtTrim(s) {
+  return String(s || '').replace(/\s+/g, ' ').replace(/^[\s،,؛;.!؟?«»"']+|[\s،,؛;.!؟?«»"']+$/g, '').trim();
+}
+function debtClean(s) {
+  let out = debtTrim(s);
+  for (let i = 0; i < 3; i++) {
+    const next = debtTrim(out.replace(DEBT_LEAD_WORDS, ''));
+    if (next === out) break;
+    out = next;
+  }
+  // «لبتاع الفلافل» ← «بتاع الفلافل»: ل الملتصقة في أول الاسم
+  const first = out.split(' ')[0] || '';
+  if (first.length > 2 && first[0] === 'ل' && !NUM_WORDS[first.slice(1)] && !VOICE_CURRENCY.has(first.slice(1))) out = out.slice(1);
+  return out;
+}
+// بيرجّع {direction, person, amountP, note, date, sentence} أو null لو الجملة مش عن دين
+function detectDebt(rawText, fam) {
+  const txt = String(rawText || '');
+  if (!txt.trim()) return null;
+  const toks = voiceTokens(txt);
+  // «وعليه لي» = «عليه لي»: بنشيل «و» الابتدائية قبل ما ندوّر على الصيغة
+  const keys = toks.map(t => t.key).map(k => (k.length > 2 && k[0] === 'و' ? k.slice(1) : k));
+  const has = w => keys.includes(w);
+  const hasAny = (...ws) => ws.some(w => keys.includes(w));
+  const startsWith = p => keys.findIndex(k => k.startsWith(p));
+  const marks = new Set();
+  const mark = i => { if (i >= 0) marks.add(i); };
+  const iOwe = [], theyOwe = [];
+
+  // ===== دين عليّا: هو اللي بيطلب مني، أو ليه عندي، أو عليّا ليه =====
+  const asker = DEBT_ASKERS.find(w => has(w));
+  if (asker && has('مني')) { iOwe.push('عايز مني'); mark(keys.indexOf(asker)); mark(keys.indexOf('مني')); }
+  if (has('ليه') && has('عندي')) { iOwe.push('ليه عندي'); mark(keys.indexOf('ليه')); mark(keys.indexOf('عندي')); }
+  if (has('عليا')) { iOwe.push('عليا'); mark(keys.indexOf('عليا')); }
+  if (startsWith('استلف') >= 0) {
+    const i = startsWith('استلف');
+    if (has('مني')) { theyOwe.push('استلف مني'); mark(i); mark(keys.indexOf('مني')); }
+    else if (has('من')) { iOwe.push('استلفت من'); mark(i); mark(keys.indexOf('من')); }
+    else { iOwe.push('استلفت'); mark(i); }
+  }
+  if (has('سلفني')) { iOwe.push('سلفني'); mark(keys.indexOf('سلفني')); }
+  if (has('سلفت')) {
+    if (has('من')) { iOwe.push('سلفت من'); mark(keys.indexOf('سلفت')); mark(keys.indexOf('من')); }
+    else { theyOwe.push('سلفت'); mark(keys.indexOf('سلفت')); }
+  }
+  if (has('من') && (has('خدت') || has('اخدت'))) { iOwe.push('خدت من'); mark(Math.max(keys.indexOf('خدت'), keys.indexOf('اخدت'))); mark(keys.indexOf('من')); }
+  if (has('مديون')) {
+    if (hasAny('لي','ليا','مني')) theyOwe.push('مديون لي'); else iOwe.push('مديون');
+    mark(keys.indexOf('مديون'));
+  }
+
+  // ===== دين ليّا: هو اللي عليه، أو استلف مني، أو سلفته =====
+  const onHim = startsWith('عليه');
+  if (onHim >= 0) { theyOwe.push('عليه'); mark(onHim); }
+  if (has('مني') && hasAny('واخد','خد','اخد') && !has('خدت') && !has('اخدت')) {
+    theyOwe.push('واخد مني'); mark(Math.max(keys.indexOf('واخد'), keys.indexOf('خد'), keys.indexOf('اخد'))); mark(keys.indexOf('مني'));
+  }
+  if (has('ليا') && hasAny('عند','عنده','عندها')) { theyOwe.push('ليا عند'); mark(keys.indexOf('ليا')); }
+
+  // بنقرا المبلغ من غير حماية أسماء الأقسام: «مية» هنا رقم مش بند «ميه»
+  const amtSeg = splitSpokenSegments(txt, {cats: []}).find(part => part.amount > 0) || null;
+  if (!iOwe.length && !theyOwe.length) {
+    // صيغة مش معروفة: بنسأل بس لو الجملة شكلها دين فعلاً (دين/سلفة/باقي + شخص + مبلغ)
+    const debtish = hasAny('دين','دينه','سلفه','سلفة','مديون','حساب','باقي','قسط');
+    const personish = hasAny('مني','عندي','عليه','ليا','عنده','عندها','عليا');
+    if (!(debtish && personish && amtSeg)) return null;
+  }
+  // الاتنين مع بعض؟ مش بنختار اتجاه من دماغنا
+  const direction = iOwe.length && !theyOwe.length ? DEBT_I_OWE : (theyOwe.length && !iOwe.length ? DEBT_THEY_OWE : null);
+
+  // splitSpokenSegments بيرجّع نص المقطع مش مكانه، فبنجيب مكانه من الجملة نفسها
+  const amtStart = amtSeg ? Math.max(0, txt.indexOf(amtSeg.seg)) : txt.length;
+  const markIdx = [...marks].sort((a, b) => a - b);
+  const firstIdx = markIdx.length ? markIdx[0] : -1;
+  const lastIdx = markIdx.length ? markIdx[markIdx.length - 1] : -1;
+  let before = firstIdx >= 0 ? txt.slice(0, toks[firstIdx].start) : txt.slice(0, amtStart);
+  const afterEnd = (amtSeg && lastIdx >= 0 && amtStart > toks[lastIdx].end) ? amtStart : txt.length;
+  const after = lastIdx >= 0 ? txt.slice(toks[lastIdx].end, afterEnd) : '';
+  if (amtSeg && firstIdx >= 0 && amtStart < toks[firstIdx].start) before = '';   // المبلغ قبل الفعل
+  let person = debtClean(before);
+  let extra = '';
+  const rel = person.split(/\s+(?:اللي|اللى)\s+/u);
+  if (rel.length > 1) { person = debtTrim(rel[0]); extra = debtTrim(rel.slice(1).join(' ')); }
+  const tail = debtClean(after);
+  if (!person) person = tail;
+  else if (tail && !extra) extra = tail;
+  // ===== نوع الدين: بضاعة اتاخدت ولا فلوس كاش =====
+  // «بتاع الفلافل عايز مني اتنين جنيه» = بضاعة: الدين بيتسجل والكاش مايتغيّرش.
+  // «استلفت من محمد خمسمية» = فلوس: السيولة بتزيد فعلًا.
+  // مش واضح؟ بنعرضله الاتنين في الكارت ويختار — مفيش تخمين على فلوسه.
+  const GOODS_KEYS = ['بضاعه','حاجه','حاجات','طلبات','مشتريات','فاتوره','باقي','حساب','اشتريت','اشتري','شريت','كيلو','علبه','شوال','كرتونه','اكل','فطار','غدا','عشا'];
+  const CASH_KEYS = ['كاش','قرض','قرضه','فلوس','استلف','استلفت','سلفني','سلفت','سلفه','مبلغ'];
+  const SHOP_KEYS = ['بتاع','بتاعه','صاحب','صاحبه','بقال','جزار','عطار','فرن','مخبز','سوبر','ماركت','محل','مطعم','كافيه','قهوه','صيدليه','كشك','خضار','فكهاني','ورشه','مكتبه','بوتيك','مغسله','حداد','نجار','سباك','كهربائي','حلاق','بقاله','عطاره','جزاره'];
+  const personKeys = voiceTokens(person).map(t => t.key);
+  let kind = null;
+  if (keys.some(k => CASH_KEYS.includes(k))) kind = 'cash';
+  else if (keys.some(k => GOODS_KEYS.includes(k))) kind = 'goods';
+  else if (personKeys.some(k => SHOP_KEYS.includes(k))) kind = 'goods';
+  // اسم الحاجة: «بتاع الفلافل» ← الحاجة «الفلافل»
+  let item = '';
+  if (kind === 'goods') {
+    const shopAt = personKeys.findIndex(k => SHOP_KEYS.includes(k));
+    const rest = shopAt >= 0 ? personKeys.slice(shopAt + 1) : [];
+    if (rest.length) item = rest.join(' ');
+  }
+  const said = spokenDate(txt);
+  return {
+    direction,
+    kind,
+    item: item.slice(0, 60),
+    person: person.slice(0, 60),
+    amountP: amtSeg ? toPiasters(amtSeg.amount) : 0,
+    note: (extra || debtTrim(txt)).slice(0, 200),
+    date: (said === undefined || said === null) ? today() : said,
+    sentence: debtTrim(txt).slice(0, 200),
+    why: iOwe.concat(theyOwe),
+  };
+}
+function captureDebtCard() {
+  if (!voiceDebt) return;
+  const p = document.getElementById('vd-person'), a = document.getElementById('vd-amt'),
+    n = document.getElementById('vd-note'), dt = document.getElementById('vd-date'),
+    it = document.getElementById('vd-item');
+  if (p) voiceDebt.person = p.value.trim().slice(0, 60);
+  if (a) voiceDebt.amountP = toPiasters(numVal('#vd-amt'));
+  if (n) voiceDebt.note = n.value.trim().slice(0, 200);
+  if (it) voiceDebt.item = it.value.trim().slice(0, 60);
+  if (dt && dt.value) voiceDebt.date = dt.value;
+}
+// جملة واحدة تقول بالظبط اللي هيحصل للكاش قبل الحفظ
+function debtKindSummary(d) {
+  if (!d) return '';
+  const amt = fmtExact(d.amountP || 0);
+  const who = d.person || 'اللي كتبته';
+  const dirTxt = d.direction === DEBT_I_OWE ? 'دين عليك ' + amt + ' لـ ' + who
+    : d.direction === DEBT_THEY_OWE ? 'دين ليك ' + amt + ' عند ' + who : '';
+  if (!dirTxt) return 'لسه محتاج تحدد مين اللي عليه الدين (فوق).';
+  if (d.kind === 'goods') return 'هيتسجل ' + dirTxt + '. والكاش والمدخرات مش هيتغيّروا خالص — دي حاجة اتاخدت، مش فلوس.';
+  if (d.kind === 'cash') return 'هيتسجل ' + dirTxt + '. و' + (d.direction === DEBT_I_OWE
+    ? 'الكاش هيزيد ' + amt + ' لأنك استلمت فلوس.'
+    : 'الكاش هيقل ' + amt + ' لأنك سلّمت فلوس.');
+  return 'محتاج تحدد نوع الدين: حاجة اتاخدت (الكاش مايتغيّرش) ولا فلوس كاش (الكاش يتحرك)؟';
+}
+// تحديث الجملة وهي بيكتب المبلغ، من غير ما الشاشة كلها تترسم تاني
+function voiceDebtRefreshSummary() {
+  const el = document.getElementById('vd-summary');
+  if (!el || !voiceDebt) return;
+  const cur = { ...voiceDebt };
+  const amtEl = document.getElementById('vd-amt');
+  if (amtEl) cur.amountP = toPiasters(numVal(amtEl));
+  el.textContent = debtKindSummary(cur);
+}
+function voiceDebtCardHtml() {
+  const d = voiceDebt;
+  if (!d) return '';
+  const pick = (val, label, sub) => {
+    const on = d.direction === val;
+    return `<button type="button" data-ddebt="${val}" style="flex:1;text-align:right;padding:10px;border-radius:10px;border:${on ? '2px solid var(--ac)' : '1px solid var(--line)'};background:transparent;color:inherit;font:inherit;font-weight:${on ? '800' : '400'}">${on ? '✓ ' : ''}${label}<div class="mut" style="font-weight:400;font-size:12px;margin-top:2px">${sub}</div></button>`;
+  };
+  const kindPick = (val, label, sub) => {
+    const on = d.kind === val;
+    return `<button type="button" data-dkind="${val}" style="flex:1;text-align:right;padding:10px;border-radius:10px;border:${on ? '2px solid var(--ac)' : '1px solid var(--line)'};background:transparent;color:inherit;font:inherit;font-weight:${on ? '800' : '400'}">${on ? '✓ ' : ''}${label}<div class="mut" style="font-weight:400;font-size:12px;margin-top:2px">${sub}</div></button>`;
+  };
+  const head = d.direction === DEBT_I_OWE ? 'دين <b style="color:var(--r)">عليك</b> — انت اللي هتدفع'
+    : d.direction === DEBT_THEY_OWE ? 'دين <b style="color:var(--g)">ليك</b> — هو اللي هيدفعلك'
+    : 'مش عارف مين اللي عليه الدين — اختار تحت';
+  return `<div class="card" id="voiceDebt" tabindex="-1" style="border:2px solid var(--ac)"><h2>فهمت إن ده دين — راجعه</h2><div class="mut" style="margin-bottom:8px">«${esc(d.sentence)}»</div><div style="font-size:15px;line-height:1.8;margin-bottom:8px">${head}</div><div class="row" style="gap:6px;margin-bottom:10px">${pick(DEBT_I_OWE, 'عليّا أنا', 'أنا اللي هدفع')}${pick(DEBT_THEY_OWE, 'ليّا عند حد', 'هو اللي هيدفعلي')}</div><div class="mut" style="font-weight:700;margin-bottom:4px">الدين ده إيه؟</div><div class="row" style="gap:6px;margin-bottom:10px">${kindPick('goods', 'حاجة اتاخدت', 'بضاعة أو أكل — الكاش مايتغيّرش')}${kindPick('cash', 'فلوس كاش', 'استلمت أو سلّمت فلوس')}</div><label for="vd-person">مين صاحب الدين</label><input id="vd-person" maxlength="60" value="${esc(d.person || '')}" placeholder="مثلاً: بتاع الفلافل"><label for="vd-amt">المبلغ (ج.م)</label><input id="vd-amt" type="text" inputmode="decimal" data-money value="${d.amountP ? num(fromPiasters(d.amountP)) : ''}" placeholder="المبلغ"><label for="vd-item">اسم الحاجة (لو بضاعة)</label><input id="vd-item" maxlength="60" value="${esc(d.item || '')}" placeholder="مثلاً: فلافل"><label for="vd-note">ملاحظة</label><input id="vd-note" maxlength="200" value="${esc(d.note || '')}" placeholder="المكان أو السبب"><label for="vd-date">التاريخ</label><input id="vd-date" type="date" value="${d.date || today()}"><div id="vd-summary" class="note" role="status" style="margin-top:10px;font-weight:700;line-height:1.8">${esc(debtKindSummary(d))}</div><button type="button" class="go" id="vd-save" style="margin-top:10px">سجّل الدين</button><button type="button" class="btn-sec" id="vd-cancel" style="margin-top:8px;width:100%">إلغاء</button></div>`;
+}
+// بيحوّل الكلام لدين ويعرض المراجعة. بيرجع true لو الجملة اتعاملت كدين.
+function maybeDebtReview(text) {
+  if (editId || ty !== 'out') return false;
+  const d = detectDebt(text, activeFamily());
+  if (!d) { if (voiceDebt) { voiceDebt = null; render(false); } return false; }
+  voiceDebt = d;
+  // بنقفل شاشة الحركة من غير رسالة «اتلغى» — احنا مش بنلغي، احنا بنسأل
+  clearVoiceDraft();
+  $('#sheet').classList.remove('show');
+  render(false);
+  const card = document.getElementById('voiceDebt');
+  if (card) { card.scrollIntoView({block:'center'}); card.focus({preventScroll:true}); }
+  return true;
+}
+async function saveVoiceDebt() {
+  const d = voiceDebt;
+  if (!d) return;
+  captureDebtCard();
+  const fam = activeFamily();
+  if (d.direction !== DEBT_I_OWE && d.direction !== DEBT_THEY_OWE) { toast('اختار مين اللي عليه الدين: انت ولا هو', 'err'); return; }
+  if (d.kind !== 'goods' && d.kind !== 'cash') { toast('اختار نوع الدين: حاجة اتاخدت ولا فلوس كاش', 'err'); return; }
+  if (!d.person) { toast('اكتب اسم الشخص', 'err'); return; }
+  if (!(d.amountP > 0)) { toast('اكتب مبلغ الدين', 'err'); return; }
+  const dChk = checkTxDate(d.date || today());
+  if (!dChk.ok) { toast(dChk.msg, 'err'); return; }
+  const made = await createDebtRecord(fam, {
+    direction: d.direction, person: d.person, totalP: d.amountP, date: dChk.date, due: dChk.date,
+    reason: d.kind === 'goods' ? 'item' : 'cash', item: d.kind === 'goods' ? (d.item || '') : '', instalP: 0, note: d.note || ''
+  });
+  if (!made) return;
+  voiceDebt = null;
+  saveCache(); render(false);
+  const cashTxt = d.kind === 'goods' ? ' · الكاش زي ما هو' : (d.direction === DEBT_I_OWE ? ' · زاد الكاش' : ' · قل الكاش');
+  toast(d.direction === DEBT_I_OWE
+    ? 'اتسجل دين عليك ' + fmtExact(d.amountP) + ' لـ ' + d.person + cashTxt
+    : 'اتسجل دين ليك ' + fmtExact(d.amountP) + ' عند ' + d.person + cashTxt, 'ok');
+}
+// الحفظ نفسه: نفس مسار فورم الدين بالظبط (حركة السيولة + جدول الديون)
+// بس حركة السيولة بتحصل للفلوس الكاش بس. دين البضاعة («اتنين جنيه فلافل») بيتسجل دين
+// من غير ما يلمس الكاش ولا المدخرات — عشان ما يبانش إن معاك فلوس ما استلمتهاش.
+async function createDebtRecord(fam, o) {
+  const dir = o.direction === DEBT_THEY_OWE ? DEBT_THEY_OWE : DEBT_I_OWE;
+  const isCash = o.reason !== 'item';
+  const newDebtId = uuid();
+  if (isCash) {
+    await savingsAddMove(fam, {
+      kind: dir === DEBT_THEY_OWE ? 'debt_lent' : 'debt_borrowed',
+      amountP: dir === DEBT_THEY_OWE ? -o.totalP : o.totalP,
+      note: (dir === DEBT_THEY_OWE ? 'سلّفت: ' : 'استلفت من: ') + o.person + (o.reason === 'item' && o.item ? ' · ' + o.item : ''),
+      debtId: newDebtId
+    });
+  }
+  const debtObj = {
+    id: newDebtId, direction: dir, person: o.person, totalP: o.totalP, paidP: 0,
+    date: o.date || today(), dueDate: o.due || o.date || today(),
+    reason: o.reason || 'cash', item: o.item || '', instalP: o.instalP || 0, note: o.note || ''
+  };
+  fam.debts.push(debtObj);
+  saveCache(); render(false);
+  if (state.mode === 'cloud' && sb) {
+    await cloudWriteThenSync({ table: 'debts', op: 'insert', payload: {
+      id: newDebtId, family_id: fam.id, direction: dir, person_name: o.person,
+      total_piasters: o.totalP, debt_date: debtObj.date, due_date: debtObj.dueDate,
+      reason: debtObj.reason, item_desc: debtObj.item || null,
+      installment_piasters: debtObj.instalP || null, note: debtObj.note || null,
+      created_by: state.cloudUser.id, updated_by: state.cloudUser.id
+    } }, 'اتحفظ على الموبايل وهيتـرفع لما النت يرجع');
+  }
+  return debtObj;
 }
 function voiceCardHtml() {
   const fam = activeFamily();
@@ -5193,6 +6096,7 @@ function showVoiceReview(transcript, items, status) {
   review?.focus({preventScroll:true});
 }
 function applyLocalVoiceReview(transcript, status) {
+  if (maybeDebtReview(transcript)) return;
   const fam = activeFamily();
   const parsed = dedupeSpokenItems(parseSpokenItems(transcript, fam).filter(x => x.amountP > 0 || x.catId));
   if (!parsed.length) {
@@ -5325,6 +6229,7 @@ async function sendVoiceDraft(raw, draft = voiceDraft) {
     $('#voiceAiStatus').hidden = false;
     return;
   }
+  if (maybeDebtReview(original)) return;
   const transcript = cloudVoiceText(original);
   if (!transcript || !voiceCanSend()) {
     const reason = localVoiceFallbackReason(transcript);
@@ -6090,7 +6995,7 @@ document.addEventListener('change', async e => {
 function checkTxDate(v) {
   if (!v) return { ok: true, date: today() };
   const t = String(v).trim();
-  if (!/^\d{4}-\d{2}-\d{2}$/.test(t)) return { ok: false, msg: 'التاريخ مش مظبوط — اختاره من التقويم تاني (يوم/شهر/سنة)' };
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(t)) return { ok: false, msg: 'التاريخ مش مظبوط — اختاره من التقويم تاني' };
   const [y, m, d] = t.split('-').map(Number);
   const dt = new Date(Date.UTC(y, m - 1, d, 12));
   if (dt.getUTCFullYear() !== y || dt.getUTCMonth() !== m - 1 || dt.getUTCDate() !== d || y < 1900 || y > 2200)
@@ -6247,11 +7152,31 @@ function applyPendingTx(fam, tx, editId) {
   fam.tx.unshift(tx);
 }
 
+// بصمة الضغط: الزر بيتحس إنه اتداس على لمسة الإصبع نفسها (مش على :active اللي بيتأخر على الموبايل)
+document.addEventListener('pointerdown', e => {
+  const b = e.target && e.target.closest ? e.target.closest('button,[role="button"],.chip') : null;
+  if (!b || b.disabled || b.classList.contains('is-busy')) return;
+  b.classList.add('is-pressed');
+  if (navigator.vibrate) { try { navigator.vibrate(8); } catch (_) {} }
+}, { passive: true });
+const clearPressed = () => { document.querySelectorAll('.is-pressed').forEach(el => el.classList.remove('is-pressed')); };
+['pointerup', 'pointercancel', 'pointerleave', 'touchend', 'blur'].forEach(ev => document.addEventListener(ev, clearPressed, true));
+
 function toast(msg, kind) {
   const d = document.createElement('div'); d.className = 'toast ' + (kind === 'ok' ? 'ok' : 'err');
   d.textContent = msg; document.body.appendChild(d); setTimeout(() => d.remove(), 3500);
 }
 
+document.addEventListener('change', e => {
+  if (!e.target) return;
+  if (e.target.id === 'm-side') setTy(e.target.value === 'sell' ? 'in' : 'out');
+  if (e.target.id === 'm-metal') {
+    const silver = e.target.value === 'silver';
+    const k = document.getElementById('m-karat'), pu = document.getElementById('m-purity');
+    if (k) k.style.display = silver ? 'none' : '';
+    if (pu) pu.style.display = silver ? '' : 'none';
+  }
+});
 document.addEventListener('toggle', e => {
   if (!e.target) return;
   if (e.target.id === 'sellCalc') state.savSellOpen = !!e.target.open;
@@ -6278,6 +7203,10 @@ document.addEventListener('click', async e => {
   else if (d.gosavings) { tab = 'plan'; planSub = 'savings'; render(false); scrollTo(0, 0); savingsOpen(); }
   else if (d.msub) { moreSub = d.msub; render(false); }
   else if (d.amode) { authMode = d.amode; render(false); }
+  else if (b.id === 'vd-save') await saveVoiceDebt();
+  else if (b.id === 'vd-cancel') { voiceDebt = null; render(false); }
+  else if (d.ddebt) { captureDebtCard(); voiceDebt.direction = d.ddebt; render(false); }
+  else if (d.dkind) { captureDebtCard(); voiceDebt.kind = d.dkind; render(false); }
   else if (b.id === 'fab') openSheet(null);
   else if (b.id === 'cancel' || b.id === 'cancelTop') dismissEntrySheet();
   else if (b.id === 'voiceTypeBtn' && !voiceHold && !voiceDraft && VOICE_AI_ENABLED && ty === 'out' && !editId) beginVoiceDraft('', true);
@@ -6291,9 +7220,40 @@ document.addEventListener('click', async e => {
     const famBefore = activeFamily();
     const beforeN = (famBefore && famBefore.tx ? famBefore.tx.length : 0);
     const wasSalary = ty === 'in' && ((($('#f-src') || {}).value) === 'مرتب');
+    // دهب/فضة: بنتأكد من الوزن قبل ما نسجل أي حاجة، عشان مايتسجلش نص العملية
+    const metalBoxEl = $('#metalBox');
+    const metalOpen = !!(metalBoxEl && !metalBoxEl.hidden);
+    let metalEntry = null;
+    if (metalOpen) {
+      const metal = (($('#m-metal') || {}).value === 'silver') ? 'silver' : 'gold';
+      const side = (($('#m-side') || {}).value === 'sell') ? 'sell' : 'buy';
+      const grams = parseFloat((($('#m-grams') || {}).value || ''));
+      const karat = Number((($('#m-karat') || {}).value) || 21);
+      const purity = Number((($('#m-purity') || {}).value) || 925);
+      const purpose = (($('#m-purpose') || {}).value) || 'ادخار';
+      const amt = numVal('#f-amt');
+      if (!(grams > 0)) { toast('اكتب وزن الجرامات في خانة الدهب', 'err'); return; }
+      if (!(amt > 0)) { toast('اكتب المبلغ المدفوع أو المقبوض', 'err'); return; }
+      // تاريخ الشراء = تاريخ الحركة نفسها (مش وقت إنشاء السجل) عشان الحول يعدّ من يوم الشراء
+      const dEl = $('#f-date');
+      const dChk = checkTxDate(dEl ? dEl.value : '');
+      metalEntry = { metal, side, grams, karat, purity, purpose, date: dChk.ok ? dChk.date : today(), label: null };
+      if (side === 'sell') {
+        const owned = savingsOf(famBefore).holdings
+          .filter(h => h.kind === metal && (metal === 'gold' ? String(h.karat) === String(karat) : String(h.purity || 925) === String(purity)))
+          .reduce((a, h) => a + (Number(h.grams) || 0), 0);
+        if (grams > owned + 1e-9) { toast('الجرامات اللي بتبيعها أكتر من اللي معاك (' + num(owned, 3) + ' جرام). عدّل الوزن أو سجّل الشراء الأول.', 'err'); return; }
+      }
+    }
     await saveTx();
     const famAfter = activeFamily();
-    if (wasSalary && famAfter && (famAfter.tx || []).length > beforeN) salSheetOpen();
+    const saved = famAfter && (famAfter.tx || []).length > beforeN;
+    if (wasSalary && saved) salSheetOpen();
+    if (metalEntry && saved) {
+      const r = await applyMetalEntry(famAfter, metalEntry);
+      if (r.ok) toast(metalEntry.side === 'buy' ? 'اتسجل الشراء، و' + num(metalEntry.grams, 3) + ' جرام اتضافوا للمدخرات' : 'اتسجل البيع، و' + num(metalEntry.grams, 3) + ' جرام اتخصموا من المدخرات', 'ok');
+      else toast(r.error || 'الحركة اتسجلت بس الحيازة ما اتظبطتش', 'err');
+    }
   }
   else if (b.id === 'themeBtn') toggleTheme();
   else if (b.id === 'installBtn') {
@@ -6397,10 +7357,14 @@ document.addEventListener('click', async e => {
   else if (b.id === 'setupAddMemBtn') {
     const v = $('#setup-mem-inp').value.trim();
     const famNow = $('#setup-fam'); if (famNow) setupDraftFam = famNow.value;
+    const ownNow = $('#setup-owner'); if (ownNow) setupDraftOwner = ownNow.value;
     if (v && !setupDraftMembers.includes(v)) { setupDraftMembers.push(v); render(false); toast('«' + v + '» اتضافت للعائلة', 'ok'); }
     else render(false);
   }
-  else if (d.delDraft !== undefined) { setupDraftMembers.splice(+d.delDraft, 1); render(false); }
+  else if (d.delDraft !== undefined) {
+    const ownNow = $('#setup-owner'); if (ownNow) setupDraftOwner = ownNow.value;
+    const famNow = $('#setup-fam'); if (famNow) setupDraftFam = famNow.value;
+    setupDraftMembers.splice(+d.delDraft, 1); render(false); }
   else if (b.id === 'finishSetupBtn') {
     const ownerName = $('#setup-owner').value.trim();
     setupDraftFam = $('#setup-fam').value;
@@ -6423,6 +7387,7 @@ document.addEventListener('click', async e => {
       }
       setupDraftMembers = [];
       setupDraftFam = '';
+      setupDraftOwner = null;
       await syncFromSupabase();
       saveCache();
     } else {
@@ -6433,6 +7398,7 @@ document.addEventListener('click', async e => {
       state.setupDone = true;
       setupDraftMembers = [];
       setupDraftFam = '';
+      setupDraftOwner = null;
       saveCache(); render(false);
     }
     toast('أهلاً بك يا ' + ownerName + '!', 'ok');
@@ -6573,8 +7539,9 @@ document.addEventListener('click', async e => {
       saveCache(); render(false);
     }
   }
+  else if (b.id === 'notifAskBtn') { askNotificationPermission(); render(false); }
   else if (b.id === 'smartQBtn') { smartAnswer = runSmartArabicSearch(fam, $('#smartQInp')?.value); render(false); }
-  else if (b.id === 'exportCsvBtn') { const P = periods(fam); exportCSV(reportMode === 'period' ? itemsInPeriod(fam, P[pi]) : fam.tx.filter(t => !t.deletedAt)); }
+  else if (b.id === 'exportCsvBtn') { const P = periods(fam); exportCSV(reportMode === 'period' ? itemsInPeriod(fam, P[repPi == null ? pi : repPi]) : fam.tx.filter(t => !t.deletedAt)); }
   else if (b.id === 'exportPdfBtn') window.print();
   else if (b.id === 'backupBtn') backupJSON(fam);
   else if (b.id === 'importBtn') { const fi = $('#importFile'); if (fi) fi.click(); }
@@ -6835,12 +7802,33 @@ document.addEventListener('click', async e => {
       toast('مقدرتش أمسح الحساب دلوقتي — جرّب تاني أو كلّمنا على واتساب', 'err');
     }
   }
-  else if (b.id === 'savPriceRefresh') { await fetchSavingsPrice(true); toast(savingsPrice() ? 'السعر اتحدّث' : 'مقدرتش أجيب السعر — جرّب تاني أو اكتبه بإيدك', savingsPrice() ? 'ok' : 'err'); }
+  else if (b.id === 'savPriceRefresh' || d.priceRefresh) {
+    await fetchSavingsPrice(true);
+    toast(savingsPrice() ? 'السعر اتحدّث' : 'مقدرتش أجيب السعر — جرّب تاني أو اكتبه بإيدك', savingsPrice() ? 'ok' : 'err');
+  }
   else if (b.id === 'sav-pick-size' || b.id === 'sav-pick-qty') { /* بيتعاملوا بالحدث تحت */ }
   else if (b.id === 'savAddOpen') { state.savAddOpen = true; render(false); }
   else if (b.id === 'savAddCancel') { state.savAddOpen = false; render(false); }
   else if (b.id === 'savAddHolding') { const k = $('#sav-kind') ? $('#sav-kind').value : 'gold'; await savingsAddHolding(k === 'silver' ? 'silver' : k === 'asset' ? 'asset' : 'gold'); }
-  else if (d.delHolding) { await savingsDelHolding(d.delHolding); }
+  else if (d.editHolding) { state.savHoldEdit = state.savHoldEdit === d.editHolding ? null : d.editHolding; render(false); }
+  else if (d.cancelHolding) { state.savHoldEdit = null; render(false); }
+  else if (d.saveHolding) {
+    const id = d.saveHolding;
+    const g = parseFloat((($('#he-grams') || {}).value || ''));
+    if (!(g > 0)) { toast('اكتب الوزن بالجرام', 'err'); return; }
+    const karatEl = $('#he-karat'), purityEl = $('#he-purity'), purEl = $('#he-purpose');
+    await savingsUpdateHolding(id, { grams: g, karat: karatEl ? Number(karatEl.value) : null, purity: purityEl ? Number(purityEl.value) : null });
+    if (purEl) savingsSetPurpose(fam, id, purEl.value);
+    state.savHoldEdit = null; render(false);
+    toast('اتعدّل', 'ok');
+  }
+  else if (b.id === 'metalBtn') {
+    const box = $('#metalBox');
+    if (box) { box.hidden = !box.hidden; b.textContent = box.hidden ? '🟡 دهب أو فضة — شراء أو بيع' : '🟡 دهب أو فضة — مقفول'; }
+  }
+  else if (d.delHolding) { state.savDelConfirm = d.delHolding; render(false); }
+  else if (d.delHoldingNo) { state.savDelConfirm = null; render(false); }
+  else if (d.delHoldingYes) { const idD = d.delHoldingYes; state.savDelConfirm = null; await savingsDelHolding(idD); }
   else if (b.id === 'savCashSet') {
     const v = numVal('#sav-cash');
     if (!(v >= 0)) { toast('اكتب الرصيد اللي في البنك', 'err'); }
@@ -7004,27 +7992,66 @@ document.addEventListener('click', async e => {
   else if (b.id === 'reportToggle') { state.reportOpen = !state.reportOpen; render(false); }
   else if (b.id === 'savAlertOpen') { state.savAlertOpen = true; render(false); }
   else if (b.id === 'savAlertCancel') { state.savAlertOpen = false; render(false); }
-  else if (b.id === 'savAlertClear') { savingsSetAlert(fam, { target: null, pct: null, base: null, firedValue: null, firedAt: null, basis: null }); state.savAlertOpen = false; render(false); toast('التنبيه اتمسح', 'ok'); }
+  else if (b.id === 'savAlertClear') { savingsSetAlert(fam, { target: null, dir: null, pct: null, base: null, firedValue: null, firedAt: null, basis: null }); state.savAlertOpen = false; render(false); toast('التنبيه اتمسح', 'ok'); }
   else if (b.id === 'savAlertSave') {
-    const tgt = numVal('#sav-alert-price'), pct = numVal('#sav-alert-pct');
-    if (!(tgt > 0) && !(pct > 0)) { toast('اكتب سعر أو نسبة', 'err'); return; }
+    const tgt = numVal('#sav-alert-price');
+    const dir = (($('#sav-alert-dir') || {}).value === 'above') ? 'above' : 'below';
+    if (!(tgt > 0)) { toast('اكتب سعر جرام 21 اللي عايز تنبيه عنده', 'err'); return; }
     const cur = savingsAlertPurchasePrice();
-    if (pct > 0 && !(cur > 0)) { toast('سعر الشراء من المحل مش متاح دلوقتي عشان نبدأ تنبيه النسبة. حدّث السعر وحاول تاني.', 'err'); return; }
-    savingsSetAlert(fam, { target: tgt > 0 ? tgt : null, pct: pct > 0 ? pct : null, base: pct > 0 ? cur : null, firedValue: null, firedAt: null, basis: GOLD_ALERT_PURCHASE_BASIS });
+    if (!(cur > 0)) { toast('سعر الشراء من المحل مش متاح دلوقتي، ومفيش تنبيه من غير سعر نقارن بيه. حدّث السعر وحاول تاني.', 'err'); return; }
+    savingsSetAlert(fam, { target: tgt, dir, pct: null, base: null, firedValue: null, firedAt: null, basis: GOLD_ALERT_PURCHASE_BASIS });
     if ('Notification' in window && Notification.permission === 'default') { try { Notification.requestPermission(); } catch (_) {} }
     state.savAlertOpen = false; render(false); toast('التنبيه اتحفظ', 'ok');
   }
   else if (d.zakatJewel) { savingsSetZakat(fam, { includeJewellery: !savingsZakatCfg(fam).includeJewellery }); render(false); }
   else if (d.purposeHolding) { state.savPurFor = state.savPurFor === d.purposeHolding ? null : d.purposeHolding; render(false); }
   else if (d.setPurpose) { const [hid, pur] = d.setPurpose.split('|'); savingsSetPurpose(fam, hid, pur); state.savPurFor = null; render(false); }
-  else if (b.id === 'zakatNisabBtn') { state.zakatNisabOpen = !state.zakatNisabOpen; render(false); }
-  else if (b.id === 'zakatNisabSave') {
-    const v = (($('#nisabFromInp') || {}).value || '').trim();
-    if (!v) { toast('اختار التاريخ الأول', 'err'); return; }
-    savingsSetZakat(fam, { nisabFrom: v }); state.zakatNisabOpen = false; render(false); toast('اتحفظ تاريخ بلوغ النصاب', 'ok');
+  else if (b.id === 'zakatDatesBtn') { state.zakatDatesOpen = !state.zakatDatesOpen; render(false); }
+  else if (d.ownedSave) {
+    // تاريخ الشراء بيتحفظ على الحيازة نفسها، والحول بيتحدد من أقدم تاريخ
+    const hid = d.ownedSave;
+    const v = (($('#ownedInp_' + hid) || {}).value || '').trim();
+    if (!v) { toast('اختار تاريخ الشراء الأول', 'err'); return; }
+    if (v > today()) { toast('تاريخ الشراء ما ينفعش يكون في المستقبل', 'err'); return; }
+    savingsSetOwnedSince(fam, hid, v);
+    const zz0 = savingsZakatCalc(fam, savingsTotals(fam));
+    if (zz0.missingOwned === 0) state.zakatDatesOpen = false;
+    render(false);
+    const zz = zz0;
+    toast(zz.hawlStart ? 'اتحفظ — الحول بيعدّ من ' + dl(zz.hawlStart) + ' ' + zz.hawlStart.slice(0, 4) : 'اتحفظ تاريخ الشراء', 'ok');
   }
   else if (d.zakatBasis) { savingsSetZakat(fam, { basis: d.zakatBasis === 'silver' ? 'silver' : 'gold' }); render(false); }
-  else if (b.id === 'savZakatPaid') { savingsSetZakat(fam, { hawlStart: today(), paidAt: today() }); render(false); toast('اتسجلت — الحول الجديد بدأ من النهارده', 'ok'); }
+  else if (b.id === 'savZakatPaid') {
+    const zNow = savingsZakatCalc(fam, savingsTotals(fam));
+    const dueP = zNow.zakatP || 0;
+    savingsSetZakat(fam, { hawlStart: today(), paidAt: today() });
+    if (dueP > 0) {
+      const txId = await zakatRecordExpense(fam, dueP, today());
+      savingsSetZakat(fam, { paidTxId: txId || null });
+      render(false);
+      toast(txId ? 'اتسجلت — ومصروف ' + fmtExact(dueP) + ' باسم «زكاة» اتسجّل النهارده' : 'اتسجلت — الحول الجديد بدأ من النهارده', 'ok');
+    } else { render(false); toast('اتسجلت — الحول الجديد بدأ من النهارده', 'ok'); }
+  }
+  else if (b.id === 'savZakatUndo') { state.zakatUndoConfirm = true; render(false); }
+  else if (b.id === 'savZakatUndoNo') { state.zakatUndoConfirm = false; render(false); }
+  else if (b.id === 'savZakatUndoYes') {
+    state.zakatUndoConfirm = false;
+    const paidTxId = savingsZakatCfg(fam).paidTxId || null;
+    // اللي الدفعة كتبته بالظبط: paidAt و hawlStart. الحول بيرجع يتحدد لوحده من النيساب/تاريخ الشراء
+    savingsSetZakat(fam, { paidAt: null, hawlStart: null, paidTxId: null });
+    if (paidTxId) {
+      fam.tx = fam.tx.filter(t => t.id !== paidTxId);
+      saveCache();
+      if (state.mode === 'cloud' && sb) {
+        await cloudWriteThenSync({ table: 'transactions', op: 'update', payload: { deleted_at: new Date().toISOString() }, match: [['id', paidTxId]] }, 'مصروف الزكاة هيتمسح من السحابة لما النت يرجع');
+      }
+      render(false);
+      toast('اتلغت — الزكاة رجعت لحالتها قبل الدفع، ومصروف الزكاة اتمسح', 'ok');
+    } else {
+      render(false);
+      toast('اتلغت — الزكاة رجعت لحالتها قبل الدفع', 'ok');
+    }
+  }
   else if (b.id === 'addDebtBtn') {
     const person = $('#d-person').value.trim(), totalP = toPiasters(numVal('#d-amt'));
     // الاتجاه والتاريخ بيتقروا قبل الرسم: الرسم بيرجّع الفورم للافتراضي «استلفت» فاللي كان بيتخزن غلط
@@ -7039,17 +8066,10 @@ document.addEventListener('click', async e => {
     const noteTxt = (($('#d-note') && $('#d-note').value) || '').trim().slice(0, 200);
     if (reason === 'item' && !itemDesc) { toast('اكتب اسم الحاجة اللي اتشريتلك', 'err'); return; }
     // السلف مش مصروف: تسليف = كاش ينزل، استلاف = كاش يزيد. المصروف العادي بيفضل على wallet لوحده.
-    const newDebtId = uuid();
-    await savingsAddMove(fam, {
-      kind: dir === 'lent' ? 'debt_lent' : 'debt_borrowed',
-      amountP: dir === 'lent' ? -totalP : totalP,
-      note: (dir === 'lent' ? 'سلّفت: ' : 'استلفت من: ') + person + (reason === 'item' ? ' · ' + itemDesc : ''),
-      debtId: newDebtId
-    });
-    const debtObj = { id: newDebtId, direction: dir, person, totalP, paidP: 0, date: today(), dueDate: due, reason, item: itemDesc, instalP, note: noteTxt };
-    if (state.mode === 'cloud' && sb) { fam.debts.push(debtObj); saveCache(); render(false); await cloudWriteThenSync({ table: 'debts', op: 'insert', payload: { id: newDebtId, family_id: fam.id, direction: dir, person_name: person, total_piasters: totalP, debt_date: today(), due_date: due, reason, item_desc: itemDesc || null, installment_piasters: instalP || null, note: noteTxt || null, created_by: state.cloudUser.id, updated_by: state.cloudUser.id } }, 'اتحفظ على الموبايل وهيتـرفع لما النت يرجع'); }
-    else { fam.debts.push(debtObj); saveCache(); render(false); }
-    toast(dir === 'lent' ? 'اتسجلت سلفة ' + fmtExact(totalP) + ' ونزلت من السيولة' : 'اتسجل دين ' + fmtExact(totalP) + ' وزاد السيولة', 'ok');
+    await createDebtRecord(fam, { direction: dir, person, totalP, date: today(), due, reason, item: itemDesc, instalP, note: noteTxt });
+    toast(dir === 'lent' ? 'اتسجلت سلفة ' + fmtExact(totalP) + ' ونزلت من السيولة'
+      : reason === 'item' ? 'اتسجل دين ' + fmtExact(totalP) + ' على ' + (itemDesc || 'حاجة') + ' — والكاش زي ما هو'
+      : 'اتسجل دين ' + fmtExact(totalP) + ' وزاد السيولة', 'ok');
   }
   else if (d.payDebt) { state.debtPayId = d.payDebt; render(false); }
   else if (d.payDebtCancel) { state.debtPayId = null; render(false); }
@@ -7314,7 +8334,7 @@ function afterBoot() {
   __mark('after-boot');
   try { announceBudgetAlerts(); } catch (e) { console.error('[alerts]', e); }
   checkAllReminders();
-  document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') { render(false); checkAllReminders(); } });
+  document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') { render(false); checkAllReminders(); savingsPriceTryOnVisible(); } });
   if (!window.__recurringReminderInterval) window.__recurringReminderInterval = setInterval(() => { checkAllReminders(); }, 60 * 60 * 1000);
   bindVoiceHold();
 }
