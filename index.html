@@ -831,7 +831,7 @@ const ADMIN_WA = '201211464380';
 const SUB_PRICE_P = 5000;
 const SUB_TRIAL_DAYS = 14;
 // رقم الإصدار الظاهر في الإعدادات — بيتغير مع كل نشرة (قاعدة محمد: الإصدار لازم يبان في الشاشة)
-const APP_VERSION = 'v226';
+const APP_VERSION = 'v227';
 // تنبيهات الميزانية مقفولة مؤقتًا بقرار ٢٢ ديسمبر ٢٠٢٦: أرقامها مضخمة لحد ما مشكلة
 // الفترات تتظبط (كل التاريخ بيتحسب على إنه الشهر الحالي). الرجوع بسطر واحد: خليها true.
 const BUDGET_ALERTS = false;
@@ -5266,6 +5266,8 @@ const AR_DIGIT_MAP = {'0':'0','1':'1','2':'2','3':'3','4':'4','5':'5','6':'6','7
 
 function normAr(t) {
   return (t || '')
+    // الأرقام الهندية (٢٠٠) والفارسية (۲۰۰) بتتحول لاتيني قبل أي تحليل، عشان «٢٠٠ جنيه» تساوي «200 جنيه» بالظبط
+    .replace(/[٠-٩]/g, d => String(d.charCodeAt(0) - 1632))
     .replace(/[۰-۹]/g, d => String(d.charCodeAt(0) - 1776))
     .replace(/[0-9٫٬]/g, d => (AR_DIGIT_MAP[d] !== undefined ? AR_DIGIT_MAP[d] : d))
     .replace(/[أإآٱ]/g, 'ا')
@@ -5355,6 +5357,15 @@ function splitSpokenSegments(txt, fam) {
     if (!hit) continue;
     for (let j=0; j<hit.length; j++) words[i+j].protected = true;
     i += hit.length-1;
+  }
+  // «٢٤/١٢» و«2026-12-24» تواريخ مش مبالغ: بنحمي أرقام التاريخ عشان مايتقروش مصروفين
+  const isNumTok = k => /^\d+$/.test(k || '');
+  const gap = (a, b) => txt.slice(words[a].end, words[b].start);
+  const dateSep = g => /^[\s]*[\/\-][\s]*$/.test(g);
+  for (let i = 0; i + 1 < words.length; i++) {
+    if (!isNumTok(words[i].key) || !isNumTok(words[i+1].key) || !dateSep(gap(i, i+1))) continue;
+    words[i].protected = true; words[i+1].protected = true;
+    if (i + 2 < words.length && isNumTok(words[i+2].key) && dateSep(gap(i+1, i+2))) words[i+2].protected = true;
   }
   const number = i => words[i]?.protected ? '' : amountToken(words[i]?.key || '');
   const spans = [];
