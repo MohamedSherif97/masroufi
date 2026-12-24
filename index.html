@@ -831,7 +831,7 @@ const ADMIN_WA = '201211464380';
 const SUB_PRICE_P = 5000;
 const SUB_TRIAL_DAYS = 14;
 // رقم الإصدار الظاهر في الإعدادات — بيتغير مع كل نشرة (قاعدة محمد: الإصدار لازم يبان في الشاشة)
-const APP_VERSION = 'v229';
+const APP_VERSION = 'v230';
 // تنبيهات الميزانية مقفولة مؤقتًا بقرار ٢٢ ديسمبر ٢٠٢٦: أرقامها مضخمة لحد ما مشكلة
 // الفترات تتظبط (كل التاريخ بيتحسب على إنه الشهر الحالي). الرجوع بسطر واحد: خليها true.
 const BUDGET_ALERTS = false;
@@ -3108,7 +3108,7 @@ function savingsZakatCard(fam, t) {
       h += `<div class="mut" style="margin:2px 0 0">الحساب: ${nisabGrams} جرام × ${fmtExact(toPiasters(nisabRate))} للجرام = ${fmtExact(nisabNowP)}.</div>`;
       const shopSell = z.cfg.basis === 'silver' ? savingsShopGramCurrent('999', 'sell') : savingsShopGramCurrent('21', 'sell');
       if (z.nisabBasis === 'shop' && shopSell > 0 && Math.abs(shopSell - nisabRate) >= 0.5) {
-        h += `<div class="mut" style="margin:2px 0 0;line-height:1.7">الـ${fmtExact(toPiasters(nisabRate))} ده سعر المحل لما يشتري منك لو بعت. اللي فوق في كارت السعر ${fmtExact(toPiasters(shopSell))} هو اللي بتدفعه لو اشتريت، والفرق مصنعية المحل. النصاب محسوب بسعر اللي هتقبضه لو بعت.</div>`;
+        h += `<div class="mut" style="margin:2px 0 0;line-height:1.7">الـ${fmtExact(toPiasters(nisabRate))} ده سعر المحل لما يشتري منك لو بعت. اللي فوق في كارت السعر ${fmtExact(toPiasters(shopSell))} هو اللي بتدفعه لو اشتريت. الفرق بين الرقمين هو الفرق بين سعر المحل لما يبيع ولما يشتري. النصاب محسوب بسعر اللي هتقبضه لو بعت.</div>`;
       }
     }
     const px = savingsPrice();
