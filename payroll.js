@@ -250,6 +250,8 @@ var payrollBusy = false;        // بنقرا الورقة دلوقتي
 var payrollErr = '';
 var payrollOpenKey = null;      // الشهر المفتوح في التفاصيل
 var payrollDelKey = null;       // شهر مستني تأكيد المسح
+var payrollIncomeAsk = null;    // الشهر ده فيه دخل متسجل — مستني قراره
+var payrollIncomeOrphan = null; // ورقة اتمسحت ودخلها لسه في السجل
 
 var PAYROLL_AR = {
   'basic salary': 'المرتب الأساسي',
@@ -414,20 +416,139 @@ function payrollRecordFrom(rec, fileName, fam) {
     warnings: rec.warnings || []
   };
 }
-function payrollSaveMonth() {
-  if (!payrollPending) return;
-  if (typeof readOnlyNow === 'function' && readOnlyNow()) { toast(roMsg(), 'err'); return; }
-  var fam = activeFamily();
+// ---------- ربط الصافي بدخل الشهر ----------
+// قاعدة محمد (٢٤ ديسمبر ٢٠٢٦): الصافي هو دخل الشهر. الخصومات بتظهر تفصيل على كارت الشهر
+// ومش بتتسجل مصاريف — الفلوس دي ما وصلتش إيده، فحسابها تاني بيخصمها مرتين.
+function payrollIncomeInMonth(fam, monthKey) {
+  return ((fam && fam.tx) || []).filter(function (t) {
+    return t && !t.deletedAt && t.type === 'in' && String(t.date || '').slice(0, 7) === monthKey;
+  });
+}
+// الدخل بيتسجل أول يوم في شهر الورقة. لو الشهر لسه مجاش، بنسجله النهاردة.
+function payrollIncomeDate(monthKey) {
+  var d = String(monthKey || '') + '-01';
+  if (!/^\d{4}-\d{2}-01$/.test(d)) return today();
+  return d > today() ? today() : d;
+}
+function payrollIncomeDay(date) {
+  try { if (typeof dlLat === 'function') return dlLat(date); } catch (_) {}
+  return date;
+}
+function payrollIncomeDesc(t) {
+  return (t.src ? esc(t.src) + ' ' : '') + prMoney((Number(t.amountP) || 0) / 100) +
+    (t.date ? ' في ' + esc(payrollIncomeDay(t.date)) : '');
+}
+// بيسجل دخل بالشكل اللي التطبيق بيسجل بيه المرتب عادةً (نفس حقول المرتب، ونفس طابور الرفع)
+async function payrollAddIncome(fam, amountP, date, note) {
+  var mem = (fam.members && fam.members[0]) || null;
+  var idem = uuid(), txId = uuid();
+  var tx = {
+    id: txId, idempotencyKey: idem, type: 'in', amountP: amountP,
+    mem: mem ? mem.name : '', date: date, note: note, ts: Date.now(),
+    sal: true, startsPeriod: true, src: 'مرتب', syncStatus: 'synced'
+  };
+  if (state.mode === 'cloud' && sb && state.cloudFamily) {
+    var cloudRow = {
+      family_id: fam.id, type: 'in', amount_piasters: amountP,
+      category_id: null, subcategory_id: null,
+      category_name_override: null, subcategory_name_override: null,
+      member_id: mem ? mem.id : null, tx_date: date, note: note,
+      is_salary: true, starts_new_period: true, income_source: 'مرتب',
+      idempotency_key: idem,
+      created_by: state.cloudUser && state.cloudUser.id, updated_by: state.cloudUser && state.cloudUser.id
+    };
+    var queue = function () {
+      tx.syncStatus = 'pending';
+      state.syncQueue.push({ idempotencyKey: idem, cloudRow: cloudRow });
+      if (typeof applyPendingTx === 'function') applyPendingTx(fam, tx, null); else fam.tx.unshift(tx);
+      saveCache();
+      if (state.online) { try { flushCloudQueue(); } catch (_) {} }
+      return { id: txId };
+    };
+    if (!state.online || !(state.cloudUser && state.cloudUser.id)) return queue();
+    var upErr = null, r = null;
+    try {
+      r = await withNetTimeout(sb.from('transactions')
+        .upsert(cloudRow, { onConflict: 'family_id,idempotency_key' }).select('id'), 15000);
+    } catch (e) { upErr = e; }
+    upErr = upErr || (r && r.error) || ((!r || !Array.isArray(r.data) || !r.data.length) ? { code: 'NO_ROWS' } : null);
+    if (upErr) {
+      if (upErr.code === 'NO_ROWS') return { blocked: true };
+      if (isNetworkError(upErr) || upErr.name === 'TimeoutError') return queue();
+      return { error: upErr.message || '' };
+    }
+    tx.id = (r.data[0] && r.data[0].id) || txId;
+    fam.tx.push(tx);
+    saveCache();
+    try { await syncFromSupabase(); } catch (_) {}
+    return { id: tx.id };
+  }
+  fam.tx.push(tx);
+  saveCache();
+  return { id: txId };
+}
+async function payrollRemoveIncome(fam, txId, amountP) {
+  try {
+    var res = await removePaidExpense(fam, txId, Number(amountP) || 0);
+    return res || { ok: false, reason: 'error' };
+  } catch (_) { return { ok: false, reason: 'error' }; }
+}
+// mode: 'new' (مفيش دخل) · 'replace' (نستبدل اللي موجود) · 'keep' (نسيب القديم)
+async function payrollWriteMonth(fam, rec, mode, existing) {
+  var key = rec.key;
+  var date = payrollIncomeDate(key);
+  var net = Number(rec.totals && rec.totals.net) || 0;
+  var amountP = Math.round(net * 100);
+  var line = 'اتحفظ شهر ' + rec.label;
+
+  if (mode === 'replace' && existing && existing.length) {
+    for (var i = 0; i < existing.length; i++) {
+      var res = await payrollRemoveIncome(fam, existing[i].id, existing[i].amountP);
+      if (!res.ok) {
+        payrollErr = 'مقدرتش أمسح الدخل القديم — مفيش حاجة اتغيرت. جرّب تاني.';
+        render(false);
+        return false;
+      }
+    }
+  }
+
+  var added = null;
+  if (mode !== 'keep' && amountP > 0) {
+    added = await payrollAddIncome(fam, amountP, date, 'مرتب ' + rec.label);
+    if (!added || added.blocked || added.error) {
+      payrollErr = 'اتحفظت الورقة بس الدخل مش اتسجل (' + (added && added.blocked ? 'الحساب في وضع قراءة بس' : 'مشكلة في الحفظ') + '). جرّب تحفظ الشهر تاني.';
+      added = null;
+    }
+  }
+
   var data = payrollOf(fam);
-  var rec = payrollPending;
-  data.months = (data.months || []).filter(function (m) { return m.key !== rec.key; });
+  data.months = (data.months || []).filter(function (m) { return m.key !== key; });
+  rec.incomeTxId = added && added.id ? added.id : (mode === 'keep' ? (rec.incomeTxId || null) : null);
+  rec.incomeAmountP = added ? amountP : (mode === 'keep' ? (rec.incomeAmountP || 0) : 0);
+  rec.incomeDate = added ? date : (mode === 'keep' ? (rec.incomeDate || null) : null);
   data.months.push(rec);
   payrollPersist(fam, data);
   payrollPending = null;
-  payrollErr = '';
-  payrollOpenKey = rec.key;
+  payrollIncomeAsk = null;
+  payrollOpenKey = key;
   render(false);
-  toast('اتحفظ شهر ' + rec.label + ' — الصافي ' + prMoney(rec.totals.net), 'ok');
+
+  if (mode === 'keep') toast(line + ' — الدخل القديم زي ما هو', 'ok');
+  else if (!added && amountP <= 0) toast(line + ' — الصافي مش موجب فمفيش دخل اتسجل', 'ok');
+  else if (!added) toast(line + ' — الدخل مش اتسجل', 'err');
+  else if (mode === 'replace') toast(line + ' — والدخل اتغير لـ ' + prMoney(net) + ' في ' + payrollIncomeDay(date), 'ok');
+  else toast(line + ' — والصافي ' + prMoney(net) + ' اتسجل دخل في ' + payrollIncomeDay(date), 'ok');
+  return true;
+}
+async function payrollSaveMonth() {
+  if (!payrollPending) return;
+  if (typeof readOnlyNow === 'function' && readOnlyNow()) { toast(roMsg(), 'err'); return; }
+  var fam = activeFamily();
+  var rec = payrollPending;
+  var existing = payrollIncomeInMonth(fam, rec.key);
+  if (existing.length) { payrollIncomeAsk = { rec: rec, existing: existing }; render(false); return; }
+  payrollErr = '';
+  await payrollWriteMonth(fam, rec, 'new', null);
 }
 function payrollDeleteMonth(key) {
   if (typeof readOnlyNow === 'function' && readOnlyNow()) { toast(roMsg(), 'err'); return; }
@@ -436,6 +557,12 @@ function payrollDeleteMonth(key) {
   data.months = (data.months || []).filter(function (m) { return m.key !== key; });
   payrollDelKey = null;
   payrollPersist(fam, data);
+  // الدخل اللي اتسجل من الورقة مش بيتمسح معاها — بنقوله إنه لسه موجود ونسأله
+  payrollIncomeOrphan = null;
+  if (gone && gone.incomeTxId) {
+    var t = (fam.tx || []).find(function (x) { return x.id === gone.incomeTxId && !x.deletedAt; });
+    if (t) payrollIncomeOrphan = { txId: t.id, amountP: Number(t.amountP) || 0, date: t.date, label: gone.label };
+  }
   render(false);
   toast(gone ? ('اتمسح ' + gone.label) : 'اتمسح', 'ok');
 }
@@ -499,6 +626,31 @@ function vPayroll(fam) {
   var data = payrollOf(fam);
   var months = data.months || [];
   var h = '';
+
+  // ٠) قرار الدخل: الشهر ده فيه دخل متسجل بالفعل
+  if (payrollIncomeAsk) {
+    var askEx = payrollIncomeAsk.existing, askRec = payrollIncomeAsk.rec;
+    h += '<div class="card" style="border:2px solid var(--w)">' +
+      '<h2>الشهر ده فيه دخل متسجل</h2>' +
+      '<div class="mut" style="line-height:1.8">المسجل: ' + askEx.map(payrollIncomeDesc).join(' · ') +
+      '<br>والورقة بتقول الصافي ' + prMoney(askRec.totals && askRec.totals.net) + '.</div>' +
+      '<button type="button" class="go" id="payrollIncomeReplace" style="margin-top:10px">استبدله بصافي الورقة</button>' +
+      '<button type="button" class="btn-sec" id="payrollIncomeKeep" style="margin-top:8px;width:100%">سيب القديم واحفظ الشهر بس</button>' +
+      '<button type="button" class="btn-sec" id="payrollIncomeCancel" style="margin-top:8px;width:100%">إلغاء</button>' +
+      '</div>';
+  }
+
+  // ٠) دخل ورقة اتمسحت: لسه في السجل
+  if (payrollIncomeOrphan) {
+    var orp = payrollIncomeOrphan;
+    h += '<div class="card">' +
+      '<h2>الدخل لسه موجود</h2>' +
+      '<div class="mut" style="line-height:1.8">ورقة ' + esc(orp.label) + ' اتمسحت، بس الدخل اللي اتسجل منها لسه في السجل: ' +
+      prMoney((Number(orp.amountP) || 0) / 100) + (orp.date ? ' في ' + esc(payrollIncomeDay(orp.date)) : '') + '.</div>' +
+      '<button type="button" class="btn-no" id="payrollIncomeDel" style="margin-top:10px">امسح الدخل كمان</button>' +
+      '<button type="button" class="btn-sec" id="payrollIncomeKeepIt" style="margin-top:8px;width:100%">سيبه</button>' +
+      '</div>';
+  }
 
   // ١) شاشة المراجعة قبل الحفظ
   if (payrollPending) {
@@ -587,6 +739,30 @@ document.addEventListener('click', function (e) {
   }
   if (b.id === 'payrollSave') { payrollSaveMonth(); return; }
   if (b.id === 'payrollCancel') { payrollPending = null; payrollErr = ''; render(false); return; }
+  if (b.id === 'payrollIncomeReplace') {
+    var a1 = payrollIncomeAsk; if (!a1) return;
+    payrollIncomeAsk = null;
+    payrollWriteMonth(activeFamily(), a1.rec, 'replace', a1.existing);
+    return;
+  }
+  if (b.id === 'payrollIncomeKeep') {
+    var a2 = payrollIncomeAsk; if (!a2) return;
+    payrollIncomeAsk = null;
+    payrollWriteMonth(activeFamily(), a2.rec, 'keep', a2.existing);
+    return;
+  }
+  if (b.id === 'payrollIncomeCancel') { payrollIncomeAsk = null; render(false); return; }
+  if (b.id === 'payrollIncomeKeepIt') { payrollIncomeOrphan = null; render(false); toast('الدخل سايب زي ما هو', 'ok'); return; }
+  if (b.id === 'payrollIncomeDel') {
+    var orp2 = payrollIncomeOrphan; if (!orp2) return;
+    payrollIncomeOrphan = null;
+    render(false);
+    payrollRemoveIncome(activeFamily(), orp2.txId, orp2.amountP).then(function (res) {
+      render(false);
+      toast(res && res.ok ? 'اتمسح الدخل كمان' : 'مقدرتش أمسح الدخل — جرّب من السجل', res && res.ok ? 'ok' : 'err');
+    });
+    return;
+  }
   if (d.payrollOpen) { payrollOpenKey = (payrollOpenKey === d.payrollOpen) ? null : d.payrollOpen; render(false); return; }
   if (d.payrollDel) { payrollDelKey = d.payrollDel; render(false); return; }
   if (d.payrollDelgo) { payrollDeleteMonth(d.payrollDelgo); return; }
