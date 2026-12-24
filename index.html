@@ -609,6 +609,7 @@ document.addEventListener('input', e => {
     el.value = next;
     try { const pos = Math.max(0, next.length - fromEnd); el.setSelectionRange(pos, pos); } catch (_e) {}
   }
+  if (el.id === 'vd-amt') voiceDebtRefreshSummary();
 }, true);
 const uuid = () => (crypto && crypto.randomUUID) ? crypto.randomUUID() : ('00000000-0000-4000-8000-' + Date.now().toString(16).padStart(12, '0').slice(-12));
 const today = () => {
@@ -830,7 +831,7 @@ const ADMIN_WA = '201211464380';
 const SUB_PRICE_P = 5000;
 const SUB_TRIAL_DAYS = 14;
 // رقم الإصدار الظاهر في الإعدادات — بيتغير مع كل نشرة (قاعدة محمد: الإصدار لازم يبان في الشاشة)
-const APP_VERSION = 'v225';
+const APP_VERSION = 'v226';
 // تنبيهات الميزانية مقفولة مؤقتًا بقرار ٢٢ ديسمبر ٢٠٢٦: أرقامها مضخمة لحد ما مشكلة
 // الفترات تتظبط (كل التاريخ بيتحسب على إنه الشهر الحالي). الرجوع بسطر واحد: خليها true.
 const BUDGET_ALERTS = false;
@@ -2655,7 +2656,7 @@ function vDebtsCard(fam) {
   const owed = open.filter(d => d.direction !== 'lent');
   const row = d => {
     const rem = debtRemaining(d);
-    const why = d.reason === 'item' && d.item ? d.item : 'فلوس';
+    const why = d.reason === 'item' ? (d.item || 'بضاعة') : 'فلوس';
     const inst = Number(d.instalP) || 0;
     const due = d.dueDate || '';
     // «الجاي» على تاريخ عدّى كلام غلط عن فلوسه — بنقول اللي حصل فعلًا وكام يوم
@@ -2670,7 +2671,7 @@ function vDebtsCard(fam) {
   let h = `<div class="card"><h2>🤝 السلف والديون</h2>`;
   if (lent.length) { const tl = lent.reduce((a, d) => a + debtRemaining(d), 0); h += `<div class="mut" style="font-weight:700;margin:2px 0 4px">ليك عند الناس · ${fmtExact(tl)}</div>` + lent.map(row).join(''); }
   if (owed.length) { const to = owed.reduce((a, d) => a + debtRemaining(d), 0); h += `<div class="mut" style="font-weight:700;margin:10px 0 4px">عليك للناس · ${fmtExact(to)}</div>` + owed.map(row).join(''); }
-  h += `<div class="mut" style="margin-top:8px">السلف مش مصروف: بتتخصم من السيولة، وبترجع للسيولة لما تتحصّل.</div></div>`;
+  h += `<div class="mut" style="margin-top:8px">السلف مش مصروف. القرض الكاش بيزيد السيولة لما تستلف، وبيقل لما ترد. الدين على بضاعة بيتسجل لوحده والكاش مايتغيّرش — الكاش بيتحرك بس لما تدفعه.</div></div>`;
   return h;
 }
 // آراء منشورة عن سوق الذهب والفضة (مصادر حقيقية بتاريخها ولينكها).
@@ -4677,7 +4678,7 @@ function vPlan(fam, items) {
     const totL = (fam.debts || []).filter(d => d.direction === 'lent').reduce((s, d) => s + (d.totalP - d.paidP), 0);
     h += `<div class="stats-strip" style="grid-template-columns:1fr 1fr"><div class="stat-mini"><small>فلوس عليك للناس</small><b style="color:var(--r)">${fmtExact(totB)}</b></div><div class="stat-mini"><small>فلوس ليك عند الناس</small><b style="color:var(--g)">${fmtExact(totL)}</b></div></div>
     <div class="note" style="margin-bottom:12px">الديون لوحدها بره حساب الفاضل من الشهر عشان الفلوس متتحسبش مرتين.</div>
-    <div class="card"><h2>🤝 سجّل دين جديد</h2><div class="grid" style="gap:8px"><div class="row"><select id="d-dir"><option value="borrowed">عليّا فلوس لفلان</option><option value="lent">فلوس ليّا عند فلان</option></select><input id="d-person" placeholder="اسم الشخص"></div><div class="row"><input id="d-amt" type="text" inputmode="decimal" data-money placeholder="المبلغ الإجمالي (ج.م)"><input id="d-due" type="date" value="${today()}"></div><input id="d-note" maxlength="200" placeholder="ملاحظات (اختياري) — على إيه أو امتى"><div id="d-borrow-only" style="display:flex;flex-direction:column;gap:8px"><div class="row"><select id="d-reason"><option value="cash">فلوس استلمتها</option><option value="item">حاجة اتشريتلي</option></select><input id="d-item" placeholder="اسم الحاجة (لو اتشريتلك)"></div><div class="row"><input id="d-inst" type="text" inputmode="decimal" data-money placeholder="قيمة القسط (اختياري)"><span class="mut" style="font-size:12px;align-self:center">التاريخ فوق = ميعاد القسط الجاي</span></div></div></div><button type="button" class="go" id="addDebtBtn" style="margin-top:10px">حفظ الدين</button></div>
+    <div class="card"><h2>🤝 سجّل دين جديد</h2><div class="grid" style="gap:8px"><div class="row"><select id="d-dir"><option value="borrowed">عليّا فلوس لفلان</option><option value="lent">فلوس ليّا عند فلان</option></select><input id="d-person" placeholder="اسم الشخص"></div><div class="row"><input id="d-amt" type="text" inputmode="decimal" data-money placeholder="المبلغ الإجمالي (ج.م)"><input id="d-due" type="date" value="${today()}"></div><input id="d-note" maxlength="200" placeholder="ملاحظات (اختياري) — على إيه أو امتى"><div id="d-borrow-only" style="display:flex;flex-direction:column;gap:8px"><div class="row"><select id="d-reason"><option value="cash">فلوس استلمتها</option><option value="item">حاجة اتشريتلي</option></select><input id="d-item" placeholder="اسم الحاجة (لو اتشريتلك)"></div><div class="mut" style="font-size:12px;line-height:1.7">«فلوس استلمتها»: الكاش بيزيد بالمبلغ. «حاجة اتشريتلي»: الدين بيتسجل والكاش مش بيتغيّر.</div><div class="row"><input id="d-inst" type="text" inputmode="decimal" data-money placeholder="قيمة القسط (اختياري)"><span class="mut" style="font-size:12px;align-self:center">التاريخ فوق = ميعاد القسط الجاي</span></div></div></div><button type="button" class="go" id="addDebtBtn" style="margin-top:10px">حفظ الدين</button></div>
     <div class="card"><h2>📋 دفتر الديون</h2>${!(fam.debts || []).length ? `<div class="empty">الحمد لله مفيش ديون متسجلة.</div>` : fam.debts.map(d => { const rem = d.totalP - d.paidP; return `<div class="tx"><div class="sp"><div style="font-weight:700">${d.direction === 'borrowed' ? 'عليك لـ' : 'ليك عند'} ${esc(d.person)}</div><div class="mut">${d.reason === 'item' && d.item ? esc(d.item) + ' · ' : ''}${Number(d.instalP) > 0 ? 'قسط ' + fmtExact(d.instalP) + ' · ' : ''}المبلغ: ${fmtExact(d.totalP)} · ادفع: ${fmtExact(d.paidP)} · الفاضل: <b>${fmtExact(rem)}</b></div></div>${rem > 0 ? (state.debtPayId === d.id
       ? `<div style="width:100%;display:flex;gap:6px;flex-wrap:wrap;margin-top:6px"><input id="dpay-amt" type="text" inputmode="decimal" data-money placeholder="المبلغ اللي دفعته (الفاضل ${fmtExact(rem)})" style="flex:1;min-width:150px"><button type="button" class="btn-ok" data-pay-debt-go="${esc(d.id)}">سجّل</button><button type="button" class="btn-sec" data-pay-debt-cancel="${esc(d.id)}">إلغاء</button></div>`
       : `<button type="button" class="btn-sec" data-pay-debt="${esc(d.id)}">سجّل دفعة</button>`) : `<span class="badge owner">خالص ✓</span>`}<button type="button" class="x" data-del-debt="${esc(d.id)}">✕</button></div>`; }).join('')}</div>`;
@@ -5508,9 +5509,30 @@ function detectDebt(rawText, fam) {
   const tail = debtClean(after);
   if (!person) person = tail;
   else if (tail && !extra) extra = tail;
+  // ===== نوع الدين: بضاعة اتاخدت ولا فلوس كاش =====
+  // «بتاع الفلافل عايز مني اتنين جنيه» = بضاعة: الدين بيتسجل والكاش مايتغيّرش.
+  // «استلفت من محمد خمسمية» = فلوس: السيولة بتزيد فعلًا.
+  // مش واضح؟ بنعرضله الاتنين في الكارت ويختار — مفيش تخمين على فلوسه.
+  const GOODS_KEYS = ['بضاعه','حاجه','حاجات','طلبات','مشتريات','فاتوره','باقي','حساب','اشتريت','اشتري','شريت','كيلو','علبه','شوال','كرتونه','اكل','فطار','غدا','عشا'];
+  const CASH_KEYS = ['كاش','قرض','قرضه','فلوس','استلف','استلفت','سلفني','سلفت','سلفه','مبلغ'];
+  const SHOP_KEYS = ['بتاع','بتاعه','صاحب','صاحبه','بقال','جزار','عطار','فرن','مخبز','سوبر','ماركت','محل','مطعم','كافيه','قهوه','صيدليه','كشك','خضار','فكهاني','ورشه','مكتبه','بوتيك','مغسله','حداد','نجار','سباك','كهربائي','حلاق','بقاله','عطاره','جزاره'];
+  const personKeys = voiceTokens(person).map(t => t.key);
+  let kind = null;
+  if (keys.some(k => CASH_KEYS.includes(k))) kind = 'cash';
+  else if (keys.some(k => GOODS_KEYS.includes(k))) kind = 'goods';
+  else if (personKeys.some(k => SHOP_KEYS.includes(k))) kind = 'goods';
+  // اسم الحاجة: «بتاع الفلافل» ← الحاجة «الفلافل»
+  let item = '';
+  if (kind === 'goods') {
+    const shopAt = personKeys.findIndex(k => SHOP_KEYS.includes(k));
+    const rest = shopAt >= 0 ? personKeys.slice(shopAt + 1) : [];
+    if (rest.length) item = rest.join(' ');
+  }
   const said = spokenDate(txt);
   return {
     direction,
+    kind,
+    item: item.slice(0, 60),
     person: person.slice(0, 60),
     amountP: amtSeg ? toPiasters(amtSeg.amount) : 0,
     note: (extra || debtTrim(txt)).slice(0, 200),
@@ -5522,11 +5544,36 @@ function detectDebt(rawText, fam) {
 function captureDebtCard() {
   if (!voiceDebt) return;
   const p = document.getElementById('vd-person'), a = document.getElementById('vd-amt'),
-    n = document.getElementById('vd-note'), dt = document.getElementById('vd-date');
+    n = document.getElementById('vd-note'), dt = document.getElementById('vd-date'),
+    it = document.getElementById('vd-item');
   if (p) voiceDebt.person = p.value.trim().slice(0, 60);
   if (a) voiceDebt.amountP = toPiasters(numVal('#vd-amt'));
   if (n) voiceDebt.note = n.value.trim().slice(0, 200);
+  if (it) voiceDebt.item = it.value.trim().slice(0, 60);
   if (dt && dt.value) voiceDebt.date = dt.value;
+}
+// جملة واحدة تقول بالظبط اللي هيحصل للكاش قبل الحفظ
+function debtKindSummary(d) {
+  if (!d) return '';
+  const amt = fmtExact(d.amountP || 0);
+  const who = d.person || 'اللي كتبته';
+  const dirTxt = d.direction === DEBT_I_OWE ? 'دين عليك ' + amt + ' لـ ' + who
+    : d.direction === DEBT_THEY_OWE ? 'دين ليك ' + amt + ' عند ' + who : '';
+  if (!dirTxt) return 'لسه محتاج تحدد مين اللي عليه الدين (فوق).';
+  if (d.kind === 'goods') return 'هيتسجل ' + dirTxt + '. والكاش والمدخرات مش هيتغيّروا خالص — دي حاجة اتاخدت، مش فلوس.';
+  if (d.kind === 'cash') return 'هيتسجل ' + dirTxt + '. و' + (d.direction === DEBT_I_OWE
+    ? 'الكاش هيزيد ' + amt + ' لأنك استلمت فلوس.'
+    : 'الكاش هيقل ' + amt + ' لأنك سلّمت فلوس.');
+  return 'محتاج تحدد نوع الدين: حاجة اتاخدت (الكاش مايتغيّرش) ولا فلوس كاش (الكاش يتحرك)؟';
+}
+// تحديث الجملة وهي بيكتب المبلغ، من غير ما الشاشة كلها تترسم تاني
+function voiceDebtRefreshSummary() {
+  const el = document.getElementById('vd-summary');
+  if (!el || !voiceDebt) return;
+  const cur = { ...voiceDebt };
+  const amtEl = document.getElementById('vd-amt');
+  if (amtEl) cur.amountP = toPiasters(numVal(amtEl));
+  el.textContent = debtKindSummary(cur);
 }
 function voiceDebtCardHtml() {
   const d = voiceDebt;
@@ -5535,10 +5582,14 @@ function voiceDebtCardHtml() {
     const on = d.direction === val;
     return `<button type="button" data-ddebt="${val}" style="flex:1;text-align:right;padding:10px;border-radius:10px;border:${on ? '2px solid var(--ac)' : '1px solid var(--line)'};background:transparent;color:inherit;font:inherit;font-weight:${on ? '800' : '400'}">${on ? '✓ ' : ''}${label}<div class="mut" style="font-weight:400;font-size:12px;margin-top:2px">${sub}</div></button>`;
   };
+  const kindPick = (val, label, sub) => {
+    const on = d.kind === val;
+    return `<button type="button" data-dkind="${val}" style="flex:1;text-align:right;padding:10px;border-radius:10px;border:${on ? '2px solid var(--ac)' : '1px solid var(--line)'};background:transparent;color:inherit;font:inherit;font-weight:${on ? '800' : '400'}">${on ? '✓ ' : ''}${label}<div class="mut" style="font-weight:400;font-size:12px;margin-top:2px">${sub}</div></button>`;
+  };
   const head = d.direction === DEBT_I_OWE ? 'دين <b style="color:var(--r)">عليك</b> — انت اللي هتدفع'
     : d.direction === DEBT_THEY_OWE ? 'دين <b style="color:var(--g)">ليك</b> — هو اللي هيدفعلك'
     : 'مش عارف مين اللي عليه الدين — اختار تحت';
-  return `<div class="card" id="voiceDebt" tabindex="-1" style="border:2px solid var(--ac)"><h2>فهمت إن ده دين — راجعه</h2><div class="mut" style="margin-bottom:8px">«${esc(d.sentence)}»</div><div style="font-size:15px;line-height:1.8;margin-bottom:8px">${head}</div><div class="row" style="gap:6px;margin-bottom:10px">${pick(DEBT_I_OWE, 'عليّا أنا', 'أنا اللي هدفع')}${pick(DEBT_THEY_OWE, 'ليّا عند حد', 'هو اللي هيدفعلي')}</div><label for="vd-person">مين صاحب الدين</label><input id="vd-person" maxlength="60" value="${esc(d.person || '')}" placeholder="مثلاً: بتاع الفلافل"><label for="vd-amt">المبلغ (ج.م)</label><input id="vd-amt" type="text" inputmode="decimal" data-money value="${d.amountP ? num(fromPiasters(d.amountP)) : ''}" placeholder="المبلغ"><label for="vd-note">ملاحظة</label><input id="vd-note" maxlength="200" value="${esc(d.note || '')}" placeholder="المكان أو السبب"><label for="vd-date">التاريخ</label><input id="vd-date" type="date" value="${d.date || today()}"><button type="button" class="go" id="vd-save" style="margin-top:10px">سجّل الدين</button><button type="button" class="btn-sec" id="vd-cancel" style="margin-top:8px;width:100%">إلغاء</button></div>`;
+  return `<div class="card" id="voiceDebt" tabindex="-1" style="border:2px solid var(--ac)"><h2>فهمت إن ده دين — راجعه</h2><div class="mut" style="margin-bottom:8px">«${esc(d.sentence)}»</div><div style="font-size:15px;line-height:1.8;margin-bottom:8px">${head}</div><div class="row" style="gap:6px;margin-bottom:10px">${pick(DEBT_I_OWE, 'عليّا أنا', 'أنا اللي هدفع')}${pick(DEBT_THEY_OWE, 'ليّا عند حد', 'هو اللي هيدفعلي')}</div><div class="mut" style="font-weight:700;margin-bottom:4px">الدين ده إيه؟</div><div class="row" style="gap:6px;margin-bottom:10px">${kindPick('goods', 'حاجة اتاخدت', 'بضاعة أو أكل — الكاش مايتغيّرش')}${kindPick('cash', 'فلوس كاش', 'استلمت أو سلّمت فلوس')}</div><label for="vd-person">مين صاحب الدين</label><input id="vd-person" maxlength="60" value="${esc(d.person || '')}" placeholder="مثلاً: بتاع الفلافل"><label for="vd-amt">المبلغ (ج.م)</label><input id="vd-amt" type="text" inputmode="decimal" data-money value="${d.amountP ? num(fromPiasters(d.amountP)) : ''}" placeholder="المبلغ"><label for="vd-item">اسم الحاجة (لو بضاعة)</label><input id="vd-item" maxlength="60" value="${esc(d.item || '')}" placeholder="مثلاً: فلافل"><label for="vd-note">ملاحظة</label><input id="vd-note" maxlength="200" value="${esc(d.note || '')}" placeholder="المكان أو السبب"><label for="vd-date">التاريخ</label><input id="vd-date" type="date" value="${d.date || today()}"><div id="vd-summary" class="note" role="status" style="margin-top:10px;font-weight:700;line-height:1.8">${esc(debtKindSummary(d))}</div><button type="button" class="go" id="vd-save" style="margin-top:10px">سجّل الدين</button><button type="button" class="btn-sec" id="vd-cancel" style="margin-top:8px;width:100%">إلغاء</button></div>`;
 }
 // بيحوّل الكلام لدين ويعرض المراجعة. بيرجع true لو الجملة اتعاملت كدين.
 function maybeDebtReview(text) {
@@ -5560,31 +5611,38 @@ async function saveVoiceDebt() {
   captureDebtCard();
   const fam = activeFamily();
   if (d.direction !== DEBT_I_OWE && d.direction !== DEBT_THEY_OWE) { toast('اختار مين اللي عليه الدين: انت ولا هو', 'err'); return; }
+  if (d.kind !== 'goods' && d.kind !== 'cash') { toast('اختار نوع الدين: حاجة اتاخدت ولا فلوس كاش', 'err'); return; }
   if (!d.person) { toast('اكتب اسم الشخص', 'err'); return; }
   if (!(d.amountP > 0)) { toast('اكتب مبلغ الدين', 'err'); return; }
   const dChk = checkTxDate(d.date || today());
   if (!dChk.ok) { toast(dChk.msg, 'err'); return; }
   const made = await createDebtRecord(fam, {
     direction: d.direction, person: d.person, totalP: d.amountP, date: dChk.date, due: dChk.date,
-    reason: 'cash', item: '', instalP: 0, note: d.note || ''
+    reason: d.kind === 'goods' ? 'item' : 'cash', item: d.kind === 'goods' ? (d.item || '') : '', instalP: 0, note: d.note || ''
   });
   if (!made) return;
   voiceDebt = null;
   saveCache(); render(false);
+  const cashTxt = d.kind === 'goods' ? ' · الكاش زي ما هو' : (d.direction === DEBT_I_OWE ? ' · زاد الكاش' : ' · قل الكاش');
   toast(d.direction === DEBT_I_OWE
-    ? 'اتسجل دين عليك ' + fmtExact(d.amountP) + ' لـ ' + d.person
-    : 'اتسجل دين ليك ' + fmtExact(d.amountP) + ' عند ' + d.person, 'ok');
+    ? 'اتسجل دين عليك ' + fmtExact(d.amountP) + ' لـ ' + d.person + cashTxt
+    : 'اتسجل دين ليك ' + fmtExact(d.amountP) + ' عند ' + d.person + cashTxt, 'ok');
 }
 // الحفظ نفسه: نفس مسار فورم الدين بالظبط (حركة السيولة + جدول الديون)
+// بس حركة السيولة بتحصل للفلوس الكاش بس. دين البضاعة («اتنين جنيه فلافل») بيتسجل دين
+// من غير ما يلمس الكاش ولا المدخرات — عشان ما يبانش إن معاك فلوس ما استلمتهاش.
 async function createDebtRecord(fam, o) {
   const dir = o.direction === DEBT_THEY_OWE ? DEBT_THEY_OWE : DEBT_I_OWE;
+  const isCash = o.reason !== 'item';
   const newDebtId = uuid();
-  await savingsAddMove(fam, {
-    kind: dir === DEBT_THEY_OWE ? 'debt_lent' : 'debt_borrowed',
-    amountP: dir === DEBT_THEY_OWE ? -o.totalP : o.totalP,
-    note: (dir === DEBT_THEY_OWE ? 'سلّفت: ' : 'استلفت من: ') + o.person + (o.reason === 'item' && o.item ? ' · ' + o.item : ''),
-    debtId: newDebtId
-  });
+  if (isCash) {
+    await savingsAddMove(fam, {
+      kind: dir === DEBT_THEY_OWE ? 'debt_lent' : 'debt_borrowed',
+      amountP: dir === DEBT_THEY_OWE ? -o.totalP : o.totalP,
+      note: (dir === DEBT_THEY_OWE ? 'سلّفت: ' : 'استلفت من: ') + o.person + (o.reason === 'item' && o.item ? ' · ' + o.item : ''),
+      debtId: newDebtId
+    });
+  }
   const debtObj = {
     id: newDebtId, direction: dir, person: o.person, totalP: o.totalP, paidP: 0,
     date: o.date || today(), dueDate: o.due || o.date || today(),
@@ -7030,6 +7088,7 @@ document.addEventListener('click', async e => {
   else if (b.id === 'vd-save') await saveVoiceDebt();
   else if (b.id === 'vd-cancel') { voiceDebt = null; render(false); }
   else if (d.ddebt) { captureDebtCard(); voiceDebt.direction = d.ddebt; render(false); }
+  else if (d.dkind) { captureDebtCard(); voiceDebt.kind = d.dkind; render(false); }
   else if (b.id === 'fab') openSheet(null);
   else if (b.id === 'cancel' || b.id === 'cancelTop') dismissEntrySheet();
   else if (b.id === 'voiceTypeBtn' && !voiceHold && !voiceDraft && VOICE_AI_ENABLED && ty === 'out' && !editId) beginVoiceDraft('', true);
@@ -7890,7 +7949,9 @@ document.addEventListener('click', async e => {
     if (reason === 'item' && !itemDesc) { toast('اكتب اسم الحاجة اللي اتشريتلك', 'err'); return; }
     // السلف مش مصروف: تسليف = كاش ينزل، استلاف = كاش يزيد. المصروف العادي بيفضل على wallet لوحده.
     await createDebtRecord(fam, { direction: dir, person, totalP, date: today(), due, reason, item: itemDesc, instalP, note: noteTxt });
-    toast(dir === 'lent' ? 'اتسجلت سلفة ' + fmtExact(totalP) + ' ونزلت من السيولة' : 'اتسجل دين ' + fmtExact(totalP) + ' وزاد السيولة', 'ok');
+    toast(dir === 'lent' ? 'اتسجلت سلفة ' + fmtExact(totalP) + ' ونزلت من السيولة'
+      : reason === 'item' ? 'اتسجل دين ' + fmtExact(totalP) + ' على ' + (itemDesc || 'حاجة') + ' — والكاش زي ما هو'
+      : 'اتسجل دين ' + fmtExact(totalP) + ' وزاد السيولة', 'ok');
   }
   else if (d.payDebt) { state.debtPayId = d.payDebt; render(false); }
   else if (d.payDebtCancel) { state.debtPayId = null; render(false); }
