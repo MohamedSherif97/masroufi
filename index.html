@@ -831,7 +831,7 @@ const ADMIN_WA = '201211464380';
 const SUB_PRICE_P = 5000;
 const SUB_TRIAL_DAYS = 14;
 // رقم الإصدار الظاهر في الإعدادات — بيتغير مع كل نشرة (قاعدة محمد: الإصدار لازم يبان في الشاشة)
-const APP_VERSION = 'v227';
+const APP_VERSION = 'v228';
 // تنبيهات الميزانية مقفولة مؤقتًا بقرار ٢٢ ديسمبر ٢٠٢٦: أرقامها مضخمة لحد ما مشكلة
 // الفترات تتظبط (كل التاريخ بيتحسب على إنه الشهر الحالي). الرجوع بسطر واحد: خليها true.
 const BUDGET_ALERTS = false;
@@ -2901,6 +2901,39 @@ function savingsMarketGram(karat, side) {
   const v = row.mid || row.ask;
   return v > 0 ? v : null;
 }
+// سعر المحل «الحالي» بس: اللي اتقرأ في آخر ساعتين. أقدم من كده = مفيش سعر، مش رقم قديم
+// (قرار محمد ٢٤ ديسمبر: تنبيه واضح أحسن من رقم مبني على سعر إمبارح).
+function savingsShopGramCurrent(karat, side) {
+  const p = savingsPrice();
+  if (!p) return null;
+  const eg = p.eg && p.eg.gold ? p.eg.gold[String(karat)] : null;
+  if (eg && savingsEgAgeMs() <= SAVINGS_EG_STALE_MS) {
+    const v = side === 'buy' ? eg.buy : eg.sell;
+    if (v > 0) return v;
+  }
+  if (savingsShopLogFresh()) {
+    const fromLog = savingsShopLogGram(karat, side);
+    if (fromLog > 0) return fromLog;
+  }
+  return null;
+}
+// السوق العالمي من نفس القراءة — بديل للنصاب بس لو القراءة نفسها حديثة
+function savingsGlobalGramCurrent(karat) {
+  const p = savingsPrice();
+  if (!p || savingsPriceAgeMs() > SAVINGS_EG_STALE_MS) return null;
+  const row = p.gold ? p.gold[String(karat)] : null;
+  if (!row) return null;
+  const v = row.mid || row.ask;
+  return v > 0 ? v : null;
+}
+// سعر جرام 21 اللي النصاب بيتحسب عليه، ومنين جاي: 'shop' ولا 'global' ولا null (مفيش سعر حديث)
+function savingsNisabGram() {
+  const shop = savingsShopGramCurrent('21', 'buy');
+  if (shop > 0) return { price: shop, basis: 'shop' };
+  const global = savingsGlobalGramCurrent('21');
+  if (global > 0) return { price: global, basis: 'global' };
+  return { price: null, basis: null };
+}
 // ------------------------------ الزكاة ------------------------------
 const ZAKAT_GOLD_NISAB_G = 85;     // 85 جرام عيار 21 (دار الإفتاء المصرية، فتوى 1984 ومؤكدة 2024)
 const ZAKAT_SILVER_NISAB_G = 595;  // 595 جرام فضة
@@ -2964,7 +2997,10 @@ function savingsZakatCalc(fam, t) {
   const cfg = savingsZakatCfg(fam);
   const s = savingsOf(fam);
   const p24 = savingsMarketGram('24', 'buy');
-  const pAg = savingsSilverGram(999, 'buy');
+  // سعر النصاب لازم يكون سعر النهارده: سعر محلات حديث، وإلا السوق العالمي من قراءة حديثة، وإلا مفيش نصاب
+  const nisabGram = savingsNisabGram();
+  const p21 = nisabGram.price;
+  const pAg = savingsSilverGramCurrent(999, 'buy');
   // الأوزان بالعيار + استثناء الزينة المعتادة (افتراضيًا مستثناة)
   const byKarat = {};
   let jewelP = 0, jewelG = 0;
@@ -2977,7 +3013,7 @@ function savingsZakatCalc(fam, t) {
     const g = Number(h.grams) || 0;
     // قيمة الدهب بعيار 21: (الوزن × العيار ÷ 21) × سعر جرام 21
     const v = h.kind === 'gold'
-      ? (savingsMarketGram('21', 'buy') ? Math.round(g * (Number(h.karat) || 21) / 21 * toPiasters(savingsMarketGram('21', 'buy'))) : 0)
+      ? (p21 ? Math.round(g * (Number(h.karat) || 21) / 21 * toPiasters(p21)) : 0)
       : (savingsHoldValueP(h, 'bid') || 0);
     if (pur === 'زينة' && !cfg.includeJewellery) { jewelP += v; jewelG += g; return; }
     const k = h.kind === 'gold' ? String(h.karat) : ('فضة ' + String(h.purity || 925));
@@ -2990,7 +3026,6 @@ function savingsZakatCalc(fam, t) {
   const cashP = t.cashP + t.fxP;             // الكاش + العملات
   const baseP = goldP + t.silverP + cashP;   // اللي عليه زكاة
   // النصاب 85 جرام عيار 21 (دار الإفتاء المصرية): كل عيار بيتحوّل لقيمته بعيار 21، مش للخالص
-  const p21 = savingsMarketGram('21', 'buy');
   const nisabGoldP = p21 ? Math.round(ZAKAT_GOLD_NISAB_G * toPiasters(p21)) : null;
   const nisabSilverP = pAg ? Math.round(ZAKAT_SILVER_NISAB_G * toPiasters(pAg)) : null;
   const nisabP = cfg.basis === 'silver' ? nisabSilverP : nisabGoldP;
@@ -3010,7 +3045,7 @@ function savingsZakatCalc(fam, t) {
   // نصاب كل عيار بالجرام = 85 جم دهب خالص ÷ نسبة العيار
   const nisabG = {};
   ['24', '22', '21', '18'].forEach(k => { nisabG[k] = Math.round((ZAKAT_GOLD_NISAB_G * 24 / Number(k)) * 100) / 100; });
-  return { cfg, p24, pAg, goldP, silverP: t.silverP, cashP, otherP: t.otherP, baseP, nisabGoldP, nisabSilverP, nisabP, reached, zakatP, hawlStart, hawlEnd, daysLeft, byKarat, jewelP, jewelG, nisabG, earliestOwned, needOwned, missingOwned, needsPurchase: reached && !hawlStart };
+  return { cfg, p24, pAg, goldP, silverP: t.silverP, cashP, otherP: t.otherP, baseP, nisabGoldP, nisabSilverP, nisabP, nisabBasis: nisabGram.basis, reached, zakatP, hawlStart, hawlEnd, daysLeft, byKarat, jewelP, jewelG, nisabG, earliestOwned, needOwned, missingOwned, needsPurchase: reached && !hawlStart };
 }
 // «دفعت الزكاة» بيسجّل مصروف اسمه «زكاة» في اليوم ده (قرار محمد ٢٢ ديسمبر)
 async function zakatRecordExpense(fam, amountP, date) {
@@ -3044,11 +3079,14 @@ function savingsZakatCard(fam, t) {
   const z = savingsZakatCalc(fam, t);
   // لو تاريخ بلوغ النصاب مش مسجل، مفيش رقم ولا عدّاد — بنسأله بدل ما نخمّن.
   const due = z.reached && !!z.hawlStart && z.daysLeft != null && z.daysLeft <= 0;
-  const line = !z.reached
-    ? 'مفيش زكاة — لسه تحت النصاب'
-    : (!z.hawlStart
-      ? 'محتاج تاريخ شراء الدهب عشان أعرف الحول بدأ إمتى'
-      : (due ? 'الزكاة المفروضة: ' + fmtExact(z.zakatP) : 'الحول لسه ما تمّ'));
+  // لو النصاب نفسه مش معروف (مفيش سعر حديث) ما ينفعش نقول «تحت النصاب» — ده تخمين
+  const line = z.nisabP == null
+    ? 'مش قادر أقول عليه — محتاج سعر الدهب النهارده'
+    : !z.reached
+      ? 'مفيش زكاة — لسه تحت النصاب'
+      : (!z.hawlStart
+        ? 'محتاج تاريخ شراء الدهب عشان أعرف الحول بدأ إمتى'
+        : (due ? 'الزكاة المفروضة: ' + fmtExact(z.zakatP) : 'الحول لسه ما تمّ'));
   const b = (key, label) => {
     const on = z.cfg.basis === key;
     return `<button type="button" class="btn-sec" data-zakat-basis="${key}" style="flex:1;padding:7px 6px;font-size:12.5px${on ? ';border-color:var(--g);color:var(--g);font-weight:800' : ''}">${label}${on ? ' ✓' : ''}</button>`;
@@ -3064,23 +3102,18 @@ function savingsZakatCard(fam, t) {
     h += `<div class="li" style="padding:2px 0"><span class="sp">${nisabLbl}</span><b>${fmtExact(nisabNowP)}</b></div>`;
     h += `<div class="mut" style="margin:2px 0 0;line-height:1.7">النصاب هو الحد الأدنى: أقل منه مفيش زكاة، ولو فضلت فوقه سنة قمرية (${ZAKAT_HAWL_DAYS} يوم) تطلع 2.5%.</div>`;
     const px = savingsPrice();
-    const pxAge = savingsPriceAgeMs();
-    const gBasis = savingsGoldBasis();
-    if (gBasis === 'shop-log') {
+    if (z.nisabBasis === 'global') {
+      h += `<div class="mut" style="margin:4px 0 0">مفيش سعر محلات حديث، فالنصاب محسوب على سعر السوق العالمي${px && px.fetchedAt ? ' (اتقرأ ' + esc(savingsAgo(px.fetchedAt)) + ')' : ''}.</div>`;
+    } else if (savingsEgAgeMs() > SAVINGS_EG_STALE_MS) {
       const L = savingsShopLogLast();
-      const fresh = savingsShopLogFresh();
       const when = L ? (L.at ? savingsAgo(L.at) : 'يوم ' + dl(L.date) + ' ' + L.date.slice(0, 4)) : '';
-      h += fresh
-        ? `<div class="mut" style="margin:4px 0 0">النصاب محسوب على أسعار المحلات — آخر قراءة ${esc(when)}.</div>`
-        : `<div class="mut" style="margin:4px 0 0">⚠️ النصاب محسوب على أسعار محلات قديمة — آخر قراءة ${esc(when)}.</div>`;
-      h += `<button type="button" class="btn-sec" data-price-refresh="1" style="width:100%;margin-top:6px;padding:6px 10px;font-size:12.5px">تحديث السعر</button>`;
-    } else if (gBasis === 'global') {
-      h += `<div class="mut" style="margin:4px 0 0">مفيش سعر محلات متسجل، فالنصاب محسوب على سعر السوق العالمي${px && px.fetchedAt ? ' (اتقرأ ' + esc(savingsAgo(px.fetchedAt)) + ')' : ''}.</div>`;
-    } else if (!px || pxAge > SAVINGS_PRICE_MAX_AGE_MS) {
-      h += `<div class="mut" style="margin:4px 0 0">محسوب على آخر سعر معروف للدهب${px && px.fetchedAt ? '، اتقرأ ' + esc(savingsAgo(px.fetchedAt)) : ''}.</div>`;
+      h += `<div class="mut" style="margin:4px 0 0">النصاب محسوب على آخر قراءة مسجلة لسعر المحلات — ${esc(when)}.</div>`;
     }
   } else {
-    h += `<div class="mut" style="margin:2px 0 0">مش قادر أحسب النصاب دلوقتي — سعر الدهب مش متاح.</div>`;
+    // النصاب مش بيتحسب على سعر قديم — بنقولها صريحة وبنعرض تحديث
+    const stalePx = savingsPrice();
+    h += `<div class="mut" style="margin:2px 0 0;line-height:1.7">سعر الدهب مش متاح دلوقتي، فمش بحسب النصاب — عشان ما يتحسبش على سعر قديم${stalePx && stalePx.fetchedAt ? ' (آخر قراءة ' + esc(savingsAgo(stalePx.fetchedAt)) + ')' : ''}.</div>`;
+    h += `<button type="button" class="btn-sec" data-price-refresh="1" style="width:100%;margin-top:6px;padding:6px 10px;font-size:12.5px">تحديث السعر</button>`;
   }
   h += `${due ? `<div style="color:var(--g);font-size:28px;font-weight:800;margin:2px 0">${fmtExact(z.zakatP)}</div><div class="mut" style="margin-bottom:6px">الزكاة المفروضة</div>` : `<div style="font-weight:700;font-size:15px;margin-top:8px">${line}</div>`}`;
   if (due) h += `<button type="button" class="btn-sec" id="savZakatPaid" style="width:100%;margin-top:8px">دفعت الزكاة</button>`;
@@ -3196,9 +3229,8 @@ function goldLogRecord(priceP, snap) {
   if (state.mode === 'cloud' && sb && state.online) { try { savingsCfgPush(activeFamily()); } catch (_) {} }
 }
 function savingsAlertPurchasePrice() {
-  if (savingsEgAgeMs() > SAVINGS_EG_STALE_MS) return null;
-  const price = Number(savingsPrice()?.eg?.gold?.['21']?.sell);
-  return Number.isFinite(price) && price > 0 ? price : null;
+  // نفس سعر الشراء اللي النصاب بيتحسب عليه: سعر محلات حديث بس
+  return savingsShopGramCurrent('21', 'sell');
 }
 function savingsNotify(title, body) {
   try { if ('Notification' in window && Notification.permission === 'granted') new Notification(title, { body, tag: 'masroufi-price' }); } catch (_) {}
@@ -3267,6 +3299,25 @@ function savingsSilverGram(purity, side) {
   }
   const fromLog = savingsShopLogSilver(pur, side);
   if (fromLog > 0) return fromLog;
+  const fine = savingsSilverFine(side);
+  if (!fine) return null;
+  return Math.round(fine * (Number(pur) / 999) * 100) / 100;
+}
+// نفس منطق الدهب: الفضة اللي النصاب بيتحسب عليها لازم تكون من قراءة حديثة
+function savingsSilverGramCurrent(purity, side) {
+  const p = savingsPrice();
+  if (!p) return null;
+  const pur = String(purity || 925);
+  const eg = p.eg && p.eg.silver ? p.eg.silver[pur] : null;
+  if (eg && savingsEgAgeMs() <= SAVINGS_EG_STALE_MS) {
+    const v = side === 'buy' ? eg.buy : eg.sell;
+    if (v > 0) return v;
+  }
+  if (savingsShopLogFresh()) {
+    const fromLog = savingsShopLogSilver(pur, side);
+    if (fromLog > 0) return fromLog;
+  }
+  if (savingsPriceAgeMs() > SAVINGS_EG_STALE_MS) return null;
   const fine = savingsSilverFine(side);
   if (!fine) return null;
   return Math.round(fine * (Number(pur) / 999) * 100) / 100;
@@ -3374,18 +3425,32 @@ async function fetchSaghaPrice() {
 }
 
 // ------------------------------ السعر ------------------------------
+// نداء واحد للفانكشن. أول نداء بعد سكون على السيرفر بيبقى بطيء، فبنستنى شوية ونجرّب تاني
+// قبل ما نعلن إن المصدر واقف — عشان فتحة واحدة على نت ضعيف ما تسيبش الشاشة من غير سعر.
+async function fetchGoldPriceJson() {
+  const res = await withNetTimeout(fetch(SUPABASE_URL + '/functions/v1/gold-price', {
+    headers: { apikey: SUPABASE_KEY, authorization: 'Bearer ' + SUPABASE_KEY }
+  }), 20000);
+  if (!res || !res.ok) throw new Error('HTTP ' + (res ? res.status : 'timeout'));
+  const d = await res.json();
+  const g21 = d && d.goldPerGram && d.goldPerGram['21'];
+  if (!d || !d.ok || !g21 || !(g21.ask > 0)) throw new Error('رد غير متوقع');
+  return d;
+}
 async function fetchSavingsPrice(force) {
   __mark('price-start');
   if (!sb) return false;
   if (!force && savingsPriceAgeMs() < SAVINGS_PRICE_TTL_MS) return false;
   try {
-    const res = await withNetTimeout(fetch(SUPABASE_URL + '/functions/v1/gold-price', {
-      headers: { apikey: SUPABASE_KEY, authorization: 'Bearer ' + SUPABASE_KEY }
-    }), 20000);
-    if (!res || !res.ok) throw new Error('HTTP ' + (res ? res.status : 'timeout'));
-    const d = await res.json();
-    const g21 = d && d.goldPerGram && d.goldPerGram['21'];
-    if (!d || !d.ok || !g21 || !(g21.ask > 0)) throw new Error('رد غير متوقع');
+    let d = null;
+    for (let attempt = 1; attempt <= 2; attempt++) {
+      try { d = await fetchGoldPriceJson(); break; }
+      catch (e) {
+        console.warn('[savings price] attempt ' + attempt, e);
+        if (attempt === 1) await new Promise(r => setTimeout(r, 1500));
+      }
+    }
+    if (!d) throw new Error('مصدر السعر مش راد');
     const next = {
       source: d.source || 'LivePriceofGold', sourceUrl: d.sourceUrl || '',
       quotedAt: d.quotedAt || null, fetchedAt: Date.now(), manual: false,
@@ -4148,9 +4213,9 @@ ${gMove ? `<div style="margin-top:8px;background:rgba(255,255,255,.12);border-ra
 
   h += `<details class="card" id="priceCard"${state.savPriceOpen ? ' open' : ''}><summary style="cursor:pointer;font-weight:800;font-size:16px">💵 سعر النهارده في مصر</summary><div style="margin-top:10px"><div class="li" style="padding:0"><button type="button" class="btn-sec" id="savPriceRefresh">حدّث</button></div>`;
   if (!p) {
-    h += `<div class="alert-banner danger">لسه مجبتش السعر. دوس «حدّث»، ولو المصدر واقف اكتب السعر بإيدك تحت.</div>`;
+    h += `<div class="alert-banner danger">مصدر السعر مش متاح دلوقتي، ومفيش سعر محفوظ أستخدمه. مش بعرض رقم قديم — دوس «حدّث»، ولو المصدر لسه واقف اكتب السعر بإيدك تحت.</div>`;
   } else {
-    if (priceOld) h += `<div class="alert-banner">⚠️ السعر قديم — آخر تحديث ${savingsAgo(p.fetchedAt)}. المصدر مش متاح دلوقتي.</div>`;
+    if (priceOld) h += `<div class="alert-banner">⚠️ السعر قديم — آخر تحديث ${savingsAgo(p.fetchedAt)}. المصدر مش متاح دلوقتي، وده آخر رقم معروف — النصاب مش بيتحسب عليه.</div>`;
     const eg = p.eg || null;
     const egOld = savingsEgAgeMs() > SAVINGS_EG_STALE_MS;
     if (eg && egOld) h += `<div class="alert-banner">⚠️ أسعار المحلات قديمة — آخر قراءة ناجحة ${savingsAgo(eg.fetchedAt)}. بنعرض آخر أرقام iSagha زي ما هي، مش بنستبدلها بأسعار عالمية.</div>`;
