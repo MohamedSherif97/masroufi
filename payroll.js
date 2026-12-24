@@ -302,6 +302,13 @@ function prMoney(n) {
   return Number(n || 0).toLocaleString('en-US', { maximumFractionDigits: 2 }) + ' ج.م';
 }
 function payrollFamKey(fam) { return (fam && fam.id) ? String(fam.id) : 'local'; }
+// مفيش accept على الـinput (بيخلي منتقي الملفات يمنع PDF جاي من درايف أو My Files)،
+// فالتحقق هنا: نوع application/pdf أو اسم بآخره .pdf
+function payrollIsPdf(file) {
+  if (!file) return false;
+  if (String(file.type || '').toLowerCase() === 'application/pdf') return true;
+  return /\.pdf$/i.test(String(file.name || '').trim());
+}
 function payrollStoreRoot() {
   if (!state.payroll || typeof state.payroll !== 'object' || Array.isArray(state.payroll)) state.payroll = {};
   return state.payroll;
@@ -527,7 +534,7 @@ function vPayroll(fam) {
     (payrollErr ? '<div class="note" style="margin-top:10px;border-color:var(--r)">' + esc(payrollErr) + '</div>' : '') +
     '<button type="button" class="go" id="payrollPick" style="margin-top:12px"' + (payrollBusy ? ' disabled' : '') + '>' +
     (payrollBusy ? 'بنقرا الورقة…' : '📄 ارفع ورقة المرتب') + '</button>' +
-    '<input type="file" id="payrollFile" accept="application/pdf,.pdf" style="display:none">' +
+    '<input type="file" id="payrollFile" style="position:fixed;left:-9999px;top:0;width:1px;height:1px;opacity:0" tabindex="-1" aria-hidden="true">' +
     '<div class="mut" style="margin-top:10px;line-height:1.7">بيتحفظ بس البنود اللي فيها أرقام — البنود اللي بصفر مش بتتحفظ.</div>' +
     '</div>';
 
@@ -574,7 +581,9 @@ document.addEventListener('click', function (e) {
   var d = b.dataset || {};
   if (b.id === 'payrollPick') {
     var inp = document.getElementById('payrollFile');
-    if (inp) inp.click();
+    if (!inp) return;
+    try { inp.value = ''; } catch (_) {}
+    inp.click();
     return;
   }
   if (b.id === 'payrollSave') { payrollSaveMonth(); return; }
@@ -590,6 +599,11 @@ document.addEventListener('change', async function (e) {
   var file = (e.target.files && e.target.files[0]) || null;
   try { e.target.value = ''; } catch (_) {}
   if (!file) return;
+  if (!payrollIsPdf(file)) {
+    payrollErr = 'الملف لازم يكون PDF — اختار ورقة المرتب من نوع PDF.';
+    render(false);
+    return;
+  }
   if (file.size > 8 * 1024 * 1024) {
     payrollErr = 'الملف كبير قوي — ابعت ورقة المرتب بس.';
     render(false);
