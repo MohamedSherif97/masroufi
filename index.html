@@ -636,10 +636,18 @@ const dayBefore = d => {
   return t.toISOString().slice(0, 10);
 };
 // اسم الفترة = مداها الحقيقي (من ١٦ ديسمبر لـ ١٥ يناير) — عشان «ديسمبر» ما توهمش إن دي أرقام الشهر.
-function periodRangeLabel(f, t, open) {
+// وقت بالعربي المفهوم: 6:41 م
+function clockTxt(ts) {
+  try {
+    return new Date(ts).toLocaleTimeString('ar-EG-u-nu-latn', { hour: 'numeric', minute: '2-digit' });
+  } catch (_) { return ''; }
+}
+function periodRangeLabel(f, t, open, fTs, tTs) {
   if (!f || !/^\d{4}-\d{2}-\d{2}$/.test(f)) return 'الفترة';
-  const startTxt = dl(f);
+  const startTxt = dl(f) + (fTs ? ' ' + clockTxt(fTs) : '');
   if (open) return 'من ' + startTxt;
+  // لو الحد بساعة، الفترة اللي فاتت بتخلص في نفس اليوم قبل الساعة دي — مش اليوم اللي قبله
+  if (tTs) return startTxt + ' – ' + dl(t) + ' (قبل ' + clockTxt(tTs) + ')';
   const last = dayBefore(t);
   const endTxt = dl(last);
   const sameYear = f.slice(0, 4) === last.slice(0, 4);
@@ -833,7 +841,7 @@ const ADMIN_WA = '201211464380';
 const SUB_PRICE_P = 5000;
 const SUB_TRIAL_DAYS = 14;
 // رقم الإصدار الظاهر في الإعدادات — بيتغير مع كل نشرة (قاعدة محمد: الإصدار لازم يبان في الشاشة)
-const APP_VERSION = 'v234';
+const APP_VERSION = 'v235';
 // تنبيهات الميزانية مقفولة مؤقتًا بقرار ٢٢ ديسمبر ٢٠٢٦: أرقامها مضخمة لحد ما مشكلة
 // الفترات تتظبط (كل التاريخ بيتحسب على إنه الشهر الحالي). الرجوع بسطر واحد: خليها true.
 const BUDGET_ALERTS = false;
@@ -1252,15 +1260,35 @@ function periods(fam) {
   const dates = live.map(t => String(t.date || '')).filter(d => /^\d{4}-\d{2}-\d{2}$/.test(d)).sort();
   const firstTx = dates.length ? dates[0] : null;
 
-  // حدود الفترات: أول حركة، وكل مرتب — أول مرتب بيفتح فترة كمان. أول حركة وحدها مش بتعمل فترة فاضية
-  const bounds = [...new Set([firstTx, ...starts].filter(Boolean))].sort();
-  if (!bounds.length) return [{ f: '0000-01-01', t: '9999-12-31', l: monthNameAr(today()), open: true }];
+  // حدود الفترات: أول حركة، وكل مرتب — أول مرتب بيفتح فترة كمان. أول حركة وحدها مش بتعمل فترة فاضية.
+  // الحد بيمسك وقت إدخال المرتب كمان، فالحركات اللي اتسجلت قبله في نفس اليوم بتفضل في الفترة اللي فاتت.
+  const startTs = {};
+  salaries.forEach(t => {
+    if (t.startsPeriod === false && salaries.some(o => o !== t && o.date !== t.date && Math.abs(daysBetween(o.date, t.date)) <= 20)) return;
+    const d = String(t.date), ts = Number(t.ts) || 0;
+    if (ts > 0 && (startTs[d] == null || ts < startTs[d])) startTs[d] = ts;
+  });
+  const byDate = {};
+  if (firstTx) byDate[firstTx] = { date: firstTx, ts: null, sal: false, first: true };   // أول حد من غير وقت: مفيش قبله حاجة
+  starts.forEach(d => {
+    const cur = byDate[d];
+    if (!cur) { byDate[d] = { date: d, ts: startTs[d] != null ? startTs[d] : null, sal: true }; return; }
+    // مرتب على نفس يوم أول حركة: الفترة دي بتبقى «فيها مرتب»، بس أول حد بيفضل من غير وقت
+    cur.sal = true;
+    if (!cur.first && startTs[d] != null && (!cur.ts || startTs[d] < cur.ts)) cur.ts = startTs[d];
+  });
+  const bounds = Object.values(byDate).sort((a, b) => a.date < b.date ? -1 : a.date > b.date ? 1 : 0);
+  if (!bounds.length) return [{ f: '0000-01-01', fTs: null, t: '9999-12-31', tTs: null, l: monthNameAr(today()), open: true }];
 
-  const rows = bounds.map((d, i) => ({
-    f: d, t: bounds[i + 1] || '9999-12-31',
-    l: periodRangeLabel(d, bounds[i + 1] || '9999-12-31', !bounds[i + 1]),
-    open: !bounds[i + 1]
-  }));
+  const rows = bounds.map((b, i) => {
+    const nxt = bounds[i + 1] || null;
+    return {
+      f: b.date, fTs: b.ts, sal: b.sal,
+      t: nxt ? nxt.date : '9999-12-31', tTs: nxt ? nxt.ts : null,
+      l: periodRangeLabel(b.date, nxt ? nxt.date : '9999-12-31', !nxt, b.ts, nxt ? nxt.ts : null),
+      open: !nxt
+    };
+  });
   return rows.reverse();
 }
 // اسم الفترة اللي التاريخ ده واقع فيها (عشان التوست يقول الحقيقة)
@@ -1299,8 +1327,19 @@ function isOldPeriod(fam, date) {
     return !!(cur && String(date) < cur.f);
   } catch (_) { return false; }
 }
+// الحركة تخص الفترة لو تاريخها جواها، ولو على حد الفترة بالساعة بنقارن وقت الإدخال
+function txInPeriod(t, p) {
+  const d = String(t.date || '');
+  if (d < p.f || d > p.t) return false;
+  if (d === p.t && p.t !== '9999-12-31') {
+    if (!p.tTs) return false;                                   // حد بالتاريخ بس: اليوم ده للي بعدها
+    if ((Number(t.ts) || 0) >= p.tTs) return false;             // اتسجلت بعد بداية الفترة الجديدة
+  }
+  if (d === p.f && p.fTs && (Number(t.ts) || 0) < p.fTs) return false;   // اتسجلت قبل المرتب في نفس اليوم
+  return true;
+}
 function itemsInPeriod(fam, p) {
-  return fam.tx.filter(t => !t.deletedAt && t.date >= p.f && t.date < p.t)
+  return fam.tx.filter(t => !t.deletedAt && txInPeriod(t, p))
     .sort((a, b) => b.date < a.date ? -1 : b.date > a.date ? 1 : (b.ts || 0) - (a.ts || 0));
 }
 // ===== المصاريف المتكررة: حساب الميعاد الجاي والتنبيهات =====
@@ -1569,14 +1608,16 @@ function periodLedger(fam) {
   const P = periods(fam);
   const chrono = [...P].reverse();
   let outstandingP = 0;
+  let live = false;   // سلسلة الترحيل بتبدأ من أول فترة فيها مرتب — اللي قبلها تاريخ بس
   const rows = chrono.map(p => {
     const items = itemsInPeriod(fam, p);
     const incP = items.filter(t => t.type === 'in').reduce((a, t) => a + (t.amountP || 0), 0);
     const outP = items.filter(t => t.type === 'out').reduce((a, t) => a + (t.amountP || 0), 0);
-    const carryP = Math.min(outstandingP, incP);
+    if (p.sal) { live = true; outstandingP = 0; }   // أول مرتب: من هنا بس العجز بيترحّل
+    const carryP = live ? Math.min(outstandingP, incP) : 0;
     const remainingP = incP - carryP - outP;
-    outstandingP = (outstandingP - carryP) + Math.max(0, -remainingP);
-    return { p, incP, outP, carryP, remainingP };
+    if (live) outstandingP = (outstandingP - carryP) + Math.max(0, -remainingP);
+    return { p, incP, outP, carryP, remainingP, live };
   });
   return rows.reverse();
 }
@@ -3879,7 +3920,10 @@ async function savingsSweep(fam) {
   const tod = today();
   const P = [...periods(fam)].reverse();   // من الأقدم للأحدث
   const firstKey = P.length ? P[0].f : null;
+  let beforeFirstSalary = true;            // الفترات اللي قبل أول مرتب تاريخ بس — مفيش توفير بيتحوّل منها
   for (const p of P) {
+    if (p.sal) beforeFirstSalary = false;
+    if (beforeFirstSalary) continue;
     if (p.t === '9999-12-31') continue;    // الفترة اللي لسه شغالة
     if (p.t > tod) continue;               // لسه مخلصتش
     if (p.t <= since) continue;            // قبل ما المدخرات تبدأ
