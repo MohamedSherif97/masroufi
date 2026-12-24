@@ -831,7 +831,7 @@ const ADMIN_WA = '201211464380';
 const SUB_PRICE_P = 5000;
 const SUB_TRIAL_DAYS = 14;
 // رقم الإصدار الظاهر في الإعدادات — بيتغير مع كل نشرة (قاعدة محمد: الإصدار لازم يبان في الشاشة)
-const APP_VERSION = 'v230';
+const APP_VERSION = 'v231';
 // تنبيهات الميزانية مقفولة مؤقتًا بقرار ٢٢ ديسمبر ٢٠٢٦: أرقامها مضخمة لحد ما مشكلة
 // الفترات تتظبط (كل التاريخ بيتحسب على إنه الشهر الحالي). الرجوع بسطر واحد: خليها true.
 const BUDGET_ALERTS = false;
@@ -3440,17 +3440,40 @@ async function fetchSaghaPrice() {
 async function fetchGoldPriceJson() {
   const res = await withNetTimeout(fetch(SUPABASE_URL + '/functions/v1/gold-price', {
     headers: { apikey: SUPABASE_KEY, authorization: 'Bearer ' + SUPABASE_KEY }
-  }), 20000);
+  }), 30000);
   if (!res || !res.ok) throw new Error('HTTP ' + (res ? res.status : 'timeout'));
   const d = await res.json();
   const g21 = d && d.goldPerGram && d.goldPerGram['21'];
   if (!d || !d.ok || !g21 || !(g21.ask > 0)) throw new Error('رد غير متوقع');
   return d;
 }
+// لو القراءة فشلت، بنحاول تاني بعد ٥ و٢٠ و٦٠ ثانية — الأول كان بيستنى ١٠ دقايق
+// والفاتحة اللي فشلت تفضل فاضية لحد التحديث اليدوي (شكوى الشريك ٢٤ ديسمبر).
+const SAVINGS_PRICE_RETRY_MS = [5000, 20000, 60000];
+let savingsPriceRetryTimer = null;
+let savingsPriceFailCount = 0;
+function savingsPriceRetryLater() {
+  if (savingsPriceRetryTimer) return;
+  if (savingsPriceFailCount >= SAVINGS_PRICE_RETRY_MS.length) return;
+  const delay = SAVINGS_PRICE_RETRY_MS[savingsPriceFailCount];
+  savingsPriceFailCount++;
+  savingsPriceRetryTimer = setTimeout(() => { savingsPriceRetryTimer = null; fetchSavingsPrice(true); }, delay);
+}
+function savingsPriceRetryReset() {
+  savingsPriceFailCount = 0;
+  if (savingsPriceRetryTimer) { clearTimeout(savingsPriceRetryTimer); savingsPriceRetryTimer = null; }
+}
+// رجوع التطبيق للمقدمة وفيه مفيش سعر خالص؟ بنحاول على طول، من غير ما نستنى المؤقت
+function savingsPriceTryOnVisible() {
+  if (document.visibilityState === 'visible' && !savingsPrice()) fetchSavingsPrice(true);
+}
+let savingsPriceInFlight = false;
 async function fetchSavingsPrice(force) {
   __mark('price-start');
   if (!sb) return false;
+  if (savingsPriceInFlight) return false;
   if (!force && savingsPriceAgeMs() < SAVINGS_PRICE_TTL_MS) return false;
+  savingsPriceInFlight = true;
   try {
     let d = null;
     for (let attempt = 1; attempt <= 2; attempt++) {
@@ -3461,6 +3484,7 @@ async function fetchSavingsPrice(force) {
       }
     }
     if (!d) throw new Error('مصدر السعر مش راد');
+    savingsPriceRetryReset();
     const next = {
       source: d.source || 'LivePriceofGold', sourceUrl: d.sourceUrl || '',
       quotedAt: d.quotedAt || null, fetchedAt: Date.now(), manual: false,
@@ -3487,7 +3511,10 @@ async function fetchSavingsPrice(force) {
     return true;
   } catch (e) {
     console.warn('[savings price]', e);
+    savingsPriceRetryLater();
     render(false); return false;
+  } finally {
+    savingsPriceInFlight = false;
   }
 }
 function savingsOpen() {
@@ -4228,7 +4255,7 @@ ${gMove ? `<div style="margin-top:8px;background:rgba(255,255,255,.12);border-ra
 
   h += `<details class="card" id="priceCard"${state.savPriceOpen ? ' open' : ''}><summary style="cursor:pointer;font-weight:800;font-size:16px">💵 سعر النهارده في مصر</summary><div style="margin-top:10px"><div class="li" style="padding:0"><button type="button" class="btn-sec" id="savPriceRefresh">حدّث</button></div>`;
   if (!p) {
-    h += `<div class="alert-banner danger">مصدر السعر مش متاح دلوقتي، ومفيش سعر محفوظ أستخدمه. مش بعرض رقم قديم — دوس «حدّث»، ولو المصدر لسه واقف اكتب السعر بإيدك تحت.</div>`;
+    h += `<div class="alert-banner danger">مصدر السعر مش متاح دلوقتي، ومفيش سعر محفوظ أستخدمه. مش بعرض رقم قديم — دوس «حدّث»، ولو المصدر لسه واقف اكتب السعر بإيدك تحت. والتطبيق بيجرّب لوحده تاني كل شوية.</div>`;
   } else {
     if (priceOld) h += `<div class="alert-banner">⚠️ السعر قديم — آخر تحديث ${savingsAgo(p.fetchedAt)}. المصدر مش متاح دلوقتي، وده آخر رقم معروف — النصاب مش بيتحسب عليه.</div>`;
     const eg = p.eg || null;
@@ -8307,7 +8334,7 @@ function afterBoot() {
   __mark('after-boot');
   try { announceBudgetAlerts(); } catch (e) { console.error('[alerts]', e); }
   checkAllReminders();
-  document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') { render(false); checkAllReminders(); } });
+  document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') { render(false); checkAllReminders(); savingsPriceTryOnVisible(); } });
   if (!window.__recurringReminderInterval) window.__recurringReminderInterval = setInterval(() => { checkAllReminders(); }, 60 * 60 * 1000);
   bindVoiceHold();
 }
