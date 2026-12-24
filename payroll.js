@@ -567,6 +567,45 @@ function payrollDeleteMonth(key) {
   toast(gone ? ('اتمسح ' + gone.label) : 'اتمسح', 'ok');
 }
 
+// أرقام الأرشيف: أعلى/أقل شهر، أعلى خصومات، والمتوسط — من الشهور المحفوظة بس
+function payrollArchiveStatsHtml(months) {
+  if (!months || !months.length) return '';
+  var rows = months.map(function (m) {
+    var t = m.totals || {};
+    return {
+      label: m.label || m.key,
+      net: Number(t.net) || 0,
+      ded: (t.totalDeductions != null) ? Number(t.totalDeductions)
+        : (m.deductions || []).reduce(function (a, d) { return a + (Number(d.amount) || 0); }, 0)
+    };
+  });
+  if (rows.length === 1) {
+    return '<div class="card"><h2>📊 الأرقام</h2>' +
+      '<div class="li" style="padding:0"><span class="sp"><b>صافي ' + esc(rows[0].label) + '</b></span>' +
+      '<b style="color:var(--g);font-variant-numeric:tabular-nums">' + prMoney(rows[0].net) + '</b></div>' +
+      '<div class="mut" style="margin-top:8px;line-height:1.7">لسه شهر واحد محفوظ. أول ما يبقى فيه شهر تاني، هتلاقي هنا أعلى شهر وأقل شهر وأعلى خصومات والمتوسط.</div></div>';
+  }
+  var top = rows[0], low = rows[0], maxDed = rows[0], sum = 0;
+  rows.forEach(function (m) {
+    if (m.net > top.net) top = m;
+    if (m.net < low.net) low = m;
+    if (m.ded > maxDed.ded) maxDed = m;
+    sum += m.net;
+  });
+  var avg = sum / rows.length;
+  var row = function (label, sub, val, color) {
+    return '<div class="li" style="padding:8px 0;border-top:1px solid var(--line)"><span class="sp"><b>' + label + '</b>' +
+      '<div class="mut" style="font-size:11.5px">' + esc(sub) + '</div></span>' +
+      '<b style="font-variant-numeric:tabular-nums;color:' + color + '">' + prMoney(val) + '</b></div>';
+  };
+  return '<div class="card"><h2>📊 الأرقام</h2>' +
+    row('أعلى شهر', top.label, top.net, 'var(--g)') +
+    row('أقل شهر', low.label, low.net, 'var(--r)') +
+    row('أعلى خصومات', maxDed.label, maxDed.ded, 'var(--r)') +
+    row('المتوسط', 'على ' + num(rows.length, 0) + ' شهور', avg, 'var(--tx)') +
+    '</div>';
+}
+
 // كارت الملخص: إجمالي خصومات المرتب — عرض بس، مش داخل في المصاريف ولا الرصيد
 function payrollDeductionsCard(fam) {
   var data = payrollOf(fam);
@@ -726,6 +765,9 @@ function vPayroll(fam) {
         '<div class="mut" style="margin-top:8px;line-height:1.7">دي الخصومات اللي بتنزل كل شهر زي الأقساط والكوبونات. لو بند مشي من الورقة، البرنامج هيقولك إنه خلص.</div></div>';
     }
   }
+
+  // ٣.٥) أرقام الأرشيف فوق الشهور
+  h += payrollArchiveStatsHtml(months);
 
   // ٤) الشهور المحفوظة
   if (!months.length) {
