@@ -841,7 +841,7 @@ const ADMIN_WA = '201211464380';
 const SUB_PRICE_P = 5000;
 const SUB_TRIAL_DAYS = 14;
 // رقم الإصدار الظاهر في الإعدادات — بيتغير مع كل نشرة (قاعدة محمد: الإصدار لازم يبان في الشاشة)
-const APP_VERSION = 'v237';
+const APP_VERSION = 'v238';
 // تنبيهات الميزانية مقفولة مؤقتًا بقرار ٢٢ ديسمبر ٢٠٢٦: أرقامها مضخمة لحد ما مشكلة
 // الفترات تتظبط (كل التاريخ بيتحسب على إنه الشهر الحالي). الرجوع بسطر واحد: خليها true.
 const BUDGET_ALERTS = false;
@@ -880,7 +880,7 @@ function readOnlyNow() { return state.mode === 'cloud' && !!subRow() && !subActi
 // الأزرار اللي بتكتب في الداتا (مش تنقّل ولا إعدادات على الموبايل)
 const WRITE_BTN_IDS = new Set([
   'save', 'saveFamNameBtn', 'addBudgetBtn', 'addDebtBtn', 'addGoalBtn', 'addRecBtn', 'planAdoptBtn', 'planSaveBtn',
-  'savCashSet', 'savCashYes', 'savCashUndo', 'savAddHolding', 'savAlertSave', 'savAlertClear', 'savManualPrice',
+  'savCashSet', 'savCashYes', 'savCashUndo', 'savAddHolding', 'savAlertSave', 'savAlertClear', 'savManualPrice', 'savTargetSave',
   'zakatNisabSave', 'admGenCode', 'copyInvBtn', 'voiceSave', 'vd-save', 'importApplyBtn', 'setupAddMemBtn', 'finishSetupBtn', 'obJoinFamBtn'
 ]);
 // نفس الحاجة للأزرار اللي بتشتغل بـ data-*
@@ -1054,6 +1054,9 @@ async function syncFromSupabaseInner() {
     // المدخرات بجدولين لوحدهم: لو لسه مش متعملين، التطبيق بيكمّل عادي من غيرها
     const loadedSav = await loadSavings(fid);
     state.cloudFamily.savings = loadedSav || { holdings: [], moves: [] };
+    // تارجت المدخرات: رقم محمد نفسه، بيتقري من السحابة زي باقي إعداد المدخرات
+    if (loadedSav && loadedSav.targetCloud && !(Number(state.cloudFamily.savings.targetP) > 0))
+      state.cloudFamily.savings.targetP = loadedSav.targetCloud;
     // مرتبات: الشهور اللي على السحابة بتتدمج مع اللي على الجهاز (الأحدث لكل شهر بيكسب)
     try { if (loadedSav && loadedSav.payrollCloud) payrollAdoptCloud(fid, loadedSav.payrollCloud); } catch (_) {}
     // إعداد الزكاة بيتبع العيلة: الأحدث هو اللي يكسب، ومفيش أي إعادة حساب للرقم
@@ -3029,7 +3032,7 @@ async function savingsCfgPush(fam) {
     const z = savingsOf(fam).zakat || null;
     const { error } = await sb.from('family_settings').upsert({
       family_id: fam.id,
-      savings_cfg: { zakat: z, goldLog: (state.goldLog && typeof state.goldLog === 'object') ? state.goldLog : {}, payroll: (typeof payrollOf === 'function') ? { months: (payrollOf(fam).months || []) } : undefined },
+      savings_cfg: { zakat: z, goldLog: (state.goldLog && typeof state.goldLog === 'object') ? state.goldLog : {}, payroll: (typeof payrollOf === 'function') ? { months: (payrollOf(fam).months || []) } : undefined, targetP: Math.max(0, Math.round(Number(savingsOf(fam).targetP) || 0)) },
       updated_at: new Date().toISOString(),
       updated_by: state.cloudUser && state.cloudUser.id ? state.cloudUser.id : null
     }, { onConflict: 'family_id' });
@@ -3999,6 +4002,7 @@ async function loadSavings(fid) {
       zakatCloud: (cloudCfg && cloudCfg.zakat && typeof cloudCfg.zakat === 'object') ? cloudCfg.zakat : null,
       goldLogCloud: (cloudCfg && cloudCfg.goldLog && typeof cloudCfg.goldLog === 'object') ? cloudCfg.goldLog : null,
       payrollCloud: (cloudCfg && cloudCfg.payroll && typeof cloudCfg.payroll === 'object') ? cloudCfg.payroll : null,
+      targetCloud: (cloudCfg && Number(cloudCfg.targetP) > 0) ? Math.round(Number(cloudCfg.targetP)) : null,
       holdings: (hRes.data || []).map(x => ({
         id: x.id, kind: x.kind, karat: x.karat, purity: x.purity,
         grams: Number(x.grams) || 0, label: x.label || '',
@@ -4218,6 +4222,8 @@ function savingsAdviceCard(fam, t) {
   </div>`;
 }
 
+// فتح/قفل خانة تعديل التارجت — مش على state عشان مايتحفظش في الكاش ويفتح لوحده بعد reload
+let savTargetEditOpen = false;
 function vSavings(fam, items) {
   const t = savingsTotals(fam);
   const s = savingsOf(fam);
@@ -4232,6 +4238,11 @@ function vSavings(fam, items) {
   // إجمالي الكارت = الأصول بس: المجمّد + البنك + العملات + أصول تانية.
   // «المرتب» كاش في إيدك وهو أصلاً محسوب جوه البنك، فماينفعش يتحسب مرتين
   const grandP = t.totalP;
+  // ---- تارجت المدخرات: رقم هو بيحدده، والتطبيق بيقيس عليه بس ----
+  const savTargetP = Math.max(0, Math.round(Number(s.targetP) || 0));
+  const targetGapP = savTargetP > 0 ? savTargetP - grandP : 0;   // موجب = ناقص عن التارجت
+  const monthLeftP = openLedger ? Math.round(openLedger.remainingP) : 0;
+  const spendLeftP = (targetGapP > 0 && monthLeftP > 0 && (monthLeftP - targetGapP) >= 0) ? monthLeftP - targetGapP : null;
   // تعديلات التطبيق التلقائية على المدخرات (استلاف/رد) في آخر ٧ أيام — تبان بالأرقام،
   // وتختفي لو مفيش حاجة، عشان المستخدم يفهم ليه الرقم اتغيّر من غير ما يلمس حاجة.
   const autoCut = savingsLocalDate(Date.now() - 7 * 86400000);
@@ -4260,6 +4271,14 @@ function vSavings(fam, items) {
     <small>فلوسك المحوّشة${priceOld ? ' <span style="font-weight:700">· تقديري (بسعر قديم)</span>' : ''}</small>
     <div style="font-size:11.5px;opacity:.85;margin-top:2px">المجمّد + اللي في البنك + أصول تانية · من غير المرتب</div>
     <div class="big" style="color:#7CF7B0">${fmtExact(grandP)}</div>
+    ${savTargetEditOpen
+      ? `<div style="margin-top:10px;display:flex;gap:6px;flex-wrap:wrap;align-items:center"><input id="savTargetInput" type="text" inputmode="decimal" data-money placeholder="التارجت (ج.م)" value="${savTargetP > 0 ? (savTargetP / 100) : ''}" style="flex:1;min-width:120px"><button type="button" class="btn-ok" id="savTargetSave">حفظ</button><button type="button" class="btn-sec" id="savTargetCancel" style="background:rgba(255,255,255,.2);border:0;color:#fff">إلغاء</button></div>`
+      : (savTargetP > 0
+        ? (targetGapP > 0
+          ? `<div style="margin-top:10px;background:rgba(248,113,113,.30);border:1px solid #FF9B9B;border-radius:12px;padding:8px 10px;display:flex;justify-content:space-between;align-items:center;gap:8px"><b style="font-size:14.5px;color:#FFE4E4">ناقصك ${fmtExact(targetGapP)} عن التارجت</b><button type="button" class="btn-sec" data-sav-target-open="1" style="padding:3px 10px;font-size:11.5px;background:rgba(255,255,255,.2);border:0;color:#fff">تعديل</button></div>
+             ${spendLeftP !== null ? `<div style="font-size:12.5px;margin-top:6px;opacity:.95">تقدر تصرف ${fmtExact(spendLeftP)} الشهر ده وتوصل للتارجت</div>` : ''}`
+          : `<div style="margin-top:10px;background:rgba(52,211,153,.22);border:1px solid rgba(52,211,153,.5);border-radius:12px;padding:8px 10px;display:flex;justify-content:space-between;align-items:center;gap:8px"><b style="font-size:14.5px;color:#B9F5D0">${targetGapP === 0 ? 'واصل التارجت ✓' : 'فوق التارجت بـ ' + fmtExact(-targetGapP)}</b><button type="button" class="btn-sec" data-sav-target-open="1" style="padding:3px 10px;font-size:11.5px;background:rgba(255,255,255,.2);border:0;color:#fff">تعديل</button></div>`)
+        : `<button type="button" id="savTargetOpen" class="btn-sec" style="margin-top:10px;padding:5px 12px;font-size:12.5px;background:rgba(255,255,255,.18);border:0;color:#fff">🎯 حدد تارجت للمدخرات</button>`)}
     <div style="display:flex;gap:8px;margin-top:12px;flex-wrap:wrap">
       <div style="flex:1;min-width:0;background:rgba(255,255,255,.16);border-radius:14px;padding:9px 6px;text-align:center">
         <div style="font-size:11.5px;opacity:.9">مجمّد</div>
@@ -7896,6 +7915,18 @@ document.addEventListener('click', async e => {
   else if (d.delHolding) { state.savDelConfirm = d.delHolding; render(false); }
   else if (d.delHoldingNo) { state.savDelConfirm = null; render(false); }
   else if (d.delHoldingYes) { const idD = d.delHoldingYes; state.savDelConfirm = null; await savingsDelHolding(idD); }
+  else if (b.id === 'savTargetOpen' || (d && d.savTargetOpen)) { savTargetEditOpen = true; render(false); }
+  else if (b.id === 'savTargetCancel') { savTargetEditOpen = false; render(false); }
+  else if (b.id === 'savTargetSave') {
+    const v = numVal('#savTargetInput');
+    if (!(v > 0)) { toast('اكتب رقم التارجت', 'err'); return; }
+    const famT = activeFamily(), sT = savingsOf(famT);
+    sT.targetP = Math.round(toPiasters(v));
+    savTargetEditOpen = false;
+    saveCache(); render(false);
+    try { savingsCfgPush(famT); } catch (_) {}
+    toast('التارجت اتظبط على ' + fmtExact(sT.targetP), 'ok');
+  }
   else if (b.id === 'savCashSet') {
     const v = numVal('#sav-cash');
     if (!(v >= 0)) { toast('اكتب الرصيد اللي في البنك', 'err'); }
