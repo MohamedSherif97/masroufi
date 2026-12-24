@@ -841,7 +841,7 @@ const ADMIN_WA = '201211464380';
 const SUB_PRICE_P = 5000;
 const SUB_TRIAL_DAYS = 14;
 // رقم الإصدار الظاهر في الإعدادات — بيتغير مع كل نشرة (قاعدة محمد: الإصدار لازم يبان في الشاشة)
-const APP_VERSION = 'v239';
+const APP_VERSION = 'v240';
 // تنبيهات الميزانية مقفولة مؤقتًا بقرار ٢٢ ديسمبر ٢٠٢٦: أرقامها مضخمة لحد ما مشكلة
 // الفترات تتظبط (كل التاريخ بيتحسب على إنه الشهر الحالي). الرجوع بسطر واحد: خليها true.
 const BUDGET_ALERTS = false;
@@ -2413,14 +2413,14 @@ function vSum(fam, p, P, items) {
   const lentOutP = debtOpenRows.filter(d => d.direction === 'lent').reduce((a, d) => a + debtRemaining(d), 0);
   const owedOutP = debtOpenRows.filter(d => d.direction !== 'lent').reduce((a, d) => a + debtRemaining(d), 0);
   const monthLeftP = lg.remainingP;   // الدخل ناقص العجز المتحصّل ناقص المصروف
-  const debtAdjP = owedOutP - lentOutP;
-  const netP = monthLeftP + debtAdjP;   // اللي في إيدك فعلًا
+  // السلف والدين بتتعرض تحت كبيان بس، ومش بتلمس الرقم الكبير — فلوس خرجت في فترة تانية
+  const netP = monthLeftP;
 
   // جملة واحدة تقول هو واقف فين — الرقم الكبير لوحده مش بيقول حاجة
   const verdict = netP < 0
     ? `استلفنا من المدخرات ${fmtExactNum(Math.abs(netP))} ج.م`
     : netP > 0
-      ? (debtAdjP ? `معاك ${fmtExactNum(netP)} ج.م في إيدك` : (carryP > 0 ? `معاك ${fmtExactNum(netP)} ج.م فاضلين بعد ما غطّيت اللي عليك من قبل كده` : `معاك ${fmtExactNum(netP)} ج.م فاضلين من الشهر`))
+      ? (carryP > 0 ? `معاك ${fmtExactNum(netP)} ج.م فاضلين بعد ما غطّيت اللي عليك من قبل كده` : `معاك ${fmtExactNum(netP)} ج.م فاضلين من الشهر`)
       : 'قافل على قدّك — مفيش فاضل ولا ناقص';
   // سطر السلف والدين تحت الرقم مباشرة — بيظهر بس لما يبقى فيه حاجة، ومفيش سطر فاضي
   const debtBits = [];
