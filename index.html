@@ -173,6 +173,7 @@ document.addEventListener('DOMContentLoaded', function () {
 });
 </script>
 <script src="./supabase.min.js"></script>
+<script src="./payroll.js"></script>
 <style>
 .install-btn{display:none;align-items:center;gap:6px;background:var(--ac);color:#fff;border:0;border-radius:999px;padding:8px 14px;font:700 13px 'Cairo',Tahoma,sans-serif;cursor:pointer;white-space:nowrap}
 .install-btn.show{display:inline-flex}
@@ -460,6 +461,7 @@ nav button.has-alert .ndot{display:block;background:var(--r)}
     <div id="rcptHint" class="mut" style="margin-top:4px;font-size:12px" hidden></div>
     <input type="file" id="rcptFile" accept="image/*" style="position:fixed;left:-9999px;top:0;width:1px;height:1px;opacity:0" tabindex="-1" aria-hidden="true">
     <input type="file" id="rcptCam" accept="image/*" capture="environment" style="position:fixed;left:-9999px;top:0;width:1px;height:1px;opacity:0" tabindex="-1" aria-hidden="true">
+    <input type="file" id="payrollFile" style="position:fixed;left:-9999px;top:0;width:1px;height:1px;opacity:0" tabindex="-1" aria-hidden="true">
 
     <button type="button" class="btn-sec" id="bankMsgBtn" style="margin-top:8px">🏦 الصق رسالة بنك</button>
     <section id="bankMsgBox" hidden>
@@ -709,7 +711,7 @@ let editingMemberId = null;
 let tab = 'sum', planSub = 'budgets', moreSub = 'reports', reportMode = 'period', repPi = null, authMode = 'login';
 // الشاشة اللي في الـ hash (بعد ريفريش أو رجوع) بتتفتح زي ما هي من أول رسم
 // (المصفوفات لازم تتعرف قبل النداء، وإلا النداء بيحصل وهي لسه مش متعرفة والتطبيق بيموت)
-const ROUTE_PLAN_SUBS = ['budgets', 'savings', 'rec', 'debts', 'goals'];
+const ROUTE_PLAN_SUBS = ['budgets', 'savings', 'rec', 'debts', 'goals', 'payroll'];
 const ROUTE_MORE_SUBS = ['reports', 'fam', 'set', 'admin'];
 const bootRoute = parseRoute(location.hash);
 if (bootRoute) { tab = bootRoute.tab; if (bootRoute.planSub) planSub = bootRoute.planSub; if (bootRoute.moreSub) moreSub = bootRoute.moreSub; }
@@ -831,7 +833,7 @@ const ADMIN_WA = '201211464380';
 const SUB_PRICE_P = 5000;
 const SUB_TRIAL_DAYS = 14;
 // رقم الإصدار الظاهر في الإعدادات — بيتغير مع كل نشرة (قاعدة محمد: الإصدار لازم يبان في الشاشة)
-const APP_VERSION = 'v231';
+const APP_VERSION = 'v233';
 // تنبيهات الميزانية مقفولة مؤقتًا بقرار ٢٢ ديسمبر ٢٠٢٦: أرقامها مضخمة لحد ما مشكلة
 // الفترات تتظبط (كل التاريخ بيتحسب على إنه الشهر الحالي). الرجوع بسطر واحد: خليها true.
 const BUDGET_ALERTS = false;
@@ -1044,6 +1046,8 @@ async function syncFromSupabaseInner() {
     // المدخرات بجدولين لوحدهم: لو لسه مش متعملين، التطبيق بيكمّل عادي من غيرها
     const loadedSav = await loadSavings(fid);
     state.cloudFamily.savings = loadedSav || { holdings: [], moves: [] };
+    // مرتبات: الشهور اللي على السحابة بتتدمج مع اللي على الجهاز (الأحدث لكل شهر بيكسب)
+    try { if (loadedSav && loadedSav.payrollCloud) payrollAdoptCloud(fid, loadedSav.payrollCloud); } catch (_) {}
     // إعداد الزكاة بيتبع العيلة: الأحدث هو اللي يكسب، ومفيش أي إعادة حساب للرقم
     const cloudZ = loadedSav && loadedSav.zakatCloud;
     const localTs = Number(prevZakat && prevZakat._ts) || 0;
@@ -2409,6 +2413,7 @@ function vSum(fam, p, P, items) {
   }
   h += vDebtsCard(fam);
   h += vCommitments(fam, p, P, items);
+  try { if (typeof payrollDeductionsCard === 'function') h += payrollDeductionsCard(fam); } catch (_) {}
 
   if (!outs.length) return h + `<div class="card empty">لسه مفيش مصروفات في الفترة دي.<br>دوس على <b>+</b> تحت وسجّل أول مصروف أو مرتب 👇</div>`;
 
@@ -2968,7 +2973,7 @@ async function savingsCfgPush(fam) {
     const z = savingsOf(fam).zakat || null;
     const { error } = await sb.from('family_settings').upsert({
       family_id: fam.id,
-      savings_cfg: { zakat: z, goldLog: (state.goldLog && typeof state.goldLog === 'object') ? state.goldLog : {} },
+      savings_cfg: { zakat: z, goldLog: (state.goldLog && typeof state.goldLog === 'object') ? state.goldLog : {}, payroll: (typeof payrollOf === 'function') ? { months: (payrollOf(fam).months || []) } : undefined },
       updated_at: new Date().toISOString(),
       updated_by: state.cloudUser && state.cloudUser.id ? state.cloudUser.id : null
     }, { onConflict: 'family_id' });
@@ -3934,6 +3939,7 @@ async function loadSavings(fid) {
       zakat: prevZ || undefined,
       zakatCloud: (cloudCfg && cloudCfg.zakat && typeof cloudCfg.zakat === 'object') ? cloudCfg.zakat : null,
       goldLogCloud: (cloudCfg && cloudCfg.goldLog && typeof cloudCfg.goldLog === 'object') ? cloudCfg.goldLog : null,
+      payrollCloud: (cloudCfg && cloudCfg.payroll && typeof cloudCfg.payroll === 'object') ? cloudCfg.payroll : null,
       holdings: (hRes.data || []).map(x => ({
         id: x.id, kind: x.kind, karat: x.karat, purity: x.purity,
         grams: Number(x.grams) || 0, label: x.label || '',
@@ -4729,12 +4735,14 @@ function planCardHtml(fam) {
 function vPlan(fam, items) {
   // تبويبات التخطيط (ميزانيات/متكرر/ديون/أهداف) تخص التخطيط بس — مش بتظهر جوه المدخرات
   let h = planSub === 'savings' ? '' : `<div class="subtabs">
+    <button type="button" class="${planSub === 'payroll' ? 'on' : ''}" data-psub="payroll">💵 مرتبات</button>
     <button type="button" class="${planSub === 'budgets' ? 'on' : ''}" data-psub="budgets">🎯 الميزانيات</button>
     <button type="button" class="${planSub === 'rec' ? 'on' : ''}" data-psub="rec">🔁 المتكرر</button>
     <button type="button" class="${planSub === 'debts' ? 'on' : ''}" data-psub="debts">🤝 الديون</button>
     <button type="button" class="${planSub === 'goals' ? 'on' : ''}" data-psub="goals">🏦 الأهداف</button>
   </div>`;
   if (planSub === 'savings') return h + vSavings(fam, items);
+  if (planSub === 'payroll') return h + (typeof vPayroll === 'function' ? vPayroll(fam) : '<div class="card empty">بيتحمّل… جرّب تحدّث الصفحة.</div>');
   const activeCats = fam.cats.filter(c => !c.archived);
   const activeMems = fam.members.filter(m => !m.archived);
 
