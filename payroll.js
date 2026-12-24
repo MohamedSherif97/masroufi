@@ -252,6 +252,7 @@ var payrollOpenKey = null;      // الشهر المفتوح في التفاصي
 var payrollDelKey = null;       // شهر مستني تأكيد المسح
 var payrollIncomeAsk = null;    // الشهر ده فيه دخل متسجل — مستني قراره
 var payrollIncomeOrphan = null; // ورقة اتمسحت ودخلها لسه في السجل
+var payrollIncomeDateAsk = null; // بنسأله: الفلوس نزلت امتى؟
 
 var PAYROLL_AR = {
   'basic salary': 'المرتب الأساسي',
@@ -434,6 +435,19 @@ function payrollIncomeDay(date) {
   try { if (typeof dlLat === 'function') return dlLat(date); } catch (_) {}
   return date;
 }
+// تاريخ الدخل الافتراضي: النهاردة أول مرة، وبعد كده نفس اليوم اللي اختاره قبل كده
+// (لو اليوم ده لسه مجاش في الشهر الحالي، بنرجّعه للنهاردة)
+function payrollDefaultIncomeDate() {
+  var last = 0;
+  try { last = Number(payrollStoreRoot().__incomeDay) || 0; } catch (_) {}
+  var t = today();
+  if (!(last >= 1 && last <= 31)) return t;
+  var y = Number(t.slice(0, 4)), m = Number(t.slice(5, 7));
+  var dim = new Date(Date.UTC(y, m, 0)).getUTCDate();
+  var day = Math.min(last, dim);
+  var d = y + '-' + (m < 10 ? '0' : '') + m + '-' + (day < 10 ? '0' : '') + day;
+  return d > t ? t : d;
+}
 function payrollIncomeDesc(t) {
   return (t.src ? esc(t.src) + ' ' : '') + prMoney((Number(t.amountP) || 0) / 100) +
     (t.date ? ' في ' + esc(payrollIncomeDay(t.date)) : '');
@@ -494,9 +508,9 @@ async function payrollRemoveIncome(fam, txId, amountP) {
   } catch (_) { return { ok: false, reason: 'error' }; }
 }
 // mode: 'new' (مفيش دخل) · 'replace' (نستبدل اللي موجود) · 'keep' (نسيب القديم)
-async function payrollWriteMonth(fam, rec, mode, existing) {
+async function payrollWriteMonth(fam, rec, mode, existing, incomeDate) {
   var key = rec.key;
-  var date = payrollIncomeDate(key);
+  var date = (incomeDate && /^\d{4}-\d{2}-\d{2}$/.test(incomeDate)) ? incomeDate : payrollIncomeDate(key);
   var net = Number(rec.totals && rec.totals.net) || 0;
   var amountP = Math.round(net * 100);
   var line = 'اتحفظ شهر ' + rec.label;
@@ -530,8 +544,10 @@ async function payrollWriteMonth(fam, rec, mode, existing) {
   rec.incomeDate = added ? date : (mode === 'keep' ? ((prevRec && prevRec.incomeDate) || null) : null);
   data.months.push(rec);
   payrollPersist(fam, data);
+  if (added) { try { payrollStoreRoot().__incomeDay = Number(date.slice(8, 10)) || 0; saveCache(); } catch (_) {} }
   payrollPending = null;
   payrollIncomeAsk = null;
+  payrollIncomeDateAsk = null;
   payrollOpenKey = key;
   render(false);
 
@@ -550,7 +566,31 @@ async function payrollSaveMonth() {
   var existing = payrollIncomeInMonth(fam, rec.key);
   if (existing.length) { payrollIncomeAsk = { rec: rec, existing: existing }; render(false); return; }
   payrollErr = '';
-  await payrollWriteMonth(fam, rec, 'new', null);
+  // الصافي مش موجب؟ مفيش دخل هيتسجل، فمفيش لزوم نسأل عن التاريخ
+  if (!(Number(rec.totals && rec.totals.net) > 0)) { await payrollWriteMonth(fam, rec, 'new', null); return; }
+  payrollIncomeDateAsk = { rec: rec, mode: 'new', existing: null, date: payrollDefaultIncomeDate() };
+  render(false);
+}
+// تأكيد الحفظ بعد ما يختار تاريخ نزول الفلوس
+async function payrollConfirmSaveWithDate() {
+  var ask = payrollIncomeDateAsk;
+  if (!ask) return;
+  var el = document.getElementById('payrollIncomeDate');
+  var v = el ? String(el.value || '') : String(ask.date || '');
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(v)) {
+    payrollErr = 'اختار تاريخ الفلوس نزلت فيه.';
+    render(false);
+    return;
+  }
+  ask.date = v;
+  if (v > today()) {
+    payrollErr = 'التاريخ ده لسه مجاش — اختار اليوم اللي الفلوس نزلت فيه فعلًا.';
+    render(false);
+    return;
+  }
+  payrollErr = '';
+  payrollIncomeDateAsk = null;
+  await payrollWriteMonth(activeFamily(), ask.rec, ask.mode, ask.existing, v);
 }
 function payrollDeleteMonth(key) {
   if (typeof readOnlyNow === 'function' && readOnlyNow()) { toast(roMsg(), 'err'); return; }
@@ -737,8 +777,14 @@ function vPayroll(fam) {
       '<div class="mut" style="margin-top:10px;line-height:1.7">' + (r.zeros ? 'اتشال ' + num(r.zeros, 0) + ' بند قيمته صفر. ' : '') +
       'البنود اللي مكتوب جنبها «كل شهر» هتستنى لوحدها الشهر الجاي.</div>' +
       (months.some(function (m) { return m.key === r.key; }) ? '<div class="note" style="margin-top:8px">الشهر ده متحفظ قبل كده — الحفظ هيستبدل النسخة القديمة.</div>' : '') +
-      '<button type="button" class="go" id="payrollSave" style="margin-top:12px">احفظ شهر ' + esc(r.label) + '</button>' +
-      '<button type="button" class="btn-sec" id="payrollCancel" style="margin-top:8px;width:100%">إلغاء</button>' +
+      (payrollIncomeDateAsk
+        ? '<div style="margin-top:12px"><label for="payrollIncomeDate" style="font-weight:700;font-size:13px">الفلوس نزلت امتى؟</label>' +
+          '<input id="payrollIncomeDate" type="date" max="' + today() + '" value="' + esc(payrollIncomeDateAsk.date) + '">' +
+          '<div class="mut" style="margin-top:6px;line-height:1.7">التاريخ ده هو تاريخ الدخل في السجل. شهر الورقة بيفضل ' + esc(r.label) + '.</div>' +
+          '<button type="button" class="go" id="payrollIncomeDateGo" style="margin-top:10px">احفظ شهر ' + esc(r.label) + '</button>' +
+          '<button type="button" class="btn-sec" id="payrollIncomeDateCancel" style="margin-top:8px;width:100%">إلغاء</button></div>'
+        : '<button type="button" class="go" id="payrollSave" style="margin-top:12px">احفظ شهر ' + esc(r.label) + '</button>' +
+          '<button type="button" class="btn-sec" id="payrollCancel" style="margin-top:8px;width:100%">إلغاء</button>') +
       '</div>';
     return h;
   }
@@ -805,11 +851,14 @@ document.addEventListener('click', function (e) {
     return;
   }
   if (b.id === 'payrollSave') { payrollSaveMonth(); return; }
-  if (b.id === 'payrollCancel') { payrollPending = null; payrollErr = ''; render(false); return; }
+  if (b.id === 'payrollCancel') { payrollPending = null; payrollErr = ''; payrollIncomeDateAsk = null; render(false); return; }
+  if (b.id === 'payrollIncomeDateGo') { payrollConfirmSaveWithDate(); return; }
+  if (b.id === 'payrollIncomeDateCancel') { payrollIncomeDateAsk = null; render(false); return; }
   if (b.id === 'payrollIncomeReplace') {
     var a1 = payrollIncomeAsk; if (!a1) return;
     payrollIncomeAsk = null;
-    payrollWriteMonth(activeFamily(), a1.rec, 'replace', a1.existing);
+    payrollIncomeDateAsk = { rec: a1.rec, mode: 'replace', existing: a1.existing, date: payrollDefaultIncomeDate() };
+    render(false);
     return;
   }
   if (b.id === 'payrollIncomeKeep') {
@@ -834,6 +883,13 @@ document.addEventListener('click', function (e) {
   if (d.payrollDel) { payrollDelKey = d.payrollDel; render(false); return; }
   if (d.payrollDelgo) { payrollDeleteMonth(d.payrollDelgo); return; }
   if (d.payrollDelno) { payrollDelKey = null; render(false); return; }
+});
+
+document.addEventListener('change', function (e) {
+  if (e.target && e.target.id === 'payrollIncomeDate' && payrollIncomeDateAsk) {
+    var dv = String(e.target.value || '');
+    if (/^\d{4}-\d{2}-\d{2}$/.test(dv)) payrollIncomeDateAsk.date = dv;
+  }
 });
 
 document.addEventListener('change', async function (e) {
