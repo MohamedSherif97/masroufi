@@ -830,7 +830,7 @@ const ADMIN_WA = '201211464380';
 const SUB_PRICE_P = 5000;
 const SUB_TRIAL_DAYS = 14;
 // رقم الإصدار الظاهر في الإعدادات — بيتغير مع كل نشرة (قاعدة محمد: الإصدار لازم يبان في الشاشة)
-const APP_VERSION = 'v199';
+const APP_VERSION = 'v224';
 // تنبيهات الميزانية مقفولة مؤقتًا بقرار ٢٢ ديسمبر ٢٠٢٦: أرقامها مضخمة لحد ما مشكلة
 // الفترات تتظبط (كل التاريخ بيتحسب على إنه الشهر الحالي). الرجوع بسطر واحد: خليها true.
 const BUDGET_ALERTS = false;
@@ -2464,14 +2464,42 @@ function vSum(fam, p, P, items) {
   return h;
 }
 
+// ===== البحث بالمبلغ: رقم في خانة البحث = حركة قيمتها الرقم ده =====
+// «2000» و«٢٠٠٠» و«2,000» و«كهربا 2000» كلهم شغالين. البحث بالمبلغ بيدوّر في كل الحركات
+// (مش الفترة اللي فوق بس) عشان رقم في شهر فات ما يختفيش. ولو مفيش ولا حركة بالرقم بالظبط،
+// بنعرض أقرب 5 حركات ومكتوب جنب كل واحدة الفرق — عشان القريب ما يتلخبطش مع المطابق.
+const SEARCH_CUR_WORDS = /^(جنيه|جنية|جنيها|ج\.?م|egp|le)$/i;
+function searchParts(q) {
+  const raw = arToLatinDigits(String(q == null ? '' : q)).trim();
+  const out = { words: '', amountP: 0 };
+  if (!raw) return out;
+  const words = [];
+  raw.split(/\s+/).filter(Boolean).forEach(tok => {
+    if (SEARCH_CUR_WORDS.test(tok)) return;                 // «جنيه» / «ج.م» مش جزء من البحث
+    const bare = tok.replace(/,/g, '');
+    if (!out.amountP && /^\d+(\.\d{1,2})?$/.test(bare) && Number(bare) > 0) {
+      out.amountP = toPiasters(Number(bare));
+      return;
+    }
+    words.push(tok);
+  });
+  out.words = words.join(' ').toLowerCase();
+  return out;
+}
+
 function vLog(fam, items) {
   // السلف والديون مش مصاريف: بتتضاف للسجل كنوع «سلف» من غير ما تدخل في إجمالي المصاريف
   items = items.concat(debtLogRows(fam));
-  const allCats = [...new Set(items.filter(t => t.type === 'out').map(t => t.cat))];
-  const allMems = [...new Set(items.map(t => t.mem))];
+  const qp = searchParts(filters.q);
+  const byAmount = qp.amountP > 0;
+  // البحث بالمبلغ بيدوّر في كل الحركات (كل الفترات)، والبحث بالكلام زي ما هو في الفترة
+  const pool = byAmount ? fam.tx.filter(t => !t.deletedAt).concat(debtLogRows(fam)) : items;
+  const allCats = [...new Set(pool.filter(t => t.type === 'out').map(t => t.cat))];
+  const allMems = [...new Set(pool.map(t => t.mem))];
   const minP = filters.min ? toPiasters(parseFloat(String(filters.min).replace(/,/g, ''))) : 0;
   const maxP = filters.max ? toPiasters(parseFloat(String(filters.max).replace(/,/g, ''))) : 0;
-  let filtered = items.filter(t => {
+  const hay = t => `${t.cat || ''} ${t.sub || ''} ${t.mem || ''} ${t.note || ''}`.toLowerCase();
+  const keep = t => {
     if (filters.type !== 'all' && t.type !== filters.type) return false;
     if (filters.mem !== 'all' && t.mem !== filters.mem) return false;
     if (filters.cat !== 'all' && t.cat !== filters.cat) return false;
@@ -2479,27 +2507,75 @@ function vLog(fam, items) {
     if (filters.to && t.date > filters.to) return false;
     if (minP > 0 && (t.amountP || 0) < minP) return false;
     if (maxP > 0 && (t.amountP || 0) > maxP) return false;
-    if (filters.q) {
-      const hay = `${t.cat || ''} ${t.sub || ''} ${t.mem || ''} ${t.note || ''}`.toLowerCase();
-      if (!hay.includes(filters.q.toLowerCase())) return false;
-    }
     return true;
-  });
-  const outSumP = filtered.filter(t => t.type === 'out').reduce((a, t) => a + (t.amountP || 0), 0);
-  const inSumP = filtered.filter(t => t.type === 'in').reduce((a, t) => a + (t.amountP || 0), 0);
-  const anyFilter = !!(filters.q || filters.from || filters.to || filters.min || filters.max || filters.type !== 'all' || filters.mem !== 'all' || filters.cat !== 'all' || filters.sort !== 'newest');
+  };
+  const wordsHit = t => !qp.words || hay(t).includes(qp.words);
+  let filtered;
+  if (byAmount) filtered = pool.filter(t => keep(t) && wordsHit(t) && (t.amountP || 0) === qp.amountP);
+  else {
+    const qLow = String(filters.q || '').toLowerCase();
+    filtered = pool.filter(t => keep(t) && (!qLow || hay(t).includes(qLow)));
+  }
   if (filters.sort === 'oldest') filtered = [...filtered].reverse();
   else if (filters.sort === 'highest') filtered = [...filtered].sort((a, b) => b.amountP - a.amountP);
+  // مفيش ولا حركة بالرقم بالظبط: أقرب 5 حركات في حدود النص فوق والنص تحت (و١٠ ج.م على الأقل)،
+  // والفرق مكتوب جنب كل واحدة. برّه الحد ده الرقم مالوش علاقة باللي مكتوب، فمنعرضش حاجة.
+  let nearest = [];
+  if (byAmount && !filtered.length) {
+    const band = Math.max(1000, Math.round(qp.amountP * 0.5));
+    nearest = pool.filter(t => keep(t) && wordsHit(t) && (t.amountP || 0) > 0 && Math.abs((t.amountP || 0) - qp.amountP) <= band)
+      .map(t => ({ t, diff: Math.abs((t.amountP || 0) - qp.amountP) }))
+      .sort((a, b) => a.diff - b.diff || String(b.t.date).localeCompare(String(a.t.date)))
+      .slice(0, 5);
+  }
+  const shown = filtered.length ? filtered : nearest.map(n => n.t);
+  const outSumP = shown.filter(t => t.type === 'out').reduce((a, t) => a + (t.amountP || 0), 0);
+  const inSumP = shown.filter(t => t.type === 'in').reduce((a, t) => a + (t.amountP || 0), 0);
+  const anyFilter = !!(filters.q || filters.from || filters.to || filters.min || filters.max || filters.type !== 'all' || filters.mem !== 'all' || filters.cat !== 'all' || filters.sort !== 'newest');
 
   const activeFlt = [filters.q, filters.from, filters.to, filters.min, filters.max, filters.type !== 'all', filters.mem !== 'all', filters.cat !== 'all', filters.sort !== 'newest'].filter(Boolean).length;
   const fltOpen = !!state.logFilterOpen;
+  const rowHtml = (t, near) => {
+    const isLoan = t.type === 'loan';
+    const isIn = t.type === 'in' || (isLoan && t.dir === 'in');
+    const title = isLoan ? `🤝 ${esc(t.sub)}` : (isIn ? (t.sal ? (t.startsPeriod === false ? 'مرتب إضافي' : 'المرتب (بداية شهر)') : 'دخل إضافي') : `${esc(t.sub)} <span class="mut">· ${esc(t.cat)}</span>`);
+    const syncTag = t.syncStatus === 'pending' ? `<span class="badge pend">مستني نت</span>` : '';
+    const closedTag = periodNoteFor(fam, t.date) ? `<span class="badge pend" title="الحركة دي في فترة مالية خلصت">فترة خلصت</span>` : '';
+    const diffTag = near ? `<div style="margin-top:5px"><span class="badge pend">${near.t.amountP < qp.amountP ? 'أقل بـ ' : 'أكتر بـ '}${fmtExact(near.diff)} من اللي كتبته</span></div>` : '';
+    return `<div class="tx">
+        <div class="ic ${isIn ? 'in' : 'out'}">${isIn ? '⬆️' : '⬇️'}</div>
+        <div class="sp">
+          <div class="txl1"><span class="ttl">${title}</span><span class="amt" style="color:var(${isIn ? '--g' : '--r'})">${isIn ? '+' : '−'}${fmtExact(t.amountP)}</span></div>
+          <div class="txl2">${t.mem ? esc(t.mem) + ' · ' : ''}${dl(t.date)}${closedTag ? ' · ' + closedTag : ''}${t.note ? ' · ' + esc(t.note) : ''}${syncTag ? ' · ' + syncTag : ''}</div>
+          ${diffTag}
+        </div>
+        ${isLoan ? '<div class="tx-actions"><span class="badge pend">سلف</span></div>' : `<div class="tx-actions">
+          <button type="button" class="x" data-edit="${esc(t.id)}" title="تعديل">✏️</button>
+          <button type="button" class="x" data-del="${esc(t.id)}" title="مسح">✕</button>
+        </div>`}
+      </div>`;
+  };
+  // السطر اللي فوق النتيجة بيقول بندوّر فين بالظبط — عشان ما يبانش إننا دوّرنا في كل حاجة واحنا مقيّدين
+  const scopeTxt = (filters.from || filters.to)
+    ? 'بندوّر في حدود التواريخ اللي حطيتها فوق.'
+    : 'بندوّر في كل الحركات، مش الفترة اللي فوق بس.';
+  // لما مفيش مطابق، الرقم اللي فوق مايتقريش كأنه مجموع المطابق — بنقول بالظبط هو إيه
+  const noExact = byAmount && !filtered.length;
+  const sumHtml = noExact
+    ? `<b>0</b> حركة بـ ${fmtExact(qp.amountP)}${nearest.length ? ` · ودي <b>${num(nearest.length, 0)}</b> حركة قريبة مجموعها <b>${fmt(outSumP + inSumP)}</b>` : ''}`
+    : `<b>${num(shown.length, 0)}</b> حركة · مصروف <b>${fmt(outSumP)}</b>${inSumP ? ' · دخل <b>' + fmt(inSumP) + '</b>' : ''}`;
+  const amtNote = !byAmount ? '' : filtered.length
+    ? `<div class="note" style="margin-bottom:10px">لقينا <b>${num(filtered.length, 0)}</b> حركة قيمتها <b>${fmtExact(qp.amountP)}</b> بالظبط${qp.words ? ' وفيها «' + esc(qp.words) + '»' : ''}. ${scopeTxt}</div>`
+    : nearest.length
+      ? `<div class="note" style="margin-bottom:10px">مفيش ولا حركة قيمتها <b>${fmtExact(qp.amountP)}</b> بالظبط${qp.words ? ' وفيها «' + esc(qp.words) + '»' : ''}. دي أقرب <b>${num(nearest.length, 0)}</b> حركة لـ<b>${fmtExact(qp.amountP)}</b> — والفرق مكتوب على كل واحدة. ${scopeTxt}</div>`
+      : `<div class="note" style="margin-bottom:10px">مفيش ولا حركة قيمتها <b>${fmtExact(qp.amountP)}</b> بالظبط، ولا أي حركة قريبة منها. ${scopeTxt}</div>`;
   return `<div class="card">
     <div class="loghead">
-      <div class="logsum"><b>${num(filtered.length, 0)}</b> حركة · مصروف <b>${fmt(outSumP)}</b>${inSumP ? ' · دخل <b>' + fmt(inSumP) + '</b>' : ''}</div>
+      <div class="logsum">${sumHtml}</div>
       <button type="button" class="btn-sec logflt" id="flt-toggle">🔎 فلترة${activeFlt ? ' · ' + num(activeFlt, 0) : ''}</button>
     </div>
     ${fltOpen ? `<div class="fltpanel">
-      <input id="flt-q" value="${esc(filters.q)}" placeholder="🔍 دوّر في الملاحظات أو البنود أو الأسماء...">
+      <input id="flt-q" value="${esc(filters.q)}" placeholder="🔍 دوّر بالاسم أو الملاحظة أو المبلغ (مثلاً 2000)">
       <div class="fltgrid">
         <select id="flt-type"><option value="all">كله</option><option value="out"${filters.type === 'out' ? ' selected' : ''}>مصروفات</option><option value="in"${filters.type === 'in' ? ' selected' : ''}>دخل</option><option value="loan"${filters.type === 'loan' ? ' selected' : ''}>سلف وديون</option></select>
         <select id="flt-mem"><option value="all">كل الأفراد</option>${allMems.map(m => `<option value="${esc(m)}"${filters.mem === m ? ' selected' : ''}>${esc(m)}</option>`).join('')}</select>
@@ -2518,24 +2594,8 @@ function vLog(fam, items) {
       </div>
       ${anyFilter ? `<button type="button" class="btn-sec" id="flt-clear" style="width:100%">امسح الفلاتر</button>` : ''}
     </div>` : ''}
-    ${!filtered.length ? `<div class="empty">مفيش حركات بالوصف ده في الفترة دي.</div>` : filtered.map(t => {
-      const isLoan = t.type === 'loan';
-      const isIn = t.type === 'in' || (isLoan && t.dir === 'in');
-      const title = isLoan ? `🤝 ${esc(t.sub)}` : (isIn ? (t.sal ? (t.startsPeriod === false ? 'مرتب إضافي' : 'المرتب (بداية شهر)') : 'دخل إضافي') : `${esc(t.sub)} <span class="mut">· ${esc(t.cat)}</span>`);
-      const syncTag = t.syncStatus === 'pending' ? `<span class="badge pend">مستني نت</span>` : '';
-      const closedTag = periodNoteFor(fam, t.date) ? `<span class="badge pend" title="الحركة دي في فترة مالية خلصت">فترة خلصت</span>` : '';
-      return `<div class="tx">
-        <div class="ic ${isIn ? 'in' : 'out'}">${isIn ? '⬆️' : '⬇️'}</div>
-        <div class="sp">
-          <div class="txl1"><span class="ttl">${title}</span><span class="amt" style="color:var(${isIn ? '--g' : '--r'})">${isIn ? '+' : '−'}${fmtExact(t.amountP)}</span></div>
-          <div class="txl2">${t.mem ? esc(t.mem) + ' · ' : ''}${dl(t.date)}${closedTag ? ' · ' + closedTag : ''}${t.note ? ' · ' + esc(t.note) : ''}${syncTag ? ' · ' + syncTag : ''}</div>
-        </div>
-        ${isLoan ? '<div class="tx-actions"><span class="badge pend">سلف</span></div>' : `<div class="tx-actions">
-          <button type="button" class="x" data-edit="${esc(t.id)}" title="تعديل">✏️</button>
-          <button type="button" class="x" data-del="${esc(t.id)}" title="مسح">✕</button>
-        </div>`}
-      </div>`;
-    }).join('')}
+    ${amtNote}
+    ${!shown.length ? (byAmount ? '' : `<div class="empty">مفيش حركات بالوصف ده في الفترة دي.</div>`) : shown.map(t => rowHtml(t, nearest.find(n => n.t === t))).join('')}
   </div>`;
 }
 
