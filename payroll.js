@@ -435,19 +435,8 @@ function payrollIncomeDay(date) {
   try { if (typeof dlLat === 'function') return dlLat(date); } catch (_) {}
   return date;
 }
-// تاريخ الدخل الافتراضي: النهاردة أول مرة، وبعد كده نفس اليوم اللي اختاره قبل كده
-// (لو اليوم ده لسه مجاش في الشهر الحالي، بنرجّعه للنهاردة)
-function payrollDefaultIncomeDate() {
-  var last = 0;
-  try { last = Number(payrollStoreRoot().__incomeDay) || 0; } catch (_) {}
-  var t = today();
-  if (!(last >= 1 && last <= 31)) return t;
-  var y = Number(t.slice(0, 4)), m = Number(t.slice(5, 7));
-  var dim = new Date(Date.UTC(y, m, 0)).getUTCDate();
-  var day = Math.min(last, dim);
-  var d = y + '-' + (m < 10 ? '0' : '') + m + '-' + (day < 10 ? '0' : '') + day;
-  return d > t ? t : d;
-}
+// تاريخ الدخل الافتراضي: النهاردة كل مرة — مفيش يوم ثابت، المرتب مش بينزل في نفس اليوم كل شهر
+function payrollDefaultIncomeDate() { return today(); }
 function payrollIncomeDesc(t) {
   return (t.src ? esc(t.src) + ' ' : '') + prMoney((Number(t.amountP) || 0) / 100) +
     (t.date ? ' في ' + esc(payrollIncomeDay(t.date)) : '');
@@ -544,7 +533,6 @@ async function payrollWriteMonth(fam, rec, mode, existing, incomeDate) {
   rec.incomeDate = added ? date : (mode === 'keep' ? ((prevRec && prevRec.incomeDate) || null) : null);
   data.months.push(rec);
   payrollPersist(fam, data);
-  if (added) { try { payrollStoreRoot().__incomeDay = Number(date.slice(8, 10)) || 0; saveCache(); } catch (_) {} }
   payrollPending = null;
   payrollIncomeAsk = null;
   payrollIncomeDateAsk = null;
