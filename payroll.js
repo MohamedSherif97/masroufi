@@ -534,7 +534,6 @@ function vPayroll(fam) {
     (payrollErr ? '<div class="note" style="margin-top:10px;border-color:var(--r)">' + esc(payrollErr) + '</div>' : '') +
     '<button type="button" class="go" id="payrollPick" style="margin-top:12px"' + (payrollBusy ? ' disabled' : '') + '>' +
     (payrollBusy ? 'بنقرا الورقة…' : '📄 ارفع ورقة المرتب') + '</button>' +
-    '<input type="file" id="payrollFile" style="position:fixed;left:-9999px;top:0;width:1px;height:1px;opacity:0" tabindex="-1" aria-hidden="true">' +
     '<div class="mut" style="margin-top:10px;line-height:1.7">بيتحفظ بس البنود اللي فيها أرقام — البنود اللي بصفر مش بتتحفظ.</div>' +
     '</div>';
 
