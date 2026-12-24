@@ -831,7 +831,7 @@ const ADMIN_WA = '201211464380';
 const SUB_PRICE_P = 5000;
 const SUB_TRIAL_DAYS = 14;
 // رقم الإصدار الظاهر في الإعدادات — بيتغير مع كل نشرة (قاعدة محمد: الإصدار لازم يبان في الشاشة)
-const APP_VERSION = 'v228';
+const APP_VERSION = 'v229';
 // تنبيهات الميزانية مقفولة مؤقتًا بقرار ٢٢ ديسمبر ٢٠٢٦: أرقامها مضخمة لحد ما مشكلة
 // الفترات تتظبط (كل التاريخ بيتحسب على إنه الشهر الحالي). الرجوع بسطر واحد: خليها true.
 const BUDGET_ALERTS = false;
@@ -3045,7 +3045,7 @@ function savingsZakatCalc(fam, t) {
   // نصاب كل عيار بالجرام = 85 جم دهب خالص ÷ نسبة العيار
   const nisabG = {};
   ['24', '22', '21', '18'].forEach(k => { nisabG[k] = Math.round((ZAKAT_GOLD_NISAB_G * 24 / Number(k)) * 100) / 100; });
-  return { cfg, p24, pAg, goldP, silverP: t.silverP, cashP, otherP: t.otherP, baseP, nisabGoldP, nisabSilverP, nisabP, nisabBasis: nisabGram.basis, reached, zakatP, hawlStart, hawlEnd, daysLeft, byKarat, jewelP, jewelG, nisabG, earliestOwned, needOwned, missingOwned, needsPurchase: reached && !hawlStart };
+  return { cfg, p24, pAg, goldP, silverP: t.silverP, cashP, otherP: t.otherP, baseP, nisabGoldP, nisabSilverP, nisabP, nisabBasis: nisabGram.basis, nisabGram: p21, reached, zakatP, hawlStart, hawlEnd, daysLeft, byKarat, jewelP, jewelG, nisabG, earliestOwned, needOwned, missingOwned, needsPurchase: reached && !hawlStart };
 }
 // «دفعت الزكاة» بيسجّل مصروف اسمه «زكاة» في اليوم ده (قرار محمد ٢٢ ديسمبر)
 async function zakatRecordExpense(fam, amountP, date) {
@@ -3101,6 +3101,16 @@ function savingsZakatCard(fam, t) {
   if (nisabNowP != null) {
     h += `<div class="li" style="padding:2px 0"><span class="sp">${nisabLbl}</span><b>${fmtExact(nisabNowP)}</b></div>`;
     h += `<div class="mut" style="margin:2px 0 0;line-height:1.7">النصاب هو الحد الأدنى: أقل منه مفيش زكاة، ولو فضلت فوقه سنة قمرية (${ZAKAT_HAWL_DAYS} يوم) تطلع 2.5%.</div>`;
+    // سعر الجرام اللي النصاب اتحسب بيه، وليه ممكن يختلف عن السعر اللي فوق (طلب محمد ٢٤ ديسمبر)
+    const nisabRate = z.cfg.basis === 'silver' ? z.pAg : z.nisabGram;
+    const nisabGrams = z.cfg.basis === 'silver' ? ZAKAT_SILVER_NISAB_G : ZAKAT_GOLD_NISAB_G;
+    if (nisabRate > 0) {
+      h += `<div class="mut" style="margin:2px 0 0">الحساب: ${nisabGrams} جرام × ${fmtExact(toPiasters(nisabRate))} للجرام = ${fmtExact(nisabNowP)}.</div>`;
+      const shopSell = z.cfg.basis === 'silver' ? savingsShopGramCurrent('999', 'sell') : savingsShopGramCurrent('21', 'sell');
+      if (z.nisabBasis === 'shop' && shopSell > 0 && Math.abs(shopSell - nisabRate) >= 0.5) {
+        h += `<div class="mut" style="margin:2px 0 0;line-height:1.7">الـ${fmtExact(toPiasters(nisabRate))} ده سعر المحل لما يشتري منك لو بعت. اللي فوق في كارت السعر ${fmtExact(toPiasters(shopSell))} هو اللي بتدفعه لو اشتريت، والفرق مصنعية المحل. النصاب محسوب بسعر اللي هتقبضه لو بعت.</div>`;
+      }
+    }
     const px = savingsPrice();
     if (z.nisabBasis === 'global') {
       h += `<div class="mut" style="margin:4px 0 0">مفيش سعر محلات حديث، فالنصاب محسوب على سعر السوق العالمي${px && px.fetchedAt ? ' (اتقرأ ' + esc(savingsAgo(px.fetchedAt)) + ')' : ''}.</div>`;
@@ -4079,7 +4089,12 @@ function savingsAdviceCard(fam, t) {
       bars = `<div class="alert-banner">لسه مجبتش أسعار السبائك من BTC. دوس «حدّث» في كارت السعر — مش هحسبلك سبايك بأرقام مخترعة.</div>`;
     }
   } else {
-    bars = `<div class="empty">محتاج سعر الجرام والسيولة الأول عشان أحسبلك السبايك.</div>`;
+    // بنقول الناقص بالظبط: سعر ولا سيولة — مش الاتنين على طول (طلب محمد ٢٤ ديسمبر)
+    const noPrice = !g24;
+    const noCash = !(cashP > 0);
+    if (noPrice && noCash) bars = `<div class="empty">محتاج سعر الجرام، ومحتاج أعرف سيولتك (فلوسك في البنك) عشان أحسبلك السبايك.</div>`;
+    else if (noCash) bars = `<div class="empty">محتاج أعرف سيولتك الأول: سجّل فلوسك في البنك في كارت «السيولة» اللي تحت، وأنا أحسبلك تقدر تشتري سبيكة إيه.</div>`;
+    else bars = `<div class="empty">محتاج سعر الجرام الأول عشان أحسبلك السبايك — دوس «حدّث» في كارت السعر.</div>`;
   }
 
   let adviceHtml;
