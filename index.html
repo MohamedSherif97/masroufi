@@ -841,7 +841,7 @@ const ADMIN_WA = '201211464380';
 const SUB_PRICE_P = 5000;
 const SUB_TRIAL_DAYS = 14;
 // رقم الإصدار الظاهر في الإعدادات — بيتغير مع كل نشرة (قاعدة محمد: الإصدار لازم يبان في الشاشة)
-const APP_VERSION = 'v236';
+const APP_VERSION = 'v237';
 // تنبيهات الميزانية مقفولة مؤقتًا بقرار ٢٢ ديسمبر ٢٠٢٦: أرقامها مضخمة لحد ما مشكلة
 // الفترات تتظبط (كل التاريخ بيتحسب على إنه الشهر الحالي). الرجوع بسطر واحد: خليها true.
 const BUDGET_ALERTS = false;
@@ -2423,15 +2423,9 @@ function vSum(fam, p, P, items) {
   const debtBits = [];
   if (lentOutP > 0) debtBits.push('بره عند الناس ' + fmtExact(lentOutP));
   if (owedOutP > 0) debtBits.push('عليك للناس ' + fmtExact(owedOutP));
-  // الجملة بتتغيّر على حسب اللي موجود: سلف بس، دين بس، أو الاتنين
-  const debtWhy = (lentOutP > 0 && owedOutP > 0)
-    ? 'الرقم اللي فوق هو اللي في إيدك فعلًا — شايلين منه اللي بره عند الناس، ومحسوب فيه اللي إنت واخده منهم.'
-    : lentOutP > 0
-      ? 'الرقم اللي فوق هو اللي في إيدك فعلًا — اللي بره عند الناس مش محسوب فيه.'
-      : 'الرقم اللي فوق هو اللي في إيدك فعلًا — فيه اللي إنت واخده منهم.';
+  // سطر السلف/الدين بس — من غير أي جملة شرح تحته
   const debtLine = debtBits.length
-    ? `<div class="hero-carry">${debtBits.join(' · ')}</div>
-    <div class="hero-carry" style="font-weight:400;opacity:.85">${debtWhy}</div>`
+    ? `<div class="hero-carry">${debtBits.join(' · ')}</div>`
     : '';
   let h = swReadyHint() + `<div class="card hero">
     <small style="display:block;font-size:14px;font-weight:800;opacity:.95;max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${esc(fam.name)}</small>
