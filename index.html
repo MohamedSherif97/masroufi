@@ -852,7 +852,7 @@ const ADMIN_WA = '201211464380';
 const SUB_PRICE_P = 5000;
 const SUB_TRIAL_DAYS = 14;
 // رقم الإصدار الظاهر في الإعدادات — بيتغير مع كل نشرة (قاعدة محمد: الإصدار لازم يبان في الشاشة)
-const APP_VERSION = 'v245';
+const APP_VERSION = 'v246';
 // تنبيهات الميزانية مقفولة مؤقتًا بقرار ٢٢ ديسمبر ٢٠٢٦: أرقامها مضخمة لحد ما مشكلة
 // الفترات تتظبط (كل التاريخ بيتحسب على إنه الشهر الحالي). الرجوع بسطر واحد: خليها true.
 const BUDGET_ALERTS = false;
@@ -2435,29 +2435,30 @@ function commitmentsCalc(fam, p) {
   const paidP = paid.reduce((a, o) => a + (Number(o.amountP) || 0), 0);
   return { rows, rec, debt, recP, debtP, totalP: recP + debtP, paidP, paid };
 }
-// خصومات المرتب بتتعرض كبيان جوه «مطلوب منك الشهر ده» — من غير أي حساب،
-// لأن الصافي اللي وصل له أصلاً بعد الخصومات.
-let dedInlineShown = false;
-function payrollDeductionsInline(fam) {
+// كارت خصومات المرتب: بيان البنود + الإجمالي. مكانه تبويب «المرتبات» بس، مش الرئيسية.
+// عرض بس — الصافي اللي وصل له أصلاً بعد الخصومات، فمش داخل في المصاريف.
+function payrollDeductionsCardHtml(fam) {
   try {
     if (typeof payrollOf !== 'function') return '';
     const data = payrollOf(fam) || {};
     const months = data.months || [];
     if (!months.length) return '';
     const cur = today().slice(0, 7);
+    const isCur = months.some(x => x.key === cur);
     const m = months.find(x => x.key === cur) || months[0];
     const rows = (m.deductions || []).filter(d => (Number(d.amount) || 0) > 0);
     if (!rows.length) return '';
-    return `<div class="li" style="margin-top:10px;padding-top:8px;border-top:1px solid var(--line);flex-direction:column;align-items:stretch;gap:2px">`
-      + `<span class="sp mut" style="display:block">💵 خصومات المرتب — ${esc(m.label)}</span>`
-      + rows.map(d => `<div class="li" style="padding:1px 0"><span class="sp">${esc(d.ar || d.name || 'بند')}</span><b class="mut" style="font-weight:600">${fmtExact(toPiasters(Number(d.amount) || 0))}</b></div>`).join('')
+    const totalP = rows.reduce((a, d) => a + toPiasters(Number(d.amount) || 0), 0);
+    return `<div class="card">`
+      + `<h2>💵 خصومات المرتب — ${esc(m.label)}</h2>`
+      + rows.map(d => `<div class="li" style="padding:6px 0"><span class="sp">${esc(d.ar || d.name || 'بند')}</span><b style="font-variant-numeric:tabular-nums">${fmtExact(toPiasters(Number(d.amount) || 0))}</b></div>`).join('')
+      + `<div class="li" style="padding:10px 0 0;border-top:1px solid var(--line)"><span class="sp"><b>الإجمالي</b></span><b style="color:var(--r);font-variant-numeric:tabular-nums">${fmtExact(totalP)}</b></div>`
+      + `<div class="mut" style="margin-top:8px;line-height:1.7">الإجمالي ده مجموع البنود اللي فوق. الخصومات بتتخصم من المرتب قبل ما يوصلك، فمش محسوبة مصاريف${isCur ? '' : ' — ده آخر شهر متحفظ'}.</div>`
       + `</div>`;
   } catch (_) { return ''; }
 }
 function vCommitments(fam, p, P, items) {
   const c = commitmentsCalc(fam, p);
-  dedInlineShown = false;
-  const dedHtml = payrollDeductionsInline(fam);
   const rows = c.rows, totalP = c.totalP;
   state.commitRows = rows;
   let h = `<div class="card"><div class="li" style="padding:0"><h2 class="sp" style="margin:0">💸 مطلوب منك في الفترة دي</h2><span style="display:flex;gap:6px"><button type="button" class="btn-sec" id="commitAdd" style="padding:4px 9px;font-size:13px" aria-label="ضيف متكرر">+</button><button type="button" class="btn-sec" id="commitToggle">${state.commitOpen ? 'إخفاء' : 'تفاصيل'}</button></span></div>`;
@@ -2470,7 +2471,6 @@ function vCommitments(fam, p, P, items) {
     // مقفول: الإجمالي بس — مفيش بنود ولا سطر «+ ن التزام كمان»
     h += `<div class="li"><span class="sp mut">الإجمالي (الفترة دي)</span><b style="font-size:16px">${fmtExact(totalP)}</b></div>`;
     if (c.paidP > 0) h += `<div class="mut" style="margin-top:4px">ومدفوع في الفترة دي ${fmtExact(c.paidP)}</div>`;
-    if (dedHtml) { h += dedHtml; dedInlineShown = true; }
     h += `</div>`;
     return h;
   }
@@ -2487,7 +2487,6 @@ function vCommitments(fam, p, P, items) {
     c.debt.filter(r => !r.hidden).forEach(r => { h += `<div class="li"><span class="sp">${esc(r.title)}${r.date ? ' · ' + dlLat(r.date) : ''}</span><b>${fmtExact(r.amountP)}</b>${paidBtn(r)}</div>`; });
   }
   h += `<div class="li" style="margin-top:8px;border-top:1px solid var(--line)"><span class="sp">الإجمالي</span><b>${fmtExact(c.recP + c.debtP)}</b></div>`;
-  if (dedHtml) { h += dedHtml; dedInlineShown = true; }
   const paidRows = c.paid || [];
   if (paidRows.length) {
     h += `<div class="li" style="margin-top:8px;border-top:1px solid var(--line)"><button type="button" class="btn-sec" id="paidOpen" style="flex:1;text-align:start">مدفوع (${paidRows.length}) · ${fmtExact(c.paidP)} ${state.paidOpen ? '▲' : '▼'}</button></div>`;
@@ -2604,7 +2603,6 @@ function vSum(fam, p, P, items) {
   }
   h += vDebtsCard(fam);
   h += vCommitments(fam, p, P, items);
-  try { if (!dedInlineShown && typeof payrollDeductionsCard === 'function') h += payrollDeductionsCard(fam); } catch (_) {}
 
   if (!outs.length) return h + `<div class="card empty">لسه مفيش مصروفات في الفترة دي.<br>دوس على <b>+</b> تحت وسجّل أول مصروف أو مرتب 👇</div>`;
 
@@ -4948,7 +4946,13 @@ function vPlan(fam, items) {
     <button type="button" class="${planSub === 'goals' ? 'on' : ''}" data-psub="goals">🏦 الأهداف</button>
   </div>`;
   if (planSub === 'savings') return h + vSavings(fam, items);
-  if (planSub === 'payroll') return h + (typeof vPayroll === 'function' ? vPayroll(fam) : '<div class="card empty">بيتحمّل… جرّب تحدّث الصفحة.</div>');
+  if (planSub === 'payroll') {
+    const payH = (typeof vPayroll === 'function') ? vPayroll(fam) : '<div class="card empty">بيتحمّل… جرّب تحدّث الصفحة.</div>';
+    const dedH = (typeof payrollDeductionsCardHtml === 'function') ? payrollDeductionsCardHtml(fam) : '';
+    // لو فيه ورقة مستنية مراجعة، كارت المراجعة يفضل الأول
+    const reviewing = (typeof payrollPending !== 'undefined' && payrollPending) || (typeof payrollIncomeAsk !== 'undefined' && payrollIncomeAsk);
+    return h + (reviewing ? payH + dedH : dedH + payH);
+  }
   const activeCats = fam.cats.filter(c => !c.archived);
   const activeMems = fam.members.filter(m => !m.archived);
 
