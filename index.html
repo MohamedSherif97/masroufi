@@ -691,6 +691,7 @@ const defaultLocalState = () => ({
   online: navigator.onLine !== false,
   cloudUser: null,
   cloudFamily: null,
+  loggedOut: false,
   userName: '',
   families: [{
     id: 'fam_local', name: '', inviteCode: 'LOCAL',
@@ -841,7 +842,7 @@ const ADMIN_WA = '201211464380';
 const SUB_PRICE_P = 5000;
 const SUB_TRIAL_DAYS = 14;
 // رقم الإصدار الظاهر في الإعدادات — بيتغير مع كل نشرة (قاعدة محمد: الإصدار لازم يبان في الشاشة)
-const APP_VERSION = 'v243';
+const APP_VERSION = 'v244';
 // تنبيهات الميزانية مقفولة مؤقتًا بقرار ٢٢ ديسمبر ٢٠٢٦: أرقامها مضخمة لحد ما مشكلة
 // الفترات تتظبط (كل التاريخ بيتحسب على إنه الشهر الحالي). الرجوع بسطر واحد: خليها true.
 const BUDGET_ALERTS = false;
@@ -2037,7 +2038,8 @@ let setupMode = 'choose';   // choose | new | join | waiting
 function vOfflineEmpty() {
   return `<div class="card" style="max-width:520px;margin:14px auto">
     <h2>📴 مفيش نت</h2>
-    <p class="mut">التطبيق مش قادر يوصل للسيرفر، ولسه مفيش بيانات محفوظة على الموبايل. أول ما النت يرجع هتلاقي عائلتك زي ما هي.</p>
+    <p class="mut">مفيش نت دلوقتي، ولسه مفيش نسخة من بياناتك محفوظة على الموبايل ده. <b>بياناتك على السيرفر ومش ضايعة.</b> اتصل بالنت وافتح التطبيق تاني — هتلاقي عيلتك زي ما هي، ولو طلب منك تدخل اكتب إيميلك وكلمة السر.</p>
+    <p class="mut" style="font-size:12px">متلمسش بيانات الموقع ولا تعيد التثبيت — مش محتاج.</p>
     <button type="button" class="go ac" id="retryNetBtn" style="width:100%">جرّب تاني</button>
   </div>`;
 }
@@ -5240,6 +5242,12 @@ function renderInner(preserveInput) {
     $('#view').innerHTML = `<div class="card empty" style="margin:24px auto;max-width:520px">⏳ لحظة… بنفتح حسابك</div>`;
     return;
   }
+  // لو فيه عيلة محفوظة على الموبايل، البيانات موجودة — مش معنى إن الجلسة مش موجودة إن مفيش بيانات.
+  // (ده كان بيطلّع شاشة «لسه مفيش بيانات محفوظة» لواحد عنده شهور بيانات.)
+  if (state.mode === 'cloud' && !state.cloudUser && !state.loggedOut && activeFamily && activeFamily()) {
+    state.cloudUser = { id: null, email: '', user_metadata: { full_name: ownerNameOf(activeFamily()) } };
+    state.sessionLost = true;
+  }
   const needsAuth = state.mode === 'cloud' && !state.cloudUser;
   // داخل بحساب لكن لسه بنجيب العيلة: دي مش «مفيش عيلة»، دي «استنى شوية»
   const loadingFam = state.mode === 'cloud' && state.cloudUser && !state.cloudFamily && syncInFlight > 0;
@@ -5285,7 +5293,10 @@ function renderInner(preserveInput) {
   if (planBtn) planBtn.classList.toggle('has-rec', showApp && (dueRecurring(activeFamily()).length > 0 || recurringSoon(activeFamily()).length > 0));
 
   if (preserveInput && document.activeElement && document.activeElement.closest('#view')) return;
-  $('#view').innerHTML = readOnlyBanner() + subReqBanner() + (voiceDebt ? voiceDebtCardHtml() : '') + (voiceItems && voiceItems.length && activeFamily().id === voiceFamilyId ? voiceCardHtml() : '') + (tab === 'sum' ? vSum(fam, p, P, items) : tab === 'log' ? vLog(fam, items) : tab === 'plan' ? vPlan(fam, items) : vMore(fam, p, P, items));
+  const sessionBanner = (state.sessionLost && activeFamily && activeFamily())
+    ? `<div class="card" style="border-right:4px solid var(--w);background:var(--ws);color:#7a5b00;font-weight:700;line-height:1.7;margin-bottom:10px">🔑 محتاج تدخل تاني — الجلسة خلصت، وبياناتك اللي على الموبايل زي ما هي. ادخل من «المزيد ← الحساب» عشان الجديد يترفع للسيرفر.</div>`
+    : '';
+  $('#view').innerHTML = sessionBanner + readOnlyBanner() + subReqBanner() + (voiceDebt ? voiceDebtCardHtml() : '') + (voiceItems && voiceItems.length && activeFamily().id === voiceFamilyId ? voiceCardHtml() : '') + (tab === 'sum' ? vSum(fam, p, P, items) : tab === 'log' ? vLog(fam, items) : tab === 'plan' ? vPlan(fam, items) : vMore(fam, p, P, items));
   bindDynamicInputs();
 }
 
@@ -7471,7 +7482,7 @@ document.addEventListener('click', async e => {
     const msg = 'أهلاً محمد، أنا ' + ((u && u.name) || '') + (f && f.name ? ' — عائلة: ' + f.name : '') + ' — محتاج مساعدة في مصروفي.';
     window.open('https://wa.me/201211464380?text=' + encodeURIComponent(msg), '_blank');
   }
-  else if (b.id === 'logoutBtn' || b.id === 'logoutTopBtn') { if (sb) await sb.auth.signOut(); state.cloudUser = null; state.cloudFamily = null; setupMode = 'choose'; authMode = 'login'; saveCache(); render(false); }
+  else if (b.id === 'logoutBtn' || b.id === 'logoutTopBtn') { if (sb) await sb.auth.signOut(); state.cloudUser = null; state.cloudFamily = null; state.loggedOut = true; setupMode = 'choose'; authMode = 'login'; saveCache(); render(false); }
   else if (d.subreqWa || b.id === 'subreqWaBtn') {
     window.open(subReqWaLink(), '_blank');
   }
@@ -8465,10 +8476,21 @@ function setupAuthListener() {
         // الخروج الحقيقي بيتعامل معاه من زرار تسجيل الخروج.
         // لو الإشارة جاية والنت واقف، دي مش خروج — بنسيب البيانات زي ما هي.
         if (!state.online) return;
+        const famKept = state.cloudFamily;
+        // قاعدة: صورة العيلة على الموبايل مابتتمسحش من إشارة جلسة.
+        // لو الجلسة خلصت والبيانات موجودة، بنسيبها زي ما هي وبنعلّم بس إن محتاج دخول تاني.
+        // (ده كان بيوقّع التطبيق على شاشة «مفيش بيانات» وهو عنده شهور بيانات.)
+        if (famKept && famKept.id) {
+          state.cloudUser = { id: null, email: '', user_metadata: { full_name: ownerNameOf(famKept) } };
+          state.sessionLost = true;
+          saveCache(); render(false); return;
+        }
         state.cloudUser = null; state.cloudFamily = null; saveCache(); render(false); return;
       }
       if (session && session.user) {
         state.cloudUser = session.user;
+        state.sessionLost = false;
+        state.loggedOut = false;
         if (evt === 'SIGNED_IN' || evt === 'TOKEN_REFRESHED' || evt === 'INITIAL_SESSION') { saveCache(); render(false); }
       }
     });
@@ -8503,7 +8525,10 @@ function ownerNameOf(fam) {
     loadCache();
     state.authChecked = false;
 
-    const cachedFamily = (state.cloudFamily && state.cloudFamily.id) ? state.cloudFamily : null;
+    // صورة العيلة ممكن تكون في cloudFamily أو في families (نسخة محفوظة قديمة شالت cloudFamily).
+    // لو فيه أي واحدة منهم، البيانات موجودة واللي فاضل بس إننا نعرضها.
+    const cachedFamily = (state.cloudFamily && state.cloudFamily.id) ? state.cloudFamily
+      : ((Array.isArray(state.families) && state.families[0] && state.families[0].id) ? state.families[0] : null);
     const cachedUser = state.cloudUser || null;
 
     // 1) فيه صورة محفوظة؟ اعرضها فورًا.
@@ -8511,6 +8536,7 @@ function ownerNameOf(fam) {
     //    والكتابة بتتسجل وتترفع لما الجلسة ترجع.
     if (cachedFamily) {
       state.mode = 'cloud';
+      if (!state.cloudFamily || !state.cloudFamily.id) state.cloudFamily = cachedFamily;
       state.cloudUser = cachedUser || { id: null, email: '', user_metadata: { full_name: ownerNameOf(cachedFamily) } };
       state.authChecked = true;
       render(false);
