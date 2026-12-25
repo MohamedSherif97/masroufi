@@ -709,6 +709,7 @@ const defaultLocalState = () => ({
     savings: { holdings: [], moves: [] }
   }],
   syncQueue: [],
+  pending: {},        // table|id -> {op:'upsert'|'delete'} — أي حاجة لسه ما اترفعتش للسيرفر
   recSkips: {}
 });
 
@@ -781,6 +782,15 @@ function saveCache() {
     // cloudUser بيتحفظ مختصر (id + إيميل + الاسم) — من غيره الفتحة الباردة من غير نت مش عارفة مين صاحب البيانات.
     const u = state.cloudUser;
     const snapshot = { ...state, cloudUser: (u && u.id) ? { id: u.id, email: u.email || '', user_metadata: u.user_metadata || {} } : null };
+    // قاعدة: الصورة المحفوظة مابتتفضّاش. لو الصورة الجديدة مفيهاش عيلة والقديمة فيها، بنسيب القديمة.
+    const hasFam = (snapshot.cloudFamily && snapshot.cloudFamily.id) || (Array.isArray(snapshot.families) && snapshot.families.length);
+    if (!hasFam && !state.loggedOut) {
+      try {
+        const prev = JSON.parse(localStorage.getItem(STORAGE_KEY) || 'null');
+        const prevHas = prev && ((prev.cloudFamily && prev.cloudFamily.id) || (Array.isArray(prev.families) && prev.families.length));
+        if (prevHas) return;   // منكتبش فاضي فوق بيانات موجودة
+      } catch (_) {}
+    }
     localStorage.setItem(STORAGE_KEY, JSON.stringify(snapshot));
   } catch (_) {}
 }
@@ -842,7 +852,7 @@ const ADMIN_WA = '201211464380';
 const SUB_PRICE_P = 5000;
 const SUB_TRIAL_DAYS = 14;
 // رقم الإصدار الظاهر في الإعدادات — بيتغير مع كل نشرة (قاعدة محمد: الإصدار لازم يبان في الشاشة)
-const APP_VERSION = 'v244';
+const APP_VERSION = 'v245';
 // تنبيهات الميزانية مقفولة مؤقتًا بقرار ٢٢ ديسمبر ٢٠٢٦: أرقامها مضخمة لحد ما مشكلة
 // الفترات تتظبط (كل التاريخ بيتحسب على إنه الشهر الحالي). الرجوع بسطر واحد: خليها true.
 const BUDGET_ALERTS = false;
@@ -1015,6 +1025,7 @@ async function syncFromSupabaseInner() {
     const catMap = new Map((cRes.data || []).map(c => [c.id, c.name]));
     const subMap = new Map((sRes.data || []).map(s => [s.id, s.name]));
 
+    const prevFam = state.cloudFamily;   // الصورة المحلية قبل السحب — عشان التغييرات اللي لسه ما اترفعتش
     const prevRecEnds = new Map(((state.cloudFamily && state.cloudFamily.recurring) || []).map(r => [r.id, r.endsOn]));
     // إعدادات المدخرات اللي بتعيش على الجهاز (الزكاة والتنبيه) لازم تعدّي المزامنة زي ما هي
     const prevSav = (state.cloudFamily && state.cloudFamily.savings) || {};
@@ -1052,6 +1063,34 @@ async function syncFromSupabaseInner() {
       invitations: (iRes.data || []).map(i => ({ id: i.id, userId: i.requester_user_id, name: i.requester_name, status: i.status })),
       plan: (plRes && plRes.data && plRes.data.plan_cfg) || null
     };
+    // ===== دمج التغييرات اللي لسه ما اترفعتش =====
+    // أي صف في pending بيكسب على نسخة السيرفر: المعدّل بيفضل معدّل، والمحذوف مبيرجعش.
+    try {
+      const FIELD = {
+        transactions: 'tx', debts: 'debts', recurring_transactions: 'recurring',
+        budgets: 'budgets', savings_goals: 'goals', categories: 'cats', family_members: 'members'
+      };
+      Object.keys(state.pending || {}).forEach(k => {
+        const bar = k.lastIndexOf('|');
+        const table = k.slice(0, bar), id = k.slice(bar + 1);
+        const field = FIELD[table];
+        if (!field) return;
+        const arr = state.cloudFamily[field] || (state.cloudFamily[field] = []);
+        if (state.pending[k].op === 'delete') {
+          state.cloudFamily[field] = id.indexOf('idem:') === 0
+            ? arr.filter(x => !(x && x.idempotencyKey === id.slice(5)))
+            : arr.filter(x => x && x.id !== id);
+          return;
+        }
+        const isIdem = id.indexOf('idem:') === 0;
+        const idemKey = isIdem ? id.slice(5) : null;
+        const same = x => isIdem ? (x && x.idempotencyKey === idemKey) : (x && x.id === id);
+        const local = ((prevFam && prevFam[field]) || []).find(same);
+        if (!local) return;
+        const i = arr.findIndex(same);
+        if (i >= 0) arr[i] = local; else arr.push(local);
+      });
+    } catch (e) { console.warn('[merge]', e); }
     // المدخرات بجدولين لوحدهم: لو لسه مش متعملين، التطبيق بيكمّل عادي من غيرها
     const loadedSav = await loadSavings(fid);
     state.cloudFamily.savings = loadedSav || { holdings: [], moves: [] };
@@ -1158,8 +1197,42 @@ async function execCloudWrite(item) {
   return res;
 }
 
-function queueWrite(item) {
+// ===== الطابور والدمج =====
+// كل تغيير محلي بيتعلّم هنا لحد ما يتأكد رفعه، فأي سحب من السيرفر مش بيدهسه.
+function pendingKeyOf(item) {
+  if (!item) return null;
+  const table = item.table || (item.cloudRow ? 'transactions' : null);
+  let id = null;
+  if (item.payload && item.payload.id) id = item.payload.id;
+  else if (item.cloudRow && item.cloudRow.id) id = item.cloudRow.id;
+  else if (Array.isArray(item.match)) { const m = item.match.find(x => x && x[0] === 'id'); if (m) id = m[1]; }
+  // حركة جديدة لسه ملهاش id على السيرفر: بنعلّمها بمفتاح التكرار بتاعها
+  if (!id) {
+    const idem = (item.cloudRow && item.cloudRow.idempotency_key) || item.idempotencyKey || (item.payload && item.payload.idempotency_key);
+    if (idem) id = 'idem:' + idem;
+  }
+  if (!table || !id) return null;
+  return table + '|' + id;
+}
+function markPending(item) {
+  const k = pendingKeyOf(item);
+  if (!k) return;
+  const isDel = !!(item.payload && (item.payload.deleted_at || item.payload.deletedAt));
+  state.pending = state.pending || {};
+  state.pending[k] = { op: isDel ? 'delete' : 'upsert', at: Date.now() };
+}
+function clearPendingFor(item) {
+  const k = pendingKeyOf(item);
+  if (k && state.pending) delete state.pending[k];
+}
+function pushQueue(item) {
+  if (!item.qid) item.qid = uuid();
+  markPending(item);
   state.syncQueue.push(item);
+  return item;
+}
+function queueWrite(item) {
+  pushQueue(item);
   saveCache();
   render(false);
 }
@@ -1212,7 +1285,7 @@ async function flushCloudQueue() {
         const { error } = q.cloudRow
           ? await sb.from('transactions').upsert(q.cloudRow, { onConflict: 'family_id,idempotency_key' })
           : await execCloudWrite(q);
-        if (!error || isDuplicateError(error)) { flushed++; continue; }
+        if (!error || isDuplicateError(error)) { clearPendingFor(q); flushed++; continue; }
         if (isRetryableError(error)) { remaining.push(q); continue; }
         // خطأ دائم (صلاحيات/بيانات ناقصة): منسيبوش في الطابور للأبد
         dropped++;
@@ -1229,15 +1302,14 @@ window.addEventListener('online', () => {
   state.online = true; offlineToastShown = false;
   render(false);
   resubscribeRealtime();
-  if (state.cloudUser) { syncFromSupabase().then(ok => { if (ok) flushCloudQueue(); }); }
-  else flushCloudQueue();
+  // الطابور الأول: أي حاجة لسه ما اترفعتش تطلع قبل أي سحب، وإلا السحب بيدهسها
+  flushCloudQueue().then(() => { if (state.cloudUser) syncFromSupabase(); });
 });
 // رجوع التطبيق للمقدمة: سحب من السيرفر لو النت رجع، ورفع أي حاجة مستنية
 document.addEventListener('visibilitychange', () => {
   if (document.visibilityState !== 'visible') return;
   if (!state.online) { scheduleReconnect(); return; }
-  if (state.cloudUser) { syncFromSupabase().then(ok => { if (ok) flushCloudQueue(); }); }
-  else flushCloudQueue();
+  flushCloudQueue().then(() => { if (state.cloudUser) syncFromSupabase(); });
 });
 window.addEventListener('offline', () => { state.online = false; render(false); scheduleReconnect(); });
 
@@ -1417,8 +1489,8 @@ async function recConfirmAction(mode) {
     const s1 = txPayload ? await rawWrite('transactions', 'upsert', txPayload, null, 'family_id,idempotency_key') : 'done';
     const s2 = await rawWrite('recurring_transactions', 'update', recPatch, [['id', r.id], ['family_id', fam.id]]);
     if (s1 === 'offline' || s2 === 'offline') {
-      if (txPayload) state.syncQueue.push({ table: 'transactions', op: 'upsert', onConflict: 'family_id,idempotency_key', payload: txPayload });
-      state.syncQueue.push({ table: 'recurring_transactions', op: 'update', payload: recPatch, match: [['id', r.id], ['family_id', fam.id]] });
+      if (txPayload) pushQueue({ table: 'transactions', op: 'upsert', onConflict: 'family_id,idempotency_key', payload: txPayload });
+      pushQueue({ table: 'recurring_transactions', op: 'update', payload: recPatch, match: [['id', r.id], ['family_id', fam.id]] });
       saveCache(); toast('مفيش نت — اتحفظ على الموبايل وهيتـرفع لما النت يرجع', 'err'); render(false);
     } else if (s1 !== 'done' || s2 !== 'done') {
       toast('مشكلة في حفظ المتكرر: ' + (s1 !== 'done' ? s1 : s2), 'err'); render(false);
@@ -1499,7 +1571,7 @@ async function writeRecurring(op, payload, match, queuedMsg) {
   if (isNetworkError(res.error) || res.error.name === 'TimeoutError') {
     const q = { table: 'recurring_transactions', op, payload: payload ? Object.assign({}, payload) : null, match: match || null };
     if (q.payload && 'ends_on' in q.payload) delete q.payload.ends_on;
-    state.syncQueue.push(q); saveCache();
+    pushQueue(q); saveCache();
     toast(queuedMsg || 'اتحفظ على الموبايل وهيتـرفع لما النت يرجع', 'err'); render(false);
     return false;
   }
@@ -2304,13 +2376,15 @@ function paidOblList(fam) {
   } catch (_) {}
   return out.filter(o => o.txId);
 }
-function paidOblHidden(fam, key, dateStr) {
+let lastCommitPeriodKey = null;
+function paidOblHidden(fam, key, dateStr, periodStart) {
   const e = paidOblGet(fam, key);
   const cyc = e && e.cycle;
   if (!cyc) return false;
-  // القايمة شهرية: اللي اتدفع الشهر ده بيختفي خالص لحد أول الشهر الجاي،
-  // حتى لو ميعاده الجاي بقى الشهر الجاي — مش بينزل تحت، بيخرج من القايمة.
-  return cyc === periodKeyOf(fam, today());
+  // المتكرر بيتبع الفترة: البند اللي اتدفع في فترة معيّنة مقفول عليها،
+  // وأول ما فترة جديدة تفتح بيرجع مستحق من جديد. الفترة اللي بنعرضها هي المرجع.
+  const target = periodStart || periodKeyOf(fam, today());
+  return cyc === target;
 }
 // تاريخ بأرقام لاتينية: «28 ديسمبر»
 function dlLat(d) {
@@ -2320,9 +2394,16 @@ function dlLat(d) {
   return s;
 }
 function commitmentsCalc(fam, p) {
-  // القايمة شهرية: من أول الشهر لآخره، مش 30 يوم متحركة
-  const monthEnd = (() => { const d = new Date(today() + 'T12:00:00Z'); return new Date(Date.UTC(d.getUTCFullYear(), d.getUTCMonth() + 1, 0, 12)).toISOString().slice(0, 10); })();
-  const horizon = monthEnd;
+  // القايمة بتتبع الفترة المالية بس — مفيش أي شهر ميلادي في الحساب.
+  // الفترة المفتوحة نهايتها اللي التطبيق حاطه لها (9999-12-31 لحد ما المرتب اللي بعدها ينزل).
+  const periodKey = (p && p.f) ? p.f : periodKeyOf(fam, today());
+  lastCommitPeriodKey = periodKey;   // علامة «دفعت» بتتختم بالفترة اللي هو شايفها
+  const horizon = (() => {
+    if (p && p.t && p.t !== '9999-12-31') return p.t;      // فترة مقفولة: من أولها لآخرها
+    const d = new Date(today() + 'T12:00:00Z');            // مفتوحة: من بدايتها لحد النهاردة + دورة (31 يوم)
+    d.setUTCDate(d.getUTCDate() + 31);
+    return d.toISOString().slice(0, 10);
+  })();
   const rec = [], debt = [];
   (fam.recurring || []).forEach(r => {
     if (!r || r.active === false) return;
@@ -2330,7 +2411,7 @@ function commitmentsCalc(fam, p) {
     if (r.nextDueDate && r.nextDueDate > horizon) return;
     const k = 'rec:' + r.id;
     const recCat = (fam.cats || []).find(c => c.id === r.catId);
-    rec.push({ key: k, title: r.title || 'متكرر', date: r.nextDueDate, amountP: r.amountP || 0, catId: r.catId, catName: r.catName || (recCat ? recCat.name : null), subId: r.subId, memId: r.memId, hidden: paidOblHidden(fam, k, r.nextDueDate) });
+    rec.push({ key: k, title: r.title || 'متكرر', date: r.nextDueDate, amountP: r.amountP || 0, catId: r.catId, catName: r.catName || (recCat ? recCat.name : null), subId: r.subId, memId: r.memId, hidden: paidOblHidden(fam, k, r.nextDueDate, periodKey) });
   });
   (fam.debts || []).forEach(d => {
     const rem = (d.totalP || 0) - (d.paidP || 0);
@@ -2338,14 +2419,14 @@ function commitmentsCalc(fam, p) {
     if (d.dueDate && d.dueDate > horizon) return;
     const k = 'debt:' + d.id;
     const instCat = (fam.cats || []).find(c => /قسط|أقساط|اقساط|دين|ديون/.test(c.name || ''));
-    debt.push({ key: k, title: 'قسط ' + (d.person || ''), date: d.dueDate || '', amountP: rem, catId: instCat ? instCat.id : null, catName: instCat ? instCat.name : null, subId: null, memId: null, hidden: paidOblHidden(fam, k, d.dueDate) });
+    debt.push({ key: k, title: 'قسط ' + (d.person || ''), date: d.dueDate || '', amountP: rem, catId: instCat ? instCat.id : null, catName: instCat ? instCat.name : null, subId: null, memId: null, hidden: paidOblHidden(fam, k, d.dueDate, periodKey) });
   });
   const rows = rec.concat(debt).sort((a, b) => String(a.date || '9999').localeCompare(String(b.date || '9999')));
   // المدفوع مابيتحسبش ضمن «مطلوب منك» — اللي اتدفع خلاص مش مطلوب تاني
   const recP = rec.filter(r => !r.hidden).reduce((a, r) => a + r.amountP, 0);
   const debtP = debt.filter(r => !r.hidden).reduce((a, r) => a + r.amountP, 0);
   // المدفوع الشهر ده من العلامات نفسها — مش من الصفوف، لأن الصف بيسيب الكارت بعد ما يتدفع
-  const cyc = periodKeyOf(fam, today());
+  const cyc = periodKey;
   const paid = paidOblList(fam).filter(o => o.cycle === cyc && (Number(o.amountP) || 0) > 0);
   // علامات قديمة (قبل التحديث) مفيهاش مبلغ — بنكمّلها من الصف المخفي نفسه
   rows.filter(r => r.hidden && !paid.some(o => o.key === r.key)).forEach(r => {
@@ -2379,7 +2460,7 @@ function vCommitments(fam, p, P, items) {
   const dedHtml = payrollDeductionsInline(fam);
   const rows = c.rows, totalP = c.totalP;
   state.commitRows = rows;
-  let h = `<div class="card"><div class="li" style="padding:0"><h2 class="sp" style="margin:0">💸 مطلوب منك الشهر ده</h2><span style="display:flex;gap:6px"><button type="button" class="btn-sec" id="commitAdd" style="padding:4px 9px;font-size:13px" aria-label="ضيف متكرر">+</button><button type="button" class="btn-sec" id="commitToggle">${state.commitOpen ? 'إخفاء' : 'تفاصيل'}</button></span></div>`;
+  let h = `<div class="card"><div class="li" style="padding:0"><h2 class="sp" style="margin:0">💸 مطلوب منك في الفترة دي</h2><span style="display:flex;gap:6px"><button type="button" class="btn-sec" id="commitAdd" style="padding:4px 9px;font-size:13px" aria-label="ضيف متكرر">+</button><button type="button" class="btn-sec" id="commitToggle">${state.commitOpen ? 'إخفاء' : 'تفاصيل'}</button></span></div>`;
   if (state.commitAdd) {
     h += `<div style="margin-top:8px"><input id="ca-title" placeholder="اسم الحاجة اللي بتتكرر (مثلاً: باقة النت)" maxlength="60"><div class="row" style="margin-top:6px"><input id="ca-amt" type="text" inputmode="decimal" data-money placeholder="المبلغ (ج.م)"><button type="button" class="btn-ok" id="commitAddSave" style="flex:0 0 auto">ضيف</button><button type="button" class="btn-sec" id="commitAddCancel" style="flex:0 0 auto">إلغاء</button></div></div>`;
   }
@@ -2387,8 +2468,8 @@ function vCommitments(fam, p, P, items) {
   const visRows = rows.filter(r => !r.hidden);
   if (!state.commitOpen) {
     // مقفول: الإجمالي بس — مفيش بنود ولا سطر «+ ن التزام كمان»
-    h += `<div class="li"><span class="sp mut">الإجمالي (الشهر ده)</span><b style="font-size:16px">${fmtExact(totalP)}</b></div>`;
-    if (c.paidP > 0) h += `<div class="mut" style="margin-top:4px">ومدفوع خلاص الشهر ده ${fmtExact(c.paidP)}</div>`;
+    h += `<div class="li"><span class="sp mut">الإجمالي (الفترة دي)</span><b style="font-size:16px">${fmtExact(totalP)}</b></div>`;
+    if (c.paidP > 0) h += `<div class="mut" style="margin-top:4px">ومدفوع في الفترة دي ${fmtExact(c.paidP)}</div>`;
     if (dedHtml) { h += dedHtml; dedInlineShown = true; }
     h += `</div>`;
     return h;
@@ -2396,7 +2477,7 @@ function vCommitments(fam, p, P, items) {
   // مفتوح: كل بند بالتاريخ والنوع، ومجموع كل نوع، والمجموعين لازم يساووا الرقم اللي فوق
   const paidBtn = r => (state.confirmPaid === r.key)
     ? `<span style="display:flex;gap:6px;flex:0 0 auto"><button type="button" class="btn-ok" data-paid-yes="${esc(r.key)}" style="padding:4px 9px;font-size:12px">أيوه، ${fmtExact(r.amountP)}</button><button type="button" class="btn-sec" id="paidNo" style="padding:4px 9px;font-size:12px">لأ</button></span>`
-    : `<button type="button" class="btn-sec" data-paid="${esc(r.key)}" style="flex:0 0 auto;padding:4px 9px;font-size:12px">✓ دفعت</button>`;
+    : `<button type="button" class="btn-sec" data-paid="${esc(r.key)}" style="flex:0 0 auto;padding:4px 9px;font-size:12px">دفعت؟</button>`;
   if (c.rec.length) {
     h += `<div class="li" style="margin-top:8px"><span class="sp"><b>مصاريف متكررة</b></span><b>${fmtExact(c.recP)}</b></div>`;
     c.rec.filter(r => !r.hidden).forEach(r => { h += `<div class="li"><span class="sp">${esc(r.title)}${r.date ? ' · ' + dlLat(r.date) : ''}</span><b>${fmtExact(r.amountP)}</b>${paidBtn(r)}</div>`; });
@@ -5261,8 +5342,9 @@ function renderInner(preserveInput) {
   const nb = $('#netBtn');
   const qLen = state.syncQueue.length;
   nb.className = 'sync-pill' + (state.online ? '' : ' offline');
-  // حالة الاتصال بس: online / offline — بتتغير من أحداث النت الحقيقية ومن أي طلب بيفشل
-  nb.textContent = state.online ? 'متصل' : 'مش متصل';
+  // حالة الاتصال + عدد التغييرات المستنية الرفع (بيختفي عند صفر)
+  const waitTxt = qLen > 0 ? (' · ⏳ ' + num(qLen, 0) + ' في الانتظار') : '';
+  nb.textContent = (state.online ? 'متصل' : 'مش متصل') + waitTxt;
 
   if (needsAuth) {
     if (!state.online && !state.cloudUser) { $('#view').innerHTML = vOfflineEmpty(); return; }
@@ -6113,7 +6195,7 @@ async function commitVoiceItems() {
       if (result === 'done') done++;
       else if (result === 'offline') {
         state.syncQueue = state.syncQueue.filter(q=>q.payload?.id!==row.id);
-        state.syncQueue.push({table:'transactions', op:'upsert', onConflict:'family_id,idempotency_key', payload});
+        pushQueue({table:'transactions', op:'upsert', onConflict:'family_id,idempotency_key', payload});
         localRow.syncStatus='pending'; queued++;
       } else { failed++; continue; }
     } else done++;
@@ -6827,7 +6909,7 @@ function salSheetOpen() {
   const list = (fam.recurring || []).filter(r => r && r.active !== false);
   const box = $('#salRows');
   if (!list.length) {
-    box.innerHTML = '<div class="mut">مفيش مصاريف متكررة مسجلة. تقدر تضيفها من «مطلوب منك الشهر ده» بزرار +.</div>';
+    box.innerHTML = '<div class="mut">مفيش مصاريف متكررة مسجلة. تقدر تضيفها من «مطلوب منك في الفترة دي» بزرار +.</div>';
   } else {
     box.innerHTML = list.map(r => `<div class="li" style="align-items:flex-start;gap:8px;padding:9px 0" data-sal-row="${esc(r.id)}">
       <span class="sp"><b>${esc(r.title || 'متكرر')}</b><div class="mut">${fmtExact(r.amountP || 0)}${r.nextDueDate ? ' · ' + dlLat(r.nextDueDate) : ''}</div></span>
@@ -7198,7 +7280,9 @@ async function saveTx() {
   const idemKey = uuid();
 
   if (state.mode === 'cloud' && sb && state.cloudFamily) {
+    const newTxId = editId || uuid();
     const cloudRow = {
+      id: newTxId,
       family_id: fam.id, type: ty, amount_piasters: amountP,
       category_id: ty === 'out' ? (catObj?.id || null) : null,
       subcategory_id: ty === 'out' && !subOverride ? (subObj ? subObj.id : null) : null,
@@ -7208,20 +7292,19 @@ async function saveTx() {
       income_source: srcName,
       idempotency_key: idemKey, created_by: state.cloudUser.id, updated_by: state.cloudUser.id
     };
-    if (editId) cloudRow.id = editId;
-    const pendingTx = { id: editId || uuid(), idempotencyKey: idemKey, type: ty, amountP, cat: catOverride || catObj?.name || 'أخرى', sub: subName, catOverride, subOverride, catId:catObj?.id || '', mem: memObj.name, date, note, sal: isSal, startsPeriod: startsNew, src: srcName, ts: Date.now(), syncStatus: 'pending' };
+    const pendingTx = { id: newTxId, idempotencyKey: idemKey, type: ty, amountP, cat: catOverride || catObj?.name || 'أخرى', sub: subName, catOverride, subOverride, catId:catObj?.id || '', mem: memObj.name, date, note, sal: isSal, startsPeriod: startsNew, src: srcName, ts: Date.now(), syncStatus: 'pending' };
     const keepPending = (msg) => {
       // تعديل لصف لسه مرفوعش: بنعدّل اللي مستني في الطابور ونحتفظ بمفتاحه الأصلي
-      const qi = editId ? state.syncQueue.find(q => q.cloudRow && q.cloudRow.id === editId) : null;
+      const qi = editId ? state.syncQueue.find(q => q.cloudRow && (q.cloudRow.id === editId || (q.cloudRow.idempotency_key && q.cloudRow.idempotency_key === editId))) : null;
       if (qi) {
         qi.cloudRow = Object.assign({}, qi.cloudRow, cloudRow, { id: editId, idempotency_key: qi.cloudRow.idempotency_key || qi.idempotencyKey });
       } else if (editId) {
         // تعديل لصف موجود على السيرفر: update بالمعرّف. الـupsert هنا بيدخل فرع insert ويرمي duplicate key
         const row = Object.assign({}, cloudRow);
         delete row.id; delete row.idempotency_key;
-        state.syncQueue.push({ table: 'transactions', op: 'update', payload: row, match: [['id', editId], ['family_id', fam.id]] });
+        pushQueue({ table: 'transactions', op: 'update', payload: row, match: [['id', editId], ['family_id', fam.id]] });
       } else {
-        state.syncQueue.push({ idempotencyKey: idemKey, cloudRow });
+        pushQueue({ idempotencyKey: idemKey, cloudRow });
       }
       applyPendingTx(fam, pendingTx, editId);
       if (ty === 'in' && srcName === 'جمعية') savingsGam3eyaMove(fam, amountP, date);
@@ -7764,6 +7847,20 @@ document.addEventListener('click', async e => {
       } catch (e) { console.warn('[del-mark]', e); }
       try { await paidOblSet(fam, ck, null); } catch (_) {}
     }
+    {
+      // لو الحركة دي لسه في الطابور (اتعملت أوفلاين ولسه مرفوعتش): تتشال من الطابور خلاص،
+      // ومفيش داعي نبعت للسيرفر حاجة — كده مفيش صف بيتسجل وبعدين يتمسح.
+      const gx = fam.tx.find(t => t.id === d.del);
+      const qi = state.syncQueue.findIndex(q => q.cloudRow && (q.cloudRow.id === d.del || (gx && q.cloudRow.idempotency_key === gx.idempotencyKey)));
+      if (qi >= 0) {
+        const gone = state.syncQueue.splice(qi, 1)[0];
+        clearPendingFor(gone);
+        fam.tx = fam.tx.filter(t => t.id !== d.del);
+        saveCache(); render(false);
+        toast('اتمسحت الحركة', 'ok');
+        return;
+      }
+    }
     if (state.mode === 'cloud' && sb) { fam.tx = fam.tx.filter(t => t.id !== d.del); saveCache(); render(false); await cloudWriteThenSync({ table: 'transactions', op: 'update', payload: { deleted_at: new Date().toISOString() }, match: [['id', d.del]] }, 'اتمسحت على الموبايل وهتتمسح من السحابة لما النت يرجع'); }
     else { fam.tx = fam.tx.filter(t => t.id !== d.del); saveCache(); render(false); }
     toast(clearKeys.size ? 'اتمسحت الحركة، والبند رجع «مطلوب منك»' : 'اتمسحت الحركة', 'ok');
@@ -8044,7 +8141,8 @@ document.addEventListener('click', async e => {
     if (!row) return;
     const txId = await recordPaidExpense(fam, row.key, row.title, row.amountP, row.date, row.catId, row.subId, row.memId, row.catName);
     if (!txId) return;
-    const mark = { cycle: periodKeyOf(fam, row.date || today()), txId, title: row.title, amountP: row.amountP, catName: row.catName || null };
+    // العلامة بتتختم بالفترة اللي هو بيدفع فيها (اللي شايفها على الشاشة)
+    const mark = { cycle: lastCommitPeriodKey || periodKeyOf(fam, today()), txId, title: row.title, amountP: row.amountP, catName: row.catName || null };
     let nextTxt = '';
     if (row.key.indexOf('rec:') === 0) {
       // المتكرر لازم يتحرك للميعاد الجاي، وإلا يفضل «مستحق» ويتسجل مرتين
