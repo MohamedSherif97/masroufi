@@ -897,7 +897,7 @@ const ADMIN_WA = '201211464380';
 const SUB_PRICE_P = 5000;
 const SUB_TRIAL_DAYS = 14;
 // رقم الإصدار الظاهر في الإعدادات — بيتغير مع كل نشرة (قاعدة محمد: الإصدار لازم يبان في الشاشة)
-const APP_VERSION = 'v250';
+const APP_VERSION = 'v251';
 // تنبيهات الميزانية مقفولة مؤقتًا بقرار ٢٢ ديسمبر ٢٠٢٦: أرقامها مضخمة لحد ما مشكلة
 // الفترات تتظبط (كل التاريخ بيتحسب على إنه الشهر الحالي). الرجوع بسطر واحد: خليها true.
 const BUDGET_ALERTS = false;
@@ -3942,14 +3942,14 @@ let savingsPriceInFlight = false;
 // تلاقي رقم تعرضه بدل كارت فاضي لو أول طلب وقع، وأول ما الطلب ينجح بيتكتب فوقه.
 const PRICE_CACHE_KEY = 'masroufi_price_last_v1';
 function savingsPricePersist(p) {
-  try { if (p && p.fetchedAt && p.gold) localStorage.setItem(PRICE_CACHE_KEY, JSON.stringify(p)); } catch (_) {}
+  try { if (p && p.fetchedAt && (p.gold || p.eg)) localStorage.setItem(PRICE_CACHE_KEY, JSON.stringify(p)); } catch (_) {}
 }
 function savingsPriceRestore() {
   try {
     const raw = localStorage.getItem(PRICE_CACHE_KEY);
     if (!raw) return null;
     const p = JSON.parse(raw);
-    if (!p || !p.fetchedAt || !p.gold || !p.gold['21']) return null;
+    if (!p || !p.fetchedAt || !((p.gold && p.gold['21']) || p.eg)) return null;
     return p;
   } catch (_) { return null; }
 }
@@ -3960,15 +3960,38 @@ async function fetchSavingsPrice(force) {
   if (!force && savingsPriceAgeMs() < SAVINGS_PRICE_TTL_MS) return false;
   savingsPriceInFlight = true;
   try {
+    // ٣ محاولات سريعة بدل محاولتين بمهلة ٣٠ ث: الفتحة الأولى على نت ضعيف
+    // بتفشل أسرع وبتجرّب تاني على طول، بدل ما تعلن إن السعر مش متاح وهي لسه بتحاول.
     let d = null;
-    for (let attempt = 1; attempt <= 2; attempt++) {
+    for (let attempt = 1; attempt <= 3; attempt++) {
       try { d = await fetchGoldPriceJson(); break; }
       catch (e) {
         console.warn('[savings price] attempt ' + attempt, e);
-        if (attempt === 1) await new Promise(r => setTimeout(r, 1500));
+        if (attempt < 3) await new Promise(r => setTimeout(r, attempt === 1 ? 800 : 2000));
       }
     }
-    if (!d) throw new Error('مصدر السعر مش راد');
+    // السعر العالمي مش راد خالص؟ أسعار المحلات (iSagha) مصدر تاني مستقل،
+    // وبنكمّل بيها بدل ما أول فتحة على جهاز جديد تطلع بكارت فاضي.
+    if (!d) {
+      const egOnly = await fetchSaghaPrice().catch(e => { console.warn('[sagha fallback]', e); return null; });
+      if (!egOnly) throw new Error('مصدر السعر مش راد');
+      const shopOnly = {
+        source: 'iSagha — أسعار الصاغة في مصر', sourceUrl: SAGHA_URL,
+        quotedAt: egOnly.asOf || null, fetchedAt: Date.now(), manual: false,
+        gold: null, silver: null, btc: null,
+        eg: { gold: egOnly.gold, silver: egOnly.silver, asOf: egOnly.asOf, fetchedAt: Date.now(), source: 'iSagha', sourceUrl: SAGHA_URL }
+      };
+      state.savingsPrice = shopOnly;
+      savingsPricePersist(shopOnly);
+      saveCache(); render(false);
+      try {
+        const g24s = shopOnly.eg.gold && shopOnly.eg.gold['24'];
+        if (g24s && g24s.sell > 0) goldLogRecord(toPiasters(g24s.sell), { gold: shopOnly.eg.gold, silver: shopOnly.eg.silver });
+      } catch (_) {}
+      savingsPriceRetryLater();   // بنفضل نحاول نجيب السعر العالمي في الخلفية
+      try { savingsAlertCheck(activeFamily()); } catch (_) {}
+      return true;
+    }
     savingsPriceRetryReset();
     const prevPrice = savingsPrice();
     const next = {
@@ -8914,6 +8937,9 @@ function setupAuthListener() {
 
 function afterBoot() {
   __mark('after-boot');
+  // بنبدأ طلب السعر بدري مع فتح التطبيق، مش لما شاشة المدخرات تتفتح بس —
+  // عشان أول فتحة على جهاز جديد تلاقي السعر جاهز بدل ما تستناه.
+  try { fetchSavingsPrice(false); } catch (_) {}
   try { announceBudgetAlerts(); } catch (e) { console.error('[alerts]', e); }
   checkAllReminders();
   document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') { render(false); checkAllReminders(); savingsPriceTryOnVisible(); } });
