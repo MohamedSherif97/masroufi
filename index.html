@@ -800,6 +800,12 @@ function loadCache() {
       const p = JSON.parse(raw);
       if (p && Array.isArray(p.families)) state = { ...defaultLocalState(), ...p, online: navigator.onLine !== false };
     }
+    // آخر سعر ناجح محفوظ على الجهاز: يظهر على طول بدل ما الكارت يفضل فاضي
+    // لحد ما أول طلب ينجح. الأقدم من ساعتين بيتعامل معاه كسعر قديم زي ما كان.
+    try {
+      const pc = savingsPriceRestore();
+      if (pc && (!state.savingsPrice || !state.savingsPrice.fetchedAt || state.savingsPrice.fetchedAt < pc.fetchedAt)) state.savingsPrice = pc;
+    } catch (_) {}
     const th = localStorage.getItem(THEME_KEY);
     if (th === 'dark' || th === 'light') document.documentElement.setAttribute('data-theme', th);
   } catch (_) {}
@@ -833,6 +839,17 @@ function isNetworkError(err) {
 }
 function withNetTimeout(promise, ms) {
   return Promise.race([promise, new Promise((_, rej) => setTimeout(() => { const e = new Error('timeout'); e.name = 'TimeoutError'; rej(e); }, ms))]);
+}
+// نفس المهلة، بس بيلغي الطلب نفسه (AbortController) — الطلب المعلّق اللي فات مهلته
+// كان بيفضل ماسك مكانه ويبطّأ المحاولة اللي بعده على نت ضعيف.
+async function fetchWithTimeout(url, opts, ms) {
+  const ctrl = (typeof AbortController === 'function') ? new AbortController() : null;
+  const timer = setTimeout(() => { try { if (ctrl) ctrl.abort(); } catch (_) {} }, ms);
+  try {
+    const o = Object.assign({}, opts || {});
+    if (ctrl) o.signal = ctrl.signal;
+    return await fetch(url, o);
+  } finally { clearTimeout(timer); }
 }
 
 // خطأ مؤقت (شبكة/سيرفر مشغول) ولا خطأ دائم (صلاحيات/بيانات ناقصة)؟
@@ -880,7 +897,7 @@ const ADMIN_WA = '201211464380';
 const SUB_PRICE_P = 5000;
 const SUB_TRIAL_DAYS = 14;
 // رقم الإصدار الظاهر في الإعدادات — بيتغير مع كل نشرة (قاعدة محمد: الإصدار لازم يبان في الشاشة)
-const APP_VERSION = 'v249';
+const APP_VERSION = 'v250';
 // تنبيهات الميزانية مقفولة مؤقتًا بقرار ٢٢ ديسمبر ٢٠٢٦: أرقامها مضخمة لحد ما مشكلة
 // الفترات تتظبط (كل التاريخ بيتحسب على إنه الشهر الحالي). الرجوع بسطر واحد: خليها true.
 const BUDGET_ALERTS = false;
@@ -3876,7 +3893,7 @@ function saghaParse(html) {
   return out;
 }
 async function fetchSaghaPrice() {
-  const res = await withNetTimeout(fetch(SAGHA_URL + '?_=' + Date.now(), { cache: 'no-store' }), 15000);
+  const res = await fetchWithTimeout(SAGHA_URL + '?_=' + Date.now(), { cache: 'no-store' }, 12000);
   if (!res || !res.ok) throw new Error('HTTP ' + (res ? res.status : 'timeout'));
   const p = saghaParse(await res.text());
   const g21 = p.gold['21'];
@@ -3888,9 +3905,9 @@ async function fetchSaghaPrice() {
 // نداء واحد للفانكشن. أول نداء بعد سكون على السيرفر بيبقى بطيء، فبنستنى شوية ونجرّب تاني
 // قبل ما نعلن إن المصدر واقف — عشان فتحة واحدة على نت ضعيف ما تسيبش الشاشة من غير سعر.
 async function fetchGoldPriceJson() {
-  const res = await withNetTimeout(fetch(SUPABASE_URL + '/functions/v1/gold-price', {
+  const res = await fetchWithTimeout(SUPABASE_URL + '/functions/v1/gold-price', {
     headers: { apikey: SUPABASE_KEY, authorization: 'Bearer ' + SUPABASE_KEY }
-  }), 30000);
+  }, 15000);
   if (!res || !res.ok) throw new Error('HTTP ' + (res ? res.status : 'timeout'));
   const d = await res.json();
   const g21 = d && d.goldPerGram && d.goldPerGram['21'];
@@ -3899,13 +3916,15 @@ async function fetchGoldPriceJson() {
 }
 // لو القراءة فشلت، بنحاول تاني بعد ٥ و٢٠ و٦٠ ثانية — الأول كان بيستنى ١٠ دقايق
 // والفاتحة اللي فشلت تفضل فاضية لحد التحديث اليدوي (شكوى الشريك ٢٤ ديسمبر).
-const SAVINGS_PRICE_RETRY_MS = [5000, 20000, 60000];
+const SAVINGS_PRICE_RETRY_MS = [5000, 15000, 45000, 120000];
 let savingsPriceRetryTimer = null;
 let savingsPriceFailCount = 0;
 function savingsPriceRetryLater() {
   if (savingsPriceRetryTimer) return;
-  if (savingsPriceFailCount >= SAVINGS_PRICE_RETRY_MS.length) return;
-  const delay = SAVINGS_PRICE_RETRY_MS[savingsPriceFailCount];
+  // مفيش نت خالص؟ مش بنلف على الفاضي — أول ما النت يرجع أو الشاشة تظهر بنجرّب.
+  if (navigator.onLine === false) return;
+  const list = SAVINGS_PRICE_RETRY_MS;
+  const delay = savingsPriceFailCount < list.length ? list[savingsPriceFailCount] : list[list.length - 1];
   savingsPriceFailCount++;
   savingsPriceRetryTimer = setTimeout(() => { savingsPriceRetryTimer = null; fetchSavingsPrice(true); }, delay);
 }
@@ -3915,9 +3934,25 @@ function savingsPriceRetryReset() {
 }
 // رجوع التطبيق للمقدمة وفيه مفيش سعر خالص؟ بنحاول على طول، من غير ما نستنى المؤقت
 function savingsPriceTryOnVisible() {
-  if (document.visibilityState === 'visible' && !savingsPrice()) fetchSavingsPrice(true);
+  if (document.visibilityState !== 'visible') return;
+  if (!savingsPrice() || savingsPriceAgeMs() > SAVINGS_PRICE_TTL_MS) fetchSavingsPrice(true);
 }
 let savingsPriceInFlight = false;
+// آخر سعر ناجح بيتخزن لوحده على الجهاز (مع وقت قراءته) — عشان فتحة جديدة بكاش فاضي
+// تلاقي رقم تعرضه بدل كارت فاضي لو أول طلب وقع، وأول ما الطلب ينجح بيتكتب فوقه.
+const PRICE_CACHE_KEY = 'masroufi_price_last_v1';
+function savingsPricePersist(p) {
+  try { if (p && p.fetchedAt && p.gold) localStorage.setItem(PRICE_CACHE_KEY, JSON.stringify(p)); } catch (_) {}
+}
+function savingsPriceRestore() {
+  try {
+    const raw = localStorage.getItem(PRICE_CACHE_KEY);
+    if (!raw) return null;
+    const p = JSON.parse(raw);
+    if (!p || !p.fetchedAt || !p.gold || !p.gold['21']) return null;
+    return p;
+  } catch (_) { return null; }
+}
 async function fetchSavingsPrice(force) {
   __mark('price-start');
   if (!sb) return false;
@@ -3935,12 +3970,20 @@ async function fetchSavingsPrice(force) {
     }
     if (!d) throw new Error('مصدر السعر مش راد');
     savingsPriceRetryReset();
+    const prevPrice = savingsPrice();
     const next = {
       source: d.source || 'LivePriceofGold', sourceUrl: d.sourceUrl || '',
       quotedAt: d.quotedAt || null, fetchedAt: Date.now(), manual: false,
       gold: d.goldPerGram, silver: d.silverPerGram,
-      btc: d.btc || null, btcSource: d.btcSource || 'مركز تجارة السبائك (BTC)', btcSourceUrl: d.btcSourceUrl || ''
+      btc: d.btc || null, btcSource: d.btcSource || 'مركز تجارة السبائك (BTC)', btcSourceUrl: d.btcSourceUrl || '',
+      // آخر أسعار محلات معروفة تفضل معروضة لحد ما الجديدة توصل
+      eg: (prevPrice && prevPrice.eg) ? prevPrice.eg : null
     };
+    // السعر العالمي بيتعرض على طول. الأول كان بيستنى صفحة أسعار المحلات (٢٢٧ كيلو)
+    // والكارت يفضل فاضي لحد ما تخلص، ولو النت ضعيف ده اللي كان بيخلي السعر «مش بيحمّل».
+    state.savingsPrice = next;
+    savingsPricePersist(next);
+    saveCache(); render(false);
     // أسعار محلات مصر (iSagha): بيع وشرا لكل عيار + الفضة. لو وقعت، بنكمّل بالأسعار العالمية.
     try {
       const eg = await fetchSaghaPrice();
@@ -3951,6 +3994,7 @@ async function fetchSavingsPrice(force) {
       if (prevEg) next.eg = prevEg;
     }
     state.savingsPrice = next;
+    savingsPricePersist(next);
     // قراءة واحدة كل يوم لسعر المحل، من نفس الرقم اللي الكارت بيعرضه
     try {
       const g24 = next.eg && next.eg.gold && next.eg.gold['24'];
