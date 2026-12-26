@@ -235,6 +235,12 @@ header select{width:auto;max-width:230px;font-size:13px;padding:8px 12px;font-we
   border-radius:12px;width:44px;height:44px;display:grid;place-items:center;
   cursor:pointer;font-size:16px;flex:none;
 }
+#familyNoticeBtn{order:2;font-size:13px;width:auto;min-width:44px;padding:0 6px}
+#familyNoticeBtn[hidden]{display:none}
+.family-notice-row{padding:8px 0;border-bottom:1px solid var(--line);overflow-wrap:anywhere}
+.family-notice-row summary{cursor:pointer;font-weight:700}
+.family-notice-row button{display:block;margin:6px 0;text-align:right;white-space:normal}
+.family-notice-toast{border:0;font-family:inherit;max-width:calc(100vw - 28px);white-space:normal;cursor:pointer;overflow-wrap:anywhere}
 .sync-pill{
   display:inline-flex;align-items:center;gap:6px;font-size:11.5px;font-weight:700;
   padding:5px 11px;min-height:40px;border-radius:999px;background:var(--gs);color:var(--g);border:0;cursor:pointer;font-family:inherit;
@@ -405,7 +411,7 @@ nav button.has-alert .ndot{display:block;background:var(--r)}
 .tbl th,.tbl td{padding:9px 8px;border-bottom:1px solid var(--line);text-align:right}
 .tbl th{color:var(--mut);font-weight:700}
 @media print{
-  nav,#fab,.hdr-actions,#netBtn,.subtabs,.btn-sec,.btn-ok,.btn-no,.x{display:none!important}
+  nav,#fab,.hdr-actions,#netBtn,#familyNoticeBtn,.subtabs,.btn-sec,.btn-ok,.btn-no,.x{display:none!important}
 .x.sure{width:auto;min-width:52px;padding:0 8px;font-size:12px;font-weight:700;border-radius:8px}
   body{background:#fff;color:#000;padding:0}
   .card{box-shadow:none;border:1px solid #ddd}
@@ -423,6 +429,7 @@ nav button.has-alert .ndot{display:block;background:var(--r)}
       <button id="installBtn" class="install-btn" type="button" title="ثبّت التطبيق على الموبايل">⬇️ ثبّت التطبيق</button>
       <button id="themeBtn" class="icon-btn" type="button" title="تغيير الشكل (فاتح / غامق)" aria-label="تغيير الشكل">🌓</button>
     </div>
+    <button id="familyNoticeBtn" class="icon-btn" type="button" aria-label="إشعارات العيلة" title="إشعارات العيلة" hidden>🔔</button>
     <button id="netBtn" type="button" class="sync-pill">متصل</button>
   </header>
   <main id="view"></main>
@@ -873,7 +880,7 @@ const ADMIN_WA = '201211464380';
 const SUB_PRICE_P = 5000;
 const SUB_TRIAL_DAYS = 14;
 // رقم الإصدار الظاهر في الإعدادات — بيتغير مع كل نشرة (قاعدة محمد: الإصدار لازم يبان في الشاشة)
-const APP_VERSION = 'v247';
+const APP_VERSION = 'v248';
 // تنبيهات الميزانية مقفولة مؤقتًا بقرار ٢٢ ديسمبر ٢٠٢٦: أرقامها مضخمة لحد ما مشكلة
 // الفترات تتظبط (كل التاريخ بيتحسب على إنه الشهر الحالي). الرجوع بسطر واحد: خليها true.
 const BUDGET_ALERTS = false;
@@ -1145,6 +1152,7 @@ async function syncFromSupabaseInner() {
     try { await uploadLocalPaidMarks(state.cloudFamily); } catch (_) {}   // علامات «دفعته» القديمة بتترفع مرة واحدة
     try { await savingsTick(); } catch (_) {}
     subscribeRealtime(fid);
+    setTimeout(noticeConnect, 0);
     render(false);
     return true;
   } catch (e) {
@@ -1157,6 +1165,232 @@ function syncFailed(err) {
   render(false);
   return false;
 }
+
+// Family notifications are separate from app data, writes and the offline sync queue.
+const FN_PUBLIC_KEY = 'BIktgcycVNnRXLLXaDRtiaVDdCTVBkliXbQU9KaNDT3k2-SjRwgNRZ5HoQhP3V70cKhhC4rUhXtfa-_Gx16zjac'; // Supabase deployment: public application-server key only, never the private key.
+const FN_DEVICE_KEY = 'masroufi-notice-device-account';
+const FN_UUID = /^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/i;
+const FN_COLS = 'id,recipient_id,family_id,body,entries,created_at';
+// الإشعارات مقصورة على العيلات اللي في القايمة دي. فاضية معناها محدش. السيرفر هو المرجع الأخير.
+const FN_FAMILIES = ['4d399e80-56b8-4ae0-b387-292b8c8a1331'];
+function fnAllowed(fid) { return FN_FAMILIES.indexOf(String(fid || '').toLowerCase()) >= 0; }
+function fnOn() { return !!noticeContext(); }
+let fnContext = '', fnChannel = null, fnBatches = new Map(), fnPrefs = null, fnRead = new Set();
+let fnBusy = false, fnDevice = false, fnRevision=0, fnLanding = new URLSearchParams(location.search).get('family_notice');
+function noticeContext() {
+  const uid = state.cloudUser?.id, fid = state.cloudFamily?.id;
+  return state.mode === 'cloud' && sb && FN_UUID.test(uid || '') && FN_UUID.test(fid || '') && fnAllowed(fid) ? { uid, fid, key: uid + '/' + fid } : null;
+}
+function noticeRender() {
+  const c = noticeContext(), b = $('#familyNoticeBtn');
+  if (!b) return;
+  b.hidden = !c || fnContext !== c.key || !fnPrefs || pinRequired() || !state.authChecked;
+  if (b.hidden) { document.querySelectorAll('.family-notice-toast').forEach(el => el.remove()); return; }
+  const unread = [...fnBatches.keys()].filter(id => !fnRead.has(id)).length;
+  b.textContent = unread && fnPrefs.mode !== 'off' ? '🔔 ' + num(Math.min(unread, 99), 0) : '🔔';
+  const card = $('#familyNoticeCard');
+  if (card && !card.contains(document.activeElement) && !fnBusy) card.innerHTML = noticeCardContents();
+}
+function noticeCardContents() {
+  if (noticeContext()?.key!==fnContext || !fnPrefs) return '<h2>إشعارات العيلة</h2><p class="mut">هنجيب إعدادات الإشعارات لما النت يرجع.</p>';
+  const { mode, min_piasters } = fnPrefs;
+  const options = [['all','كل الحركات'],['above','فوق مبلغ'],['off','مقفولة']];
+  const rows = [...fnBatches.values()].sort((a,b) => b.created_at.localeCompare(a.created_at)).slice(0,12);
+  const supported = !!(FN_PUBLIC_KEY && 'Notification' in window && 'serviceWorker' in navigator && 'PushManager' in window);
+  let push = '';
+  if (mode !== 'off') {
+    push = supported && Notification.permission !== 'denied'
+      ? `<p class="mut">إشعار الموبايل ممكن يبيّن الاسم والمبلغ على شاشة القفل.</p>
+        <button type="button" class="btn-sec" id="familyNoticeDevice">${fnDevice ? 'اقفل إشعار الموبايل ده' : 'شغّل إشعار الموبايل ده'}</button>`
+      : `<p class="mut">${supported ? 'إشعار الموبايل مقفول من المتصفح. إشعارات جوه مصروفي لسه شغالة.' : 'إشعارات جوه مصروفي شغالة. إشعار الموبايل مش متاح هنا.'}</p>`;
+  }
+  return `<h2>إشعارات العيلة</h2><p class="mut">إشعارات من ١١ بالليل لـ ٧ الصبح بتوصلك مع بعض الصبح.</p>
+    <label for="familyNoticeMode">عايز يوصلك إيه؟</label>
+    <select id="familyNoticeMode">${options.map(([k,l]) => `<option value="${k}"${k===mode?' selected':''}>${l}</option>`).join('')}</select>
+    <div id="familyNoticeMinRow" ${mode==='above'?'':'hidden'} style="margin-top:6px"><label for="familyNoticeMin">المبلغ بالجنيه</label><input id="familyNoticeMin" inputmode="decimal" value="${min_piasters ? esc(String(min_piasters/100)) : ''}"></div>
+    <button type="button" class="btn-sec" id="familyNoticeSave" style="margin-top:6px">احفظ الإعداد</button>${push}
+    ${mode==='off'?'':`<h3>آخر الإشعارات</h3>${rows.length ? rows.map(r => `<details class="family-notice-row"><summary>${fnRead.has(r.id)?'':'• '}${esc(r.body)}</summary>
+      ${(r.entries || []).map((x,i) => x.date ? `<button type="button" class="btn-sec" data-family-notice="${esc(r.id)}" data-notice-index="${i}">${esc(x.detail)}</button>` : `<p class="mut">${esc(x.detail)}</p>`).join('')}</details>`).join('') : '<p class="mut">مفيش إشعارات لسه.</p>'}`}`;
+}
+function noticeRemember(c,id) {
+  fnRead.add(id);
+  try { localStorage.setItem('masroufi-notices-read:' + c.key, JSON.stringify([...fnRead].slice(-80))); } catch (_) {}
+}
+function noticeReset() {
+  if (fnChannel && sb) { try { void sb.removeChannel(fnChannel); } catch (_) {} }
+  fnContext=''; fnChannel=null; fnBatches=new Map(); fnPrefs=null; fnRead=new Set(); fnDevice=false; fnRevision++;
+  document.querySelectorAll('.family-notice-toast').forEach(el => el.remove());
+  noticeRender();
+}
+function noticeAdd(c,row,announce,renderNow=true) {
+  if (fnContext!==c.key || row?.recipient_id!==c.uid || row.family_id!==c.fid || !FN_UUID.test(row.id || '') || fnPrefs?.mode==='off') return;
+  const first = !fnBatches.has(row.id);
+  fnBatches.set(row.id,row);
+  if (fnBatches.size > 45) fnBatches.delete([...fnBatches.values()].sort((a,b)=>a.created_at.localeCompare(b.created_at))[0].id);
+  if (first && announce && !fnRead.has(row.id) && fnPrefs && !fnDevice && !pinRequired() && document.visibilityState==='visible') {
+    const button = document.createElement('button');
+    button.type='button'; button.className='toast ok family-notice-toast'; button.dataset.familyNotice=row.id;
+    button.textContent=row.body; document.body.append(button); setTimeout(() => button.remove(),6500);
+  }
+  if (renderNow) noticeRender();
+}
+async function noticeRefresh(c=noticeContext()) {
+  if (!c || fnContext!==c.key || !state.online) return;
+  const revision=fnRevision;
+  const [prefs, recent] = await Promise.all([
+    sb.rpc('masroufi_notice_prefs').maybeSingle(),
+    sb.from('family_notification_batches').select(FN_COLS).eq('recipient_id',c.uid).eq('family_id',c.fid).order('created_at',{ascending:false}).limit(35),
+  ]);
+  if (revision!==fnRevision || fnContext!==c.key || noticeContext()?.key!==c.key || prefs.error || recent.error || !prefs.data) return;
+  fnPrefs=prefs.data;
+  if (fnPrefs.mode==='off') { fnBatches.clear(); fnDevice=false; }
+  else (recent.data || []).forEach(row => noticeAdd(c,row,false,false));
+  noticeRender();
+  if (fnLanding && !pinRequired()) void noticeOpenLanding().catch(() => {});
+}
+function noticeConnect() {
+  const c=noticeContext();
+  if (!c) { if (fnContext) noticeReset(); return; }
+  if (fnContext!==c.key) {
+    noticeReset(); fnContext=c.key;
+    try { fnRead=new Set(JSON.parse(localStorage.getItem('masroufi-notices-read:' + c.key) || '[]')); } catch (_) {}
+    if (state.online) {
+      fnChannel=sb.channel('masroufi-notice-' + c.uid).on('postgres_changes',
+        {event:'INSERT',schema:'public',table:'family_notification_batches',filter:'recipient_id=eq.' + c.uid},
+        ({new:row}) => noticeAdd(c,row,true)).subscribe(status => { if (status==='SUBSCRIBED') void noticeRefresh(c).catch(() => {}); });
+    }
+    void noticeCheckDevice(c).catch(() => {});
+  } else if (!fnChannel && state.online) { noticeReset(); return noticeConnect(); }
+  if (!fnPrefs) void noticeRefresh(c).catch(() => {});
+  if (fnLanding && !pinRequired()) void noticeOpenLanding().catch(() => {});
+}
+function noticeDeviceOwner() { try { return localStorage.getItem(FN_DEVICE_KEY); } catch (_) { return null; } }
+async function noticeWorker() {
+  if (!('serviceWorker' in navigator)) return null;
+  return await navigator.serviceWorker.getRegistration(location.href);
+}
+async function noticeWorkerOwner(reg,uid) {
+  if (!reg?.active) return false;
+  const channel = new MessageChannel();
+  const answer = new Promise(resolve => {
+    const timer=setTimeout(() => { channel.port1.close(); resolve(false); },1000);
+    channel.port1.onmessage=e => { clearTimeout(timer); channel.port1.close(); resolve(e.data===true); };
+  });
+  reg.active.postMessage({type:'MASROUFI_NOTICE_OWNER',uid},[channel.port2]);
+  return answer;
+}
+async function noticeCheckDevice(c) {
+  const owner=noticeDeviceOwner();
+  if (owner && owner!==c.uid) { await noticeDisableLocal(false); return; }
+  const reg = await noticeWorker();
+  if (noticeContext()?.key!==c.key || fnContext!==c.key) return;
+  fnDevice=!!(owner===c.uid && window.Notification?.permission==='granted' && await reg?.pushManager?.getSubscription());
+  noticeRender();
+}
+async function noticeDisableLocal(removeRemote) {
+  try { localStorage.removeItem(FN_DEVICE_KEY); } catch (_) {}
+  fnDevice=false;
+  const reg=await noticeWorker();
+  if (!reg) return;
+  const clearing=noticeWorkerOwner(reg,null);
+  const sub=await reg.pushManager?.getSubscription();
+  if (sub) {
+    const remote=removeRemote && state.online && noticeContext() ? sb.rpc('masroufi_notice_remove_device',{p_endpoint:sub.endpoint}) : null;
+    await Promise.allSettled([sub.unsubscribe(),remote,clearing]);
+  } else await clearing;
+}
+async function noticeBeforeLogout() {
+  // Local gate and subscription are cleared even offline. Do not wait on a server request before logout.
+  noticeReset();
+  if (!noticeDeviceOwner()) return;
+  await Promise.race([noticeDisableLocal(false).catch(() => {}),new Promise(resolve=>setTimeout(resolve,1100))]);
+}
+async function noticeToggleDevice() {
+  const c=noticeContext();
+  if (!c || fnBusy || !FN_PUBLIC_KEY || !state.online || fnPrefs?.mode==='off') { toast('شغّل النت عشان تغيّر الإشعارات', 'err'); return; }
+  fnBusy=true;
+  try {
+    if (fnDevice) { await noticeDisableLocal(true); toast('إشعار الموبايل ده اتقفل', 'ok'); return; }
+    if (window.Notification?.permission==='denied') return;
+    // Ask directly on this button press, never during startup or in response to a failed permission.
+    const permission=Notification.permission==='granted' ? 'granted' : await Notification.requestPermission();
+    if (permission!=='granted') { toast('إشعارات جوه مصروفي لسه شغالة', 'ok'); return; }
+    if (noticeContext()?.key!==c.key) return;
+    const reg=await noticeWorker();
+    if (!reg?.active || !reg.pushManager) throw Error('push not available');
+    if (noticeDeviceOwner()!==c.uid) { const old=await reg.pushManager.getSubscription(); if (old) await old.unsubscribe(); }
+    const raw=FN_PUBLIC_KEY.replace(/-/g,'+').replace(/_/g,'/');
+    const key=Uint8Array.from(atob(raw.padEnd(Math.ceil(raw.length/4)*4,'=')),x=>x.charCodeAt(0));
+    const sub=await reg.pushManager.subscribe({userVisibleOnly:true,applicationServerKey:key});
+    const s=sub.toJSON();
+    if (noticeContext()?.key!==c.key) { await sub.unsubscribe(); return; }
+    if (!(await noticeWorkerOwner(reg,c.uid))) { await sub.unsubscribe(); throw Error('worker not ready'); }
+    localStorage.setItem(FN_DEVICE_KEY,c.uid);
+    const {error}=await sb.rpc('masroufi_notice_device',{p_endpoint:s.endpoint,p_p256dh:s.keys.p256dh,p_auth:s.keys.auth});
+    if (error || noticeContext()?.key!==c.key) { await noticeDisableLocal(true); throw Error('registration unavailable'); }
+    fnDevice=true; toast('إشعار الموبايل ده اشتغل', 'ok');
+  } catch (_) { toast('مقدرناش نغيّر إشعار الموبايل. جرّب تاني.', 'err'); }
+  finally { fnBusy=false; if ($('#familyNoticeCard')) $('#familyNoticeCard').innerHTML=noticeCardContents(); noticeRender(); }
+}
+async function noticeSavePrefs() {
+  const c=noticeContext(), mode=$('#familyNoticeMode')?.value;
+  if (!c || fnBusy || !['all','above','off'].includes(mode)) return;
+  if (!state.online) { toast('شغّل النت عشان تحفظ إعداد الإشعارات', 'err'); return; }
+  const thresholdText = arToLatinDigits($('#familyNoticeMin')?.value || '').trim().replace(/٫/g,'.').replace(/[٬,]/g,'');
+  const threshold=mode==='above' && /^\d{1,10}(?:\.\d{1,2})?$/.test(thresholdText) ? Math.round(Number(thresholdText)*100) : 0;
+  if (mode==='above' && !(threshold>0)) { toast('اكتب مبلغ أكبر من صفر', 'err'); return; }
+  fnBusy=true; fnRevision++;
+  try {
+    const {error}=await sb.rpc('masroufi_notice_set_prefs',{p_mode:mode,p_min:threshold});
+    if (error) throw error;
+    if (noticeContext()?.key!==c.key) return;
+    fnRevision++;
+    fnPrefs={mode,min_piasters:threshold};
+    if (mode==='off') { fnBatches.clear(); void noticeDisableLocal(false).catch(() => {}); }
+    else void noticeRefresh(c).catch(() => {});
+    toast('إعداد الإشعارات اتحفظ', 'ok');
+    if ($('#familyNoticeCard')) $('#familyNoticeCard').innerHTML=noticeCardContents();
+  } catch (_) { toast('الإعداد متحفظش. جرّب تاني.', 'err'); }
+  finally { fnBusy=false; noticeRender(); }
+}
+async function noticeOpenLanding() {
+  const id=fnLanding, c=noticeContext();
+  if (!c || !FN_UUID.test(id || '') || pinRequired() || !state.authChecked) return;
+  if (!state.online && !fnBatches.has(id)) return;
+  fnLanding=null;
+  try {
+    let row=fnBatches.get(id);
+    if (!row) {
+      const r=await sb.from('family_notification_batches').select(FN_COLS).eq('id',id).eq('family_id',c.fid).eq('recipient_id',c.uid).maybeSingle();
+      if (r.error) { fnLanding=id; return; }
+      row=r.data; if (row) noticeAdd(c,row,false);
+    }
+    if (noticeContext()?.key!==c.key || pinRequired()) { fnLanding=id; return; }
+    if (row) noticeOpen(id,0);
+    else toast('الإشعار ده مش متاح للحساب ده', 'err');
+    const u=new URL(location.href); u.searchParams.delete('family_notice'); history.replaceState(history.state,'',u);
+  } catch (_) { fnLanding=id; }
+}
+function noticeOpen(id,index) {
+  const c=noticeContext(), row=fnBatches.get(id), entry=row?.entries?.[index];
+  if (!c || fnContext!==c.key || row?.family_id!==c.fid || fnPrefs?.mode==='off' || pinRequired() || !entry?.date) return;
+  const fam=activeFamily(), ps=periods(fam);
+  const transaction=fam.tx.find(t=>t.id===entry.tx_id) || {date:entry.date,ts:Date.parse(entry.tx_created_at)||0};
+  const match=ps.findIndex(p=>txInPeriod(transaction,p));
+  pi=match<0 ? ps.findIndex(p=>entry.date>=p.f) : match;
+  if (pi<0) pi=Math.max(0,ps.length-1);
+  noticeRemember(c,id);
+  filters={q:'',type:'all',mem:'all',cat:'all',sort:'newest',from:'',to:'',min:'',max:''};
+  document.querySelectorAll('.family-notice-toast').forEach(el=>el.remove());
+  tab='log'; render(false); scrollTo(0,0);
+}
+window.addEventListener('online', () => { queueMicrotask(noticeConnect); void noticeRefresh().catch(() => {}); });
+document.addEventListener('visibilitychange', () => { if (document.visibilityState==='visible') { noticeConnect(); void noticeRefresh().catch(() => {}); } });
+window.addEventListener('storage', e => { if (e.key===FN_DEVICE_KEY && noticeContext()) void noticeCheckDevice(noticeContext()).catch(() => {}); });
+navigator.serviceWorker?.addEventListener('message', e => {
+  if (e.data?.type!=='MASROUFI_NOTICE_CLICK' || !FN_UUID.test(e.data.id || '')) return;
+  fnLanding=e.data.id; void noticeOpenLanding().catch(() => {});
+});
 
 let rtTimer = null, rtInFlight = false, rtPending = false;
 // أي حدث realtime بيجمع نفسه 800ms، ومش بنعمل سحب جديد لو فيه سحب شغال
@@ -2351,7 +2585,7 @@ async function removePaidExpense(fam, txId, expectedP) {
     if (expectedP && Number(row.amount_piasters) !== Number(expectedP))
       return { ok: false, reason: 'edited', amountP: Number(row.amount_piasters) };   // اتعدل بإيد — منلمسوش
     // السيرفر في وضع قراءة بس بيرجع 200 وبدون صفوف، فبنعتبر المسح ناجح بس لو الصف رجع فعلاً
-    const u = await sb.from('transactions').update({ deleted_at: new Date().toISOString() }).eq('id', txId).eq('family_id', fam.id).is('deleted_at', null).select('id');
+    const u = await sb.from('transactions').update({ deleted_at: new Date().toISOString(), ...(fnOn() && state.cloudUser?.id ? {updated_by:state.cloudUser.id} : {}) }).eq('id', txId).eq('family_id', fam.id).is('deleted_at', null).select('id');
     if (u && u.error) return { ok: false, reason: 'error', message: u.error.message || '' };
     if (!u || !Array.isArray(u.data) || !u.data.length) return { ok: false, reason: 'blocked' };
     await syncFromSupabase();
@@ -5196,6 +5430,7 @@ function vMore(fam, p, P, items) {
   const owner = isOwner(), activeCats = fam.cats.filter(c => !c.archived);
   const bkTx = (fam.tx || []).filter(t => !t.deletedAt);
   const pc = pinCfg();
+  if (noticeContext()) h += `<section class="card" id="familyNoticeCard">${noticeCardContents()}</section>`;
   h += `<div class="card"><h2>🔒 قفل التطبيق</h2>
     <div class="mut">${pc ? 'مقفول برقم سري — بيتطلب كل ما تفتح التطبيق.' : 'مفيش قفل. حدّد رقم من 4 لـ6 أرقام عشان محدش يفتح التطبيق غيرك.'}</div>
     <div class="add" style="margin-top:8px"><input id="pinNewInp" type="password" inputmode="numeric" maxlength="6" autocomplete="off" placeholder="${pc ? 'رقم جديد (4–6 أرقام)' : 'الرقم السري (4–6 أرقام)'}"><input id="pinConfirmInp" type="password" inputmode="numeric" maxlength="6" autocomplete="off" placeholder="كرّر الرقم"><button type="button" id="pinSaveBtn">${pc ? 'غيّر' : 'حفظ'}</button></div>
@@ -5318,7 +5553,7 @@ window.addEventListener('popstate', routeRestore);
 
 function render(preserveInput) {
   __mark('render');
-  try { renderInner(preserveInput); if (state.isAdmin) fillAdminCard(); markVoiceGaps(); }
+  try { renderInner(preserveInput); noticeRender(); if (state.isAdmin) fillAdminCard(); markVoiceGaps(); }
   catch (e) {
     // أي خطأ في رسم شاشة مينفعش يخلّي التطبيق واقف على "لحظة…"
     console.error('[render]', e);
@@ -7322,11 +7557,11 @@ async function saveTx() {
       // تعديل لصف لسه مرفوعش: بنعدّل اللي مستني في الطابور ونحتفظ بمفتاحه الأصلي
       const qi = editId ? state.syncQueue.find(q => q.cloudRow && (q.cloudRow.id === editId || (q.cloudRow.idempotency_key && q.cloudRow.idempotency_key === editId))) : null;
       if (qi) {
-        qi.cloudRow = Object.assign({}, qi.cloudRow, cloudRow, { id: editId, idempotency_key: qi.cloudRow.idempotency_key || qi.idempotencyKey });
+        qi.cloudRow = Object.assign({}, qi.cloudRow, cloudRow, { id: editId, idempotency_key: qi.cloudRow.idempotency_key || qi.idempotencyKey }, fnOn() ? { created_by: qi.cloudRow.created_by } : {});
       } else if (editId) {
         // تعديل لصف موجود على السيرفر: update بالمعرّف. الـupsert هنا بيدخل فرع insert ويرمي duplicate key
         const row = Object.assign({}, cloudRow);
-        delete row.id; delete row.idempotency_key;
+        delete row.id; delete row.idempotency_key; if (fnOn()) delete row.created_by;
         pushQueue({ table: 'transactions', op: 'update', payload: row, match: [['id', editId], ['family_id', fam.id]] });
       } else {
         pushQueue({ idempotencyKey: idemKey, cloudRow });
@@ -7354,7 +7589,7 @@ async function saveTx() {
         // الـupsert على (family_id,idempotency_key) بمفتاح جديد كان بيدخل فرع insert
         // بمعرّف موجود ويرمي duplicate key value violates unique constraint "transactions_pkey"
         const row = Object.assign({}, cloudRow);
-        delete row.id; delete row.idempotency_key;
+        delete row.id; delete row.idempotency_key; if (fnOn()) delete row.created_by;
         // .select('id') عشان نعرف الصف اتغير فعلًا — في وضع قراءة بس بيرجع 200 من غير صفوف
         const r = await withNetTimeout(sb.from('transactions').update(row).eq('id', editId).eq('family_id', fam.id).select('id'), 15000);
         upErr = (r && r.error) || ((!r || !Array.isArray(r.data) || !r.data.length) ? { code: 'NO_ROWS', message: roMsg() } : null);
@@ -7419,6 +7654,7 @@ function toast(msg, kind) {
 
 document.addEventListener('change', e => {
   if (!e.target) return;
+  if (e.target.id === 'familyNoticeMode' && $('#familyNoticeMinRow')) $('#familyNoticeMinRow').hidden=e.target.value!=='above';
   if (e.target.id === 'm-side') setTy(e.target.value === 'sell' ? 'in' : 'out');
   if (e.target.id === 'm-metal') {
     const silver = e.target.value === 'silver';
@@ -7441,7 +7677,15 @@ document.addEventListener('click', async e => {
   const d = b.dataset, fam = activeFamily();
   // وضع القراءة بس: بنمنع الكتابة قبل ما تحصل، والرسالة بتقول السبب
   if (readOnlyNow() && isWriteAction(b, d)) { toast(roMsg(), 'err'); return; }
-  if (d.t === 'sav') { tab = 'plan'; planSub = 'savings'; render(false); scrollTo(0, 0); savingsOpen(); }
+  if (b.id==='familyNoticeBtn') {
+    document.querySelectorAll('.family-notice-toast').forEach(el=>el.remove());
+    tab='more'; moreSub='set'; render(false); $('#familyNoticeCard')?.scrollIntoView({block:'start'});
+    void noticeRefresh().catch(() => {});
+  }
+  else if (b.id==='familyNoticeSave') await noticeSavePrefs();
+  else if (b.id==='familyNoticeDevice') await noticeToggleDevice();
+  else if (d.familyNotice) noticeOpen(d.familyNotice,Number(d.noticeIndex)||0);
+  else if (d.t === 'sav') { tab = 'plan'; planSub = 'savings'; render(false); scrollTo(0, 0); savingsOpen(); }
   else if (b.id === 'bankMsgBtn') { bankMsgOpen(); }
   else if (b.id === 'bankMsgNo') { bankMsgReset(); }
   else if (b.id === 'bankMsgGo') { bankMsgRead(); }
@@ -7590,7 +7834,7 @@ document.addEventListener('click', async e => {
     const msg = 'أهلاً محمد، أنا ' + ((u && u.name) || '') + (f && f.name ? ' — عائلة: ' + f.name : '') + ' — محتاج مساعدة في مصروفي.';
     window.open('https://wa.me/201211464380?text=' + encodeURIComponent(msg), '_blank');
   }
-  else if (b.id === 'logoutBtn' || b.id === 'logoutTopBtn') { if (sb) await sb.auth.signOut(); state.cloudUser = null; state.cloudFamily = null; state.loggedOut = true; setupMode = 'choose'; authMode = 'login'; saveCache(); render(false); }
+  else if (b.id === 'logoutBtn' || b.id === 'logoutTopBtn') { await noticeBeforeLogout(); if (sb) await sb.auth.signOut(); state.cloudUser = null; state.cloudFamily = null; state.loggedOut = true; setupMode = 'choose'; authMode = 'login'; saveCache(); render(false); }
   else if (d.subreqWa || b.id === 'subreqWaBtn') {
     window.open(subReqWaLink(), '_blank');
   }
@@ -7814,7 +8058,7 @@ document.addEventListener('click', async e => {
     const tries = Number(sessionStorage.getItem('masroufi_pin_tries') || '0');
     if (tries >= 5) { if (err) err.textContent = 'جرّبت كتير — اقفل الصفحة وافتحها تاني.'; return; }
     const ok = cfg && v && (await pinHash(v, cfg.salt)) === cfg.hash;
-    if (ok) { pinSession = true; sessionStorage.removeItem('masroufi_pin_tries'); render(false); return; }
+    if (ok) { pinSession = true; sessionStorage.removeItem('masroufi_pin_tries'); render(false); noticeConnect(); return; }
     sessionStorage.setItem('masroufi_pin_tries', String(tries + 1));
     if (err) err.textContent = 'الرقم غلط' + (tries + 1 >= 5 ? ' — جرّبت 5 مرات، اقفل الصفحة وافتحها تاني.' : '.');
     if (inp) inp.value = '';
@@ -7825,6 +8069,7 @@ document.addEventListener('click', async e => {
     const wrap = $('#pinForgotWrap'); if (wrap) wrap.hidden = false;
   }
   else if (b.id === 'pinRecoverBtn') {
+    await noticeBeforeLogout();
     if (sb) await sb.auth.signOut();
     pinClear(); state.cloudUser = null; state.cloudFamily = null; setupMode = 'choose'; authMode = 'login';
     saveCache(); render(false); toast('اتشال القفل — ادخل بحسابك تاني', 'ok');
@@ -7886,7 +8131,7 @@ document.addEventListener('click', async e => {
         return;
       }
     }
-    if (state.mode === 'cloud' && sb) { fam.tx = fam.tx.filter(t => t.id !== d.del); saveCache(); render(false); await cloudWriteThenSync({ table: 'transactions', op: 'update', payload: { deleted_at: new Date().toISOString() }, match: [['id', d.del]] }, 'اتمسحت على الموبايل وهتتمسح من السحابة لما النت يرجع'); }
+    if (state.mode === 'cloud' && sb) { fam.tx = fam.tx.filter(t => t.id !== d.del); saveCache(); render(false); await cloudWriteThenSync({ table: 'transactions', op: 'update', payload: { deleted_at: new Date().toISOString(), ...(fnOn() && state.cloudUser?.id ? {updated_by:state.cloudUser.id} : {}) }, match: [['id', d.del]] }, 'اتمسحت على الموبايل وهتتمسح من السحابة لما النت يرجع'); }
     else { fam.tx = fam.tx.filter(t => t.id !== d.del); saveCache(); render(false); }
     toast(clearKeys.size ? 'اتمسحت الحركة، والبند رجع «مطلوب منك»' : 'اتمسحت الحركة', 'ok');
   }
@@ -8056,6 +8301,7 @@ document.addEventListener('click', async e => {
     try {
       const { data, error } = await sb.functions.invoke('delete-account', { body: { confirm: 'DELETE' } });
       if (error || !data || !data.ok) throw new Error((data && data.error) || (error && error.message) || 'failed');
+      await noticeBeforeLogout();
       try { await sb.auth.signOut(); } catch (_) {}
       state.cloudUser = null; state.cloudFamily = null; state.delAcct = false;
       try { localStorage.removeItem(STORAGE_KEY); } catch (_) {}
@@ -8320,7 +8566,7 @@ document.addEventListener('click', async e => {
       fam.tx = fam.tx.filter(t => t.id !== paidTxId);
       saveCache();
       if (state.mode === 'cloud' && sb) {
-        await cloudWriteThenSync({ table: 'transactions', op: 'update', payload: { deleted_at: new Date().toISOString() }, match: [['id', paidTxId]] }, 'مصروف الزكاة هيتمسح من السحابة لما النت يرجع');
+        await cloudWriteThenSync({ table: 'transactions', op: 'update', payload: { deleted_at: new Date().toISOString(), ...(state.cloudUser?.id ? {updated_by:state.cloudUser.id} : {}) }, match: [['id', paidTxId]] }, 'مصروف الزكاة هيتمسح من السحابة لما النت يرجع');
       }
       render(false);
       toast('اتلغت — الزكاة رجعت لحالتها قبل الدفع، ومصروف الزكاة اتمسح', 'ok');
@@ -8599,6 +8845,7 @@ function setupAuthListener() {
         // الخروج الحقيقي بيتعامل معاه من زرار تسجيل الخروج.
         // لو الإشارة جاية والنت واقف، دي مش خروج — بنسيب البيانات زي ما هي.
         if (!state.online) return;
+        setTimeout(() => { void noticeBeforeLogout().catch(() => {}); },0);
         const famKept = state.cloudFamily;
         // قاعدة: صورة العيلة على الموبايل مابتتمسحش من إشارة جلسة.
         // لو الجلسة خلصت والبيانات موجودة، بنسيبها زي ما هي وبنعلّم بس إن محتاج دخول تاني.

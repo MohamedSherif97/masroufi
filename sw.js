@@ -144,3 +144,66 @@ self.addEventListener('fetch', event => {
  );
 });
 
+
+// Separate from the offline shell cache. A device must opt in for the signed-in account.
+const NOTICE_UUID = /^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/i;
+async function noticeOwner(write,uid) {
+ const db=await new Promise((resolve,reject)=>{
+  const r=indexedDB.open('masroufi-notice-device',1);
+  r.onupgradeneeded=()=>r.result.createObjectStore('prefs');
+  r.onsuccess=()=>resolve(r.result); r.onerror=()=>reject(r.error);
+ });
+ try {
+  return await new Promise((resolve,reject)=>{
+   const tx=db.transaction('prefs',write?'readwrite':'readonly');
+   const s=tx.objectStore('prefs');
+   const r=write ? (uid ? s.put(uid,'owner') : s.delete('owner')) : s.get('owner');
+   tx.oncomplete=()=>resolve(write ? true : r.result || null);
+   tx.onerror=tx.onabort=()=>reject(tx.error);
+  });
+ } finally { db.close(); }
+}
+self.addEventListener('message',event=>{
+ const m=event.data;
+ if (m?.type!=='MASROUFI_NOTICE_OWNER' || !event.ports[0] || (m.uid!==null && !NOTICE_UUID.test(m.uid || ''))) return;
+ if (event.source?.type!=='window' || !event.source.url.startsWith(self.registration.scope)) return;
+ event.waitUntil((async()=>{
+  try {
+   await noticeOwner(true,m.uid);
+   if (!m.uid) (await self.registration.getNotifications()).filter(n=>n.tag.startsWith('masroufi-family-')).forEach(n=>n.close());
+   event.ports[0].postMessage(true);
+  } catch (_) { event.ports[0].postMessage(false); }
+ })());
+});
+self.addEventListener('push',event=>{
+ event.waitUntil((async()=>{
+  try {
+   const m=event.data?.json();
+   if (!NOTICE_UUID.test(m?.id || '') || !NOTICE_UUID.test(m?.uid || '') || typeof m?.body!=='string') return;
+   if (await noticeOwner(false)!==m.uid) return;
+   await self.registration.showNotification('مصروفي · إشعارات العيلة',{
+    body:m.body.slice(0,240), dir:'rtl', lang:'ar', icon:'./icon-192.png',
+    tag:'masroufi-family-'+m.id, renotify:false, data:{id:m.id,uid:m.uid}
+   });
+  } catch (_) { /* Malformed payload or device permission changed. */ }
+ })());
+});
+self.addEventListener('notificationclick',event=>{
+ if (!event.notification.tag.startsWith('masroufi-family-')) return;
+ event.notification.close();
+ event.waitUntil((async()=>{
+  const data=event.notification.data;
+  if (!NOTICE_UUID.test(data?.id || '') || !NOTICE_UUID.test(data?.uid || '') || await noticeOwner(false)!==data.uid) return;
+  const target=new URL('index.html',self.registration.scope);
+  target.searchParams.set('family_notice',data.id);
+  const apps=(await self.clients.matchAll({type:'window'})).filter(client=>{
+   const u=new URL(client.url); return u.origin===target.origin &&
+      (u.pathname===target.pathname || u.pathname===new URL('.',target).pathname);
+  });
+  const app=apps.find(c=>c.focused) || apps[0];
+  if (app) {
+   await app.focus();
+   app.postMessage({type:'MASROUFI_NOTICE_CLICK',id:data.id});
+  } else await self.clients.openWindow(target.href);
+ })());
+});
