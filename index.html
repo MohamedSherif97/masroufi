@@ -880,7 +880,7 @@ const ADMIN_WA = '201211464380';
 const SUB_PRICE_P = 5000;
 const SUB_TRIAL_DAYS = 14;
 // رقم الإصدار الظاهر في الإعدادات — بيتغير مع كل نشرة (قاعدة محمد: الإصدار لازم يبان في الشاشة)
-const APP_VERSION = 'v248';
+const APP_VERSION = 'v249';
 // تنبيهات الميزانية مقفولة مؤقتًا بقرار ٢٢ ديسمبر ٢٠٢٦: أرقامها مضخمة لحد ما مشكلة
 // الفترات تتظبط (كل التاريخ بيتحسب على إنه الشهر الحالي). الرجوع بسطر واحد: خليها true.
 const BUDGET_ALERTS = false;
@@ -5585,7 +5585,8 @@ function renderInner(preserveInput) {
   }
   // لو فيه عيلة محفوظة على الموبايل، البيانات موجودة — مش معنى إن الجلسة مش موجودة إن مفيش بيانات.
   // (ده كان بيطلّع شاشة «لسه مفيش بيانات محفوظة» لواحد عنده شهور بيانات.)
-  if (state.mode === 'cloud' && !state.cloudUser && !state.loggedOut && activeFamily && activeFamily()) {
+  // Fresh visitor: no cloud session and no cached cloud family yet — this is the login screen, not a lost session.
+  if (state.mode === 'cloud' && !state.cloudUser && !state.loggedOut && state.cloudFamily && state.cloudFamily.id) {
     state.cloudUser = { id: null, email: '', user_metadata: { full_name: ownerNameOf(activeFamily()) } };
     state.sessionLost = true;
   }
@@ -8897,8 +8898,10 @@ function ownerNameOf(fam) {
 
     // صورة العيلة ممكن تكون في cloudFamily أو في families (نسخة محفوظة قديمة شالت cloudFamily).
     // لو فيه أي واحدة منهم، البيانات موجودة واللي فاضل بس إننا نعرضها.
-    const cachedFamily = (state.cloudFamily && state.cloudFamily.id) ? state.cloudFamily
-      : ((Array.isArray(state.families) && state.families[0] && state.families[0].id) ? state.families[0] : null);
+    // العيلة الافتراضية المحلية (fam_local) مش «صورة محفوظة» — الزائر الجديد لازم يشوف شاشة الدخول.
+    const isCachedFam = f => !!(f && f.id && f.id !== 'fam_local');
+    const cachedFamily = isCachedFam(state.cloudFamily) ? state.cloudFamily
+      : ((Array.isArray(state.families) && isCachedFam(state.families[0])) ? state.families[0] : null);
     const cachedUser = state.cloudUser || null;
 
     // 1) فيه صورة محفوظة؟ اعرضها فورًا.
