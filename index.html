@@ -346,6 +346,13 @@ h2{font-size:15px;margin:0 0 12px;font-weight:800;display:flex;align-items:cente
 .x{background:none;border:0;color:var(--mut);font-size:16px;padding:6px 8px;cursor:pointer;border-radius:8px;font-family:inherit;min-width:44px;min-height:44px;display:inline-flex;align-items:center;justify-content:center}
 .x:hover{background:var(--bg);color:var(--tx)}
 .x.danger{color:var(--r);font-weight:700;font-size:12.5px}
+/* زرار حذف الحركة: أيقونة سلة + كلمة «حذف» على خلفية حمرا فاتحة، وأول دوسة بتخليه «متأكد؟» أحمر
+   (نفس منطق الحذف القديم: دوسة تأكيد وبعد ٣.٥ ثانية بيرجع زي ما كان). */
+.delbtn{display:inline-flex;align-items:center;justify-content:center;min-width:auto;min-height:38px;padding:4px 9px;border:1px solid var(--line);border-radius:10px;background:var(--rs);color:var(--r);font-size:11.5px;font-weight:800;line-height:1.1;white-space:nowrap}
+.delbtn:hover{background:var(--rs);color:var(--r);filter:brightness(.96)}
+.delbtn.sure{background:var(--r);border-color:var(--r);color:#fff;font-size:12px;padding:4px 11px}
+.tx-edit{min-width:36px;min-height:38px}
+.tx-src{display:inline-flex;align-items:center;gap:4px;font-size:11.5px;font-weight:700;color:var(--mut);background:var(--bg);border:1px solid var(--line);border-radius:10px;padding:5px 9px;min-height:40px;white-space:nowrap}
 nav{position:fixed;inset:auto 0 0 0;background:var(--card);border-top:1px solid var(--line);display:flex;justify-content:space-around;align-items:center;padding:8px 8px calc(8px + env(safe-area-inset-bottom,0px));z-index:15}
 nav button{background:none;border:0;color:var(--mut);font:inherit;font-size:10.5px;display:flex;flex-direction:column;align-items:center;gap:1px;cursor:pointer;flex:1;min-width:0;min-height:44px;justify-content:center;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 nav button b{font-size:15px;line-height:1.1}
@@ -3016,9 +3023,9 @@ function vLog(fam, items) {
           <div class="txl2">${t.mem ? esc(t.mem) + ' · ' : ''}${dl(t.date)}${closedTag ? ' · ' + closedTag : ''}${t.note ? ' · ' + esc(t.note) : ''}${syncTag ? ' · ' + syncTag : ''}</div>
           ${diffTag}
         </div>
-        ${isLoan ? '<div class="tx-actions"><span class="badge pend">سلف</span></div>' : `<div class="tx-actions">
-          <button type="button" class="x" data-edit="${esc(t.id)}" title="تعديل">✏️</button>
-          <button type="button" class="x" data-del="${esc(t.id)}" title="مسح">✕</button>
+        ${isLoan ? '<div class="tx-actions"><span class="tx-src" title="حركة من دفتر الديون — بتتعدل أو بتتمسح من هناك">من دفتر الديون</span></div>' : `<div class="tx-actions">
+          <button type="button" class="x tx-edit" data-edit="${esc(t.id)}" title="تعديل الحركة" aria-label="تعديل الحركة">✏️</button>
+          <button type="button" class="x delbtn" data-del="${esc(t.id)}" data-del-label="🗑 حذف" title="حذف الحركة" aria-label="حذف الحركة">🗑 حذف</button>
         </div>`}
       </div>`;
   };
@@ -8156,7 +8163,7 @@ document.addEventListener('click', async e => {
   else if (d.ty && !voiceHold) { clearVoiceDraft(); setTy(d.ty); }
   else if (d.edit) { const item = fam.tx.find(x => x.id === d.edit); if (item) openSheet(item); }
   else if (d.del) {
-    if (!b.dataset.sure) { b.dataset.sure = '1'; b.classList.add('danger'); b.classList.add('sure'); b.textContent = 'متأكد؟'; setTimeout(() => { b.dataset.sure = ''; b.classList.remove('danger'); b.classList.remove('sure'); b.textContent = '✕'; }, 3500); return; }
+    if (!b.dataset.sure) { b.dataset.sure = '1'; b.classList.add('danger'); b.classList.add('sure'); b.textContent = 'متأكد؟'; setTimeout(() => { b.dataset.sure = ''; b.classList.remove('danger'); b.classList.remove('sure'); b.textContent = b.dataset.delLabel || 'حذف'; }, 3500); return; }
     // لو الحركة دي كانت «دفعة» متكرر، علامة «دفعت» لازم تتمسح معاها — وإلا البند يفضل
     // محسوب مدفوع ومصروفه مش موجود في السجل (مراجعة ٢٢ ديسمبر، بند ٣/٤).
     const clearKeys = new Map();
