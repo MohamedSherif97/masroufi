@@ -369,6 +369,7 @@ nav b{font-size:20px;font-weight:400;line-height:1.1}
 .qhead{font-weight:800;font-size:13.5px;line-height:1.6}
 .qerr{font-size:12px;color:var(--mut);margin-top:4px;line-height:1.6;word-break:break-word}
 .qitem.bad .qerr{color:var(--r)}
+.qraw{font-size:11px;color:var(--mut);margin-top:3px;line-height:1.5;word-break:break-word}
 .qbtns{display:flex;gap:8px;margin-top:8px;flex-wrap:wrap}
 .qbtns button{flex:1 1 140px}
 .sync-pill.stuck{background:var(--rs);color:var(--r)}
@@ -933,7 +934,7 @@ const ADMIN_WA = '201211464380';
 const SUB_PRICE_P = 5000;
 const SUB_TRIAL_DAYS = 14;
 // رقم الإصدار الظاهر في الإعدادات — بيتغير مع كل نشرة (قاعدة محمد: الإصدار لازم يبان في الشاشة)
-const APP_VERSION = 'v255-test';
+const APP_VERSION = 'v256-test';
 // تنبيهات الميزانية مقفولة مؤقتًا بقرار ٢٢ ديسمبر ٢٠٢٦: أرقامها مضخمة لحد ما مشكلة
 // الفترات تتظبط (كل التاريخ بيتحسب على إنه الشهر الحالي). الرجوع بسطر واحد: خليها true.
 const BUDGET_ALERTS = false;
@@ -1593,6 +1594,19 @@ function queueErrText(q) {
   return (e.code ? e.code + ' · ' : '') + (e.message || '');
 }
 
+// سبب الرفض بالمصري — الكود الإنجليزي بيفضل تحته بخط أصغر لو حد تقني احتاجه
+function queueErrArabic(q) {
+  if (!q) return '';
+  if (!q.err) return 'لسه ما اتجربتش — هتتجرب لوحدها كل دقيقة.';
+  const code = String(q.err.code || '').toUpperCase();
+  const msg = String(q.err.message || '').toLowerCase();
+  if (code === 'TIMEOUT' || msg.indexOf('timeout') >= 0 || msg.indexOf('timed out') >= 0) return 'السيرفر ما ردّش في الوقت — جرّب تاني بعد شوية.';
+  if (code === 'THROW' || msg.indexOf('failed to fetch') >= 0 || msg.indexOf('networkerror') >= 0 || msg.indexOf('load failed') >= 0) return 'النت قطع في نص الرفع — هتتجرب لوحدها أول ما الشبكة ترجع.';
+  if (code === '42501' || msg.indexOf('row-level security') >= 0 || msg.indexOf('permission denied') >= 0 || msg.indexOf('not authorized') >= 0) return 'الحساب مش مسموح له يرفع الحركة دي — غالبًا الجلسة خلصت. سجّل دخول تاني وهتترفع لوحدها.';
+  if (code === 'PGRST301' || msg.indexOf('jwt') >= 0 || msg.indexOf('expired') >= 0 || msg.indexOf('invalid claim') >= 0) return 'الجلسة خلصت — سجّل دخول تاني وهتترفع لوحدها.';
+  return 'السيرفر رفض الحركة دي — جرّب ترفعها تاني، ولو رجعت نفس المشكلة سجّل دخول من جديد.';
+}
+
 // محاولة تانية لوحده كل دقيقة طول ما فيه حاجة مستنية والنت شغال
 function scheduleQueueRetry(ms) {
   if (queueTimer) return;
@@ -1668,7 +1682,8 @@ function openQueueSheet() {
       const why = q.err ? queueErrText(q) : 'لسه ما اتجربتش';
       return '<div class="qitem' + (q.stuck ? ' bad' : '') + '">'
         + '<div class="qhead">' + (q.stuck ? '🛑 ' : '⏳ ') + head + '</div>'
-        + '<div class="qerr">' + esc(why) + (q.tries ? ' · محاولات: ' + num(q.tries, 0) : '') + '</div>'
+        + '<div class="qerr ar">' + esc(queueErrArabic(q)) + '</div>'
+        + (q.err ? '<div class="qraw">' + esc(queueErrText(q)) + (q.tries ? ' · محاولات: ' + num(q.tries, 0) : '') + '</div>' : '')
         + '<div class="qbtns">'
         + '<button type="button" class="btn-sec" data-qretry="' + i + '">جرّب ترفعه دلوقتي</button>'
         + '<button type="button" class="btn-sec" data-qdrop="' + i + '">شيله من الطابور</button>'
