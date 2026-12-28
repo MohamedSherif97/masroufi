@@ -361,6 +361,18 @@ nav b{font-size:20px;font-weight:400;line-height:1.1}
 #fab{flex:none;width:58px;height:58px;border-radius:50%;margin-top:-30px;background:linear-gradient(135deg,var(--ac),var(--ac2));color:#fff;font-size:30px;box-shadow:0 6px 18px rgba(79,70,229,.45);justify-content:center}
 #sheet{position:fixed;inset:0;background:rgba(0,0,0,.52);display:none;align-items:flex-end;justify-content:center;z-index:30}
 #sheet.show{display:flex}
+#qSheet{position:fixed;inset:0;background:rgba(0,0,0,.52);display:none;align-items:flex-end;justify-content:center;z-index:45}
+#qSheet.show{display:flex}
+#qSheet .pan{background:var(--card);width:100%;max-width:560px;border-radius:24px 24px 0 0;padding:18px 16px calc(18px + env(safe-area-inset-bottom,0px));max-height:92vh;overflow:auto}
+.qitem{border:1px solid var(--line);border-radius:14px;padding:10px 12px;margin:8px 0;background:var(--bg)}
+.qitem.bad{border-color:rgba(225,29,72,.35);background:var(--rs)}
+.qhead{font-weight:800;font-size:13.5px;line-height:1.6}
+.qerr{font-size:12px;color:var(--mut);margin-top:4px;line-height:1.6;word-break:break-word}
+.qitem.bad .qerr{color:var(--r)}
+.qraw{font-size:11px;color:var(--mut);margin-top:3px;line-height:1.5;word-break:break-word}
+.qbtns{display:flex;gap:8px;margin-top:8px;flex-wrap:wrap}
+.qbtns button{flex:1 1 140px}
+.sync-pill.stuck{background:var(--rs);color:var(--r)}
 #micBtn{touch-action:none;user-select:none;-webkit-user-select:none;-webkit-touch-callout:none;min-width:92px;white-space:nowrap}
 #micBtn[data-listening="yes"]{background:var(--r);color:white}
 #micPreview{margin:7px 0 0;padding:8px 10px;border:1px solid var(--line);border-radius:10px;font-size:13px}
@@ -385,6 +397,9 @@ label{display:block;font-size:12px;color:var(--mut);margin:10px 0 4px;font-weigh
 .chip{display:inline-flex;align-items:center;gap:4px;background:var(--bg);border:1px solid var(--line);border-radius:20px;padding:4px 8px 4px 12px;margin:3px;font-size:13px}
 .chip.arch{opacity:.6;text-decoration:line-through}
 .chip .x{padding:0 4px;font-size:14px}
+.payrow{display:flex;flex-wrap:wrap;gap:6px;margin-top:6px}
+.paychip{background:var(--bg);border:1px solid var(--line);border-radius:20px;padding:9px 13px;font-size:14px;font-weight:700;color:inherit;cursor:pointer;min-height:40px;display:inline-flex;align-items:center;line-height:1}
+.paychip.on{background:var(--ac);color:#fff;border-color:var(--ac)}
 .add{display:flex;gap:8px;margin-top:10px}
 .add button{border:0;border-radius:12px;background:var(--ac);color:#fff;font:inherit;font-weight:700;padding:0 16px;cursor:pointer;white-space:nowrap}
 .btn-sec{border:1px solid var(--line);background:var(--bg);color:var(--tx);border-radius:12px;padding:8px 13px;font:inherit;font-size:12.5px;font-weight:700;cursor:pointer}
@@ -459,6 +474,10 @@ nav button.has-alert .ndot{display:block;background:var(--r)}
     <button type="button" id="installBannerGo">ثبّت التطبيق</button>
     <button type="button" id="installBannerLater">مش دلوقتي</button>
   </div>
+</div>
+
+<div id="qSheet" role="dialog" aria-modal="true" aria-labelledby="qTitle">
+  <div class="pan" id="qBody"></div>
 </div>
 
 <div id="sheet" role="dialog" aria-modal="true" aria-labelledby="sheetTitle">
@@ -557,6 +576,16 @@ nav button.has-alert .ndot{display:block;background:var(--r)}
     <input id="f-date" type="date">
     <label for="f-note">ملاحظة (اختياري)</label>
     <input id="f-note" maxlength="120" placeholder="مثلاً: فاتورة الكهربا">
+    <div id="f-pay-wrap">
+      <label id="f-pay-label">طريقة الدفع (اختياري)</label>
+      <div id="f-pay" class="payrow" role="group" aria-labelledby="f-pay-label">
+        <button type="button" class="paychip on" data-pay="" aria-pressed="true">من غير</button>
+        <button type="button" class="paychip" data-pay="cash" aria-pressed="false">كاش</button>
+        <button type="button" class="paychip" data-pay="card" aria-pressed="false">بطاقة</button>
+        <button type="button" class="paychip" data-pay="instapay" aria-pressed="false">إنستاباي</button>
+        <button type="button" class="paychip" data-pay="wallet" aria-pressed="false">محفظة</button>
+      </div>
+    </div>
 
     <button type="button" class="go" id="save">حفظ المصروف</button>
     <button type="button" class="x" id="cancel" style="width:100%;margin-top:6px;font-size:14px">إلغاء</button>
@@ -744,6 +773,7 @@ const defaultLocalState = () => ({
     savings: { holdings: [], moves: [] }
   }],
   syncQueue: [],
+  txPay: {},          // طريقة الدفع لكل حركة — محفوظة على الجهاز
   pending: {},        // table|id -> {op:'upsert'|'delete'} — أي حاجة لسه ما اترفعتش للسيرفر
   recSkips: {}
 });
@@ -904,7 +934,7 @@ const ADMIN_WA = '201211464380';
 const SUB_PRICE_P = 5000;
 const SUB_TRIAL_DAYS = 14;
 // رقم الإصدار الظاهر في الإعدادات — بيتغير مع كل نشرة (قاعدة محمد: الإصدار لازم يبان في الشاشة)
-const APP_VERSION = 'v253';
+const APP_VERSION = 'v256';
 // تنبيهات الميزانية مقفولة مؤقتًا بقرار ٢٢ ديسمبر ٢٠٢٦: أرقامها مضخمة لحد ما مشكلة
 // الفترات تتظبط (كل التاريخ بيتحسب على إنه الشهر الحالي). الرجوع بسطر واحد: خليها true.
 const BUDGET_ALERTS = false;
@@ -1100,6 +1130,7 @@ async function syncFromSupabaseInner() {
         catOverride: t.category_name_override || '', subOverride: t.subcategory_name_override || '',
         mem: memMap.get(t.member_id) || '—', date: t.tx_date, note: t.note || '',
         sal: t.is_salary, startsPeriod: t.starts_new_period, src: t.income_source || (t.is_salary ? 'مرتب' : 'دخل تاني'),
+        pay: (state.txPay || {})[t.id] || '',
         ts: new Date(t.created_at).getTime(), syncStatus: 'synced'
       })),
       budgets: (bRes.data || []).map(b => ({ id: b.id, catId: b.category_id, catName: catMap.get(b.category_id) || 'أخرى', limitP: b.limit_piasters })),
@@ -1508,6 +1539,7 @@ function pushQueue(item) {
   if (!item.qid) item.qid = uuid();
   markPending(item);
   state.syncQueue.push(item);
+  try { scheduleQueueRetry(); } catch (_) {}
   return item;
 }
 function queueWrite(item) {
@@ -1548,34 +1580,154 @@ async function cloudWriteThenSync(item, queuedMsg) {
 }
 
 let flushInFlight = false;
+let queueTimer = null;
+const QUEUE_RETRY_MS = 60000;          // كل دقيقة محاولة تانية لوحده
+const QUEUE_WRITE_TIMEOUT_MS = 15000;  // مهلة كل كتابة: طلب معلّق مايقفلش الطابور للأبد
+const QUEUE_MAX_TRIES = 5;             // بعد كده بنعلّمه «واقف» وبنورّي السبب بدل ما نحاول في صمت
+
+function queueStuckCount() { return (state.syncQueue || []).filter(q => q && q.stuck).length; }
+function queueWaitingCount() { return (state.syncQueue || []).filter(q => q && !q.stuck).length; }
+function queueHasWaiting() { return queueWaitingCount() > 0; }
+function queueErrText(q) {
+  if (!q || !q.err) return '';
+  const e = q.err;
+  return (e.code ? e.code + ' · ' : '') + (e.message || '');
+}
+
+// سبب الرفض بالمصري — الكود الإنجليزي بيفضل تحته بخط أصغر لو حد تقني احتاجه
+function queueErrArabic(q) {
+  if (!q) return '';
+  if (!q.err) return 'لسه ما اتجربتش — هتتجرب لوحدها كل دقيقة.';
+  const code = String(q.err.code || '').toUpperCase();
+  const msg = String(q.err.message || '').toLowerCase();
+  if (code === 'TIMEOUT' || msg.indexOf('timeout') >= 0 || msg.indexOf('timed out') >= 0) return 'السيرفر ما ردّش في الوقت — جرّب تاني بعد شوية.';
+  if (code === 'THROW' || msg.indexOf('failed to fetch') >= 0 || msg.indexOf('networkerror') >= 0 || msg.indexOf('load failed') >= 0) return 'النت قطع في نص الرفع — هتتجرب لوحدها أول ما الشبكة ترجع.';
+  if (code === '42501' || msg.indexOf('row-level security') >= 0 || msg.indexOf('permission denied') >= 0 || msg.indexOf('not authorized') >= 0) return 'الحساب مش مسموح له يرفع الحركة دي — غالبًا الجلسة خلصت. سجّل دخول تاني وهتترفع لوحدها.';
+  if (code === 'PGRST301' || msg.indexOf('jwt') >= 0 || msg.indexOf('expired') >= 0 || msg.indexOf('invalid claim') >= 0) return 'الجلسة خلصت — سجّل دخول تاني وهتترفع لوحدها.';
+  return 'السيرفر رفض الحركة دي — جرّب ترفعها تاني، ولو رجعت نفس المشكلة سجّل دخول من جديد.';
+}
+
+// محاولة تانية لوحده كل دقيقة طول ما فيه حاجة مستنية والنت شغال
+function scheduleQueueRetry(ms) {
+  if (queueTimer) return;
+  if (!queueHasWaiting()) return;
+  if (!state.online || state.mode !== 'cloud') return;
+  queueTimer = setTimeout(() => {
+    queueTimer = null;
+    if (!queueHasWaiting() || !state.online || state.mode !== 'cloud') return;
+    flushCloudQueue();
+  }, ms || QUEUE_RETRY_MS);
+}
+
 async function flushCloudQueue() {
   if (!sb || state.mode !== 'cloud' || !state.online || !state.syncQueue.length || !state.cloudFamily) return;
   if (flushInFlight) return;   // حارس: مفيش اتنين flush في نفس الوقت
   flushInFlight = true;
   try {
-    const remaining = []; let flushed = 0, dropped = 0;
+    const remaining = []; let flushed = 0, stuckNow = 0;
     for (const q of state.syncQueue) {
+      if (!q) continue;
+      // اللي اتعلّم «واقف» مابنحاولش فيه لوحده تاني — بيتجرب لما محمد يضغط «جرّب»
+      if (q.stuck) { remaining.push(q); continue; }
+      if (state.cloudUser && state.cloudUser.id) {
+        if (q.cloudRow && !q.cloudRow.created_by) q.cloudRow.created_by = state.cloudUser.id;
+        if (q.payload && (q.op === 'insert' || q.op === 'upsert') && q.payload.created_by === undefined) q.payload.created_by = state.cloudUser.id;
+      }
+      let error = null;
       try {
-        // لو الكتابة اتسجلت على جهاز مش عارف فيه مين المستخدم، بنكمّل الـ id وقت الرفع
-        if (state.cloudUser && state.cloudUser.id) {
-          if (q.cloudRow && !q.cloudRow.created_by) q.cloudRow.created_by = state.cloudUser.id;
-          if (q.payload && (q.op === 'insert' || q.op === 'upsert') && q.payload.created_by === undefined) q.payload.created_by = state.cloudUser.id;
-        }
-        const { error } = q.cloudRow
-          ? await sb.from('transactions').upsert(q.cloudRow, { onConflict: 'family_id,idempotency_key' })
-          : await execCloudWrite(q);
-        if (!error || isDuplicateError(error)) { clearPendingFor(q); flushed++; continue; }
-        if (isRetryableError(error)) { remaining.push(q); continue; }
-        // خطأ دائم (صلاحيات/بيانات ناقصة): منسيبوش في الطابور للأبد
-        dropped++;
-      } catch (_) { remaining.push(q); }
+        const res = q.cloudRow
+          ? await withNetTimeout(sb.from('transactions').upsert(q.cloudRow, { onConflict: 'family_id,idempotency_key' }), QUEUE_WRITE_TIMEOUT_MS)
+          : await withNetTimeout(execCloudWrite(q), QUEUE_WRITE_TIMEOUT_MS);
+        error = (res && res.error) || null;
+      } catch (e) {
+        error = { code: (e && e.name === 'TimeoutError') ? 'TIMEOUT' : 'THROW', message: String((e && (e.message || e.name)) || e) };
+      }
+      if (!error || isDuplicateError(error)) { clearPendingFor(q); flushed++; continue; }
+      q.tries = (q.tries || 0) + 1;
+      q.err = { code: String(error.code || ''), message: String(error.message || error.details || '').slice(0, 220), at: Date.now() };
+      // مؤقت ولسه فيه محاولات: بيفضل مستني. غير كده بيتعلّم «واقف» وبيبان بسببه
+      if (isRetryableError(error) && q.tries < QUEUE_MAX_TRIES) { delete q.stuck; remaining.push(q); continue; }
+      q.stuck = true; remaining.push(q); stuckNow++;
     }
     state.syncQueue = remaining; saveCache();
-    if (flushed > 0) { toast(`اترفع ${flushed} تغيير للسحابة تمام`, 'ok'); await syncFromSupabase(); }
-    else if (dropped > 0) { toast(`فيه ${dropped} تغيير مش اترفع واتشال من الطابور — جرّبه تاني`, 'err'); render(false); }
-    else render(false);
-  } finally { flushInFlight = false; }
+    if (flushed > 0) { toast('اترفع ' + num(flushed, 0) + ' تغيير للسحابة تمام', 'ok'); await syncFromSupabase(); }
+    else if (stuckNow > 0) { toast(num(stuckNow, 0) + ' تغيير السيرفر رافضه — اضغط على الحالة فوق تشوف السبب', 'err'); }
+    render(false);
+  } finally { flushInFlight = false; scheduleQueueRetry(); }
 }
+
+// شاشة صغيرة بتقول إيه اللي مستني وليه
+function openQueueSheet() {
+  const qs = state.syncQueue || [];
+  const body = $('#qBody');
+  if (!body) return;
+  let h = '<div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:10px">'
+    + '<h2 id="qTitle" style="margin:0">حاجات مستنية ترفع</h2>'
+    + '<button type="button" class="x" id="qClose" aria-label="قفل">✕</button></div>';
+  if (!qs.length) {
+    h += '<div class="mut" style="line-height:1.8">مفيش حاجة مستنية — كل حاجة اترفعت.</div>';
+  } else {
+    h += '<div class="mut" style="margin-bottom:8px">' + num(qs.length, 0) + ' حاجة لسه على الموبايل. اللي عليه 🛑 السيرفر رفضه، وتحته السبب:</div>';
+    h += qs.map((q, i) => {
+      const p = q.payload || q.cloudRow || {};
+      const bits = [];
+      if (p.note) bits.push(esc(String(p.note).slice(0, 60)));
+      if (p.title) bits.push(esc(String(p.title).slice(0, 40)));
+      if (p.person_name) bits.push(esc(p.person_name));
+      if (p.amount_piasters != null) bits.push(fmtExact(Number(p.amount_piasters)));
+      if (p.total_piasters != null) bits.push('دين ' + fmtExact(Number(p.total_piasters)));
+      const dt = p.tx_date || p.debt_date || p.date || p.next_due_date;
+      if (dt) bits.push(dl(dt));
+      const head = bits.length ? bits.join(' · ') : ((q.table || 'حركة') + ' · ' + (q.op || ''));
+      const why = q.err ? queueErrText(q) : 'لسه ما اتجربتش';
+      return '<div class="qitem' + (q.stuck ? ' bad' : '') + '">'
+        + '<div class="qhead">' + (q.stuck ? '🛑 ' : '⏳ ') + head + '</div>'
+        + '<div class="qerr ar">' + esc(queueErrArabic(q)) + '</div>'
+        + (q.err ? '<div class="qraw">' + esc(queueErrText(q)) + (q.tries ? ' · محاولات: ' + num(q.tries, 0) : '') + '</div>' : '')
+        + '<div class="qbtns">'
+        + '<button type="button" class="btn-sec" data-qretry="' + i + '">جرّب ترفعه دلوقتي</button>'
+        + '<button type="button" class="btn-sec" data-qdrop="' + i + '">شيله من الطابور</button>'
+        + '</div></div>';
+    }).join('');
+    h += '<button type="button" class="btn-ok" id="qRetryAll" style="width:100%;margin-top:10px;padding:11px;font-size:14px">جرّب الكل دلوقتي</button>'
+      + '<div class="mut" style="margin-top:10px;line-height:1.8">«شيله من الطابور» مابيمسحش الحركة من عندك — بس بيسيبها على الموبايل من غير ما يحاول يرفعها تاني.</div>';
+  }
+  body.innerHTML = h;
+  $('#qSheet').classList.add('show');
+}
+
+function retryQueueItem(i) {
+  const q = (state.syncQueue || [])[i];
+  if (!q) return;
+  delete q.stuck; q.tries = 0; delete q.err;
+  saveCache();
+  flushCloudQueue();
+}
+function dropQueueItem(i) {
+  const q = (state.syncQueue || [])[i];
+  if (!q) return;
+  state.syncQueue.splice(i, 1);
+  saveCache(); render(false); openQueueSheet();
+}
+document.addEventListener('click', e => {
+  const t = e.target;
+  if (!t || !t.closest) return;
+  if (t.closest('#netBtn')) {
+    if (!(state.syncQueue || []).length) { toast('كل حاجة مرفوعة — مفيش حاجة مستنية', 'ok'); return; }
+    openQueueSheet(); return;
+  }
+  if (t.closest('#qClose') || (t.id === 'qSheet')) { $('#qSheet').classList.remove('show'); return; }
+  if (t.closest('#qRetryAll')) {
+    (state.syncQueue || []).forEach(q => { if (q) { delete q.stuck; q.tries = 0; delete q.err; } });
+    saveCache();
+    flushCloudQueue().then(() => openQueueSheet());
+    return;
+  }
+  const rt = t.closest('[data-qretry]');
+  if (rt) { retryQueueItem(Number(rt.dataset.qretry)); setTimeout(openQueueSheet, 500); return; }
+  const dr = t.closest('[data-qdrop]');
+  if (dr) { dropQueueItem(Number(dr.dataset.qdrop)); return; }
+});
 
 window.addEventListener('online', () => {
   state.online = true; offlineToastShown = false;
@@ -3018,13 +3170,15 @@ function vLog(fam, items) {
     const isIn = t.type === 'in' || (isLoan && t.dir === 'in');
     const title = isLoan ? `🤝 ${esc(t.sub)}` : (isIn ? (t.sal ? (t.startsPeriod === false ? 'مرتب إضافي' : 'المرتب (بداية شهر)') : 'دخل إضافي') : `${esc(t.sub)} <span class="mut">· ${esc(t.cat)}</span>`);
     const syncTag = t.syncStatus === 'pending' ? `<span class="badge pend">مستني نت</span>` : '';
+    const payTxt = payLabel(payOfTx(t));
+    const payTag = payTxt ? ` · <span class="badge">${esc(payTxt)}</span>` : '';
     const closedTag = periodNoteFor(fam, t.date) ? `<span class="badge pend" title="الحركة دي في فترة مالية خلصت">فترة خلصت</span>` : '';
     const diffTag = near ? `<div style="margin-top:5px"><span class="badge pend">${near.t.amountP < qp.amountP ? 'أقل بـ ' : 'أكتر بـ '}${fmtExact(near.diff)} من اللي كتبته</span></div>` : '';
     return `<div class="tx">
         <div class="ic ${isIn ? 'in' : 'out'}">${isIn ? '⬆️' : '⬇️'}</div>
         <div class="sp">
           <div class="txl1"><span class="ttl">${title}</span><span class="amt" style="color:var(${isIn ? '--g' : '--r'})">${isIn ? '+' : '−'}${fmtExact(t.amountP)}</span></div>
-          <div class="txl2">${t.mem ? esc(t.mem) + ' · ' : ''}${dl(t.date)}${closedTag ? ' · ' + closedTag : ''}${t.note ? ' · ' + esc(t.note) : ''}${syncTag ? ' · ' + syncTag : ''}</div>
+          <div class="txl2">${t.mem ? esc(t.mem) + ' · ' : ''}${dl(t.date)}${closedTag ? ' · ' + closedTag : ''}${t.note ? ' · ' + esc(t.note) : ''}${payTag}${syncTag ? ' · ' + syncTag : ''}</div>
           ${diffTag}
         </div>
         ${isLoan ? '<div class="tx-actions"><span class="tx-src" title="حركة من دفتر الديون — بتتعدل أو بتتمسح من هناك">من دفتر الديون</span></div>' : `<div class="tx-actions">
@@ -5501,7 +5655,12 @@ function vMore(fam, p, P, items) {
       <div style="display:flex;gap:8px;flex-wrap:wrap">
         ${state.mode === 'cloud' ? `<button type="button" class="btn-sec" id="logoutBtn">تسجيل الخروج</button>` : `<button type="button" class="btn-sec" id="goCloudBtn">دخول بحسابك</button>`}
       </div></div>
-      <div class="card"><h2>🔗 كود دعوة العائلة: ${esc(fam.inviteCode)}</h2><button type="button" class="btn-sec" id="copyInvBtn">انسخ الكود</button></div>
+      ${state.mode === 'cloud'
+        ? `<div class="card"><h2>🔗 كود دعوة العائلة: ${esc(fam.inviteCode)}</h2><button type="button" class="btn-sec" id="copyInvBtn">انسخ الكود</button></div>`
+        : `<div class="card"><h2>🔗 دعوة العيلة</h2>
+      <div class="mut" style="line-height:1.8">دعوة العيلة بتحتاج حساب. انت دلوقتي شغّال من غير حساب، وكل بياناتك محفوظة على الموبايل ده لوحده — مفيش كود دعوة ومفيش مزامنة مع موبايل تاني.</div>
+      <button type="button" class="btn-sec" id="goCloudBtnFam" style="margin-top:8px">اعمل حساب عشان تدعو العيلة</button>
+    </div>`}
       ${owner ? `<div class="card"><h2>🔔 طلبات الانضمام</h2><div class="mut">${pendingInvs.length ? 'فيه ' + pendingInvs.length + ' طلب مستني فوق في أول الصفحة.' : 'مفيش طلبات مستنية موافقتك دلوقتي.'}</div></div>` : ''}` + subHtml;
   }
 
@@ -5680,10 +5839,14 @@ function renderInner(preserveInput) {
 
   const nb = $('#netBtn');
   const qLen = state.syncQueue.length;
-  nb.className = 'sync-pill' + (state.online ? '' : ' offline');
+  const qStuck = queueStuckCount();
+  nb.className = 'sync-pill' + (state.online ? '' : ' offline') + (qStuck ? ' stuck' : '');
   // حالة الاتصال + عدد التغييرات المستنية الرفع (بيختفي عند صفر)
-  const waitTxt = qLen > 0 ? (' · ⏳ ' + num(qLen, 0) + ' في الانتظار') : '';
+  // اللي السيرفر رافضه بيتقال بالاسم بدل ما يفضل «في الانتظار» للأبد
+  const waitTxt = qLen > 0 ? (qStuck > 0 ? (' · ⚠️ ' + num(qStuck, 0) + ' مش اترفعوا') : (' · ⏳ ' + num(qLen, 0) + ' في الانتظار')) : '';
   nb.textContent = (state.online ? 'متصل' : 'مش متصل') + waitTxt;
+  nb.title = qLen > 0 ? 'اضغط تشوف اللي مستني وسببه' : '';
+  try { scheduleQueueRetry(); } catch (_) {}
 
   if (needsAuth) {
     if (!state.online && !state.cloudUser) { $('#view').innerHTML = vOfflineEmpty(); return; }
@@ -5906,6 +6069,7 @@ function setTy(t) {
   document.querySelectorAll('.seg button').forEach(b => b.classList.toggle('on', b.dataset.ty === t));
   $('#f-out').style.display = t === 'out' ? '' : 'none';
   $('#f-in').style.display = t === 'in' ? '' : 'none';
+  const payWrap = $('#f-pay-wrap'); if (payWrap) payWrap.style.display = t === 'out' ? '' : 'none';
   if (t === 'in') syncSalUi();
   const g = $('#save'); g.textContent = editId ? 'حفظ التعديل' : (t === 'out' ? 'حفظ المصروف' : 'حفظ الدخل');
   const noteInp = $('#f-note'); if (noteInp) noteInp.placeholder = t === 'in' ? 'مثلاً: مرتب ديسمبر' : 'مثلاً: فاتورة الكهربا';
@@ -7201,6 +7365,27 @@ function bankMsgRead() {
   bankApply(r, r.dir);
   return true;
 }
+// ===== طريقة الدفع (اختياري) =====
+// بتتحفظ على الجهاز لكل حركة، ومش بتغيّر أي حساب: عرض بس في تفاصيل الحركة.
+const PAY_LABEL = { cash: 'كاش', card: 'بطاقة', instapay: 'إنستاباي', wallet: 'محفظة' };
+let sheetPay = '';
+function payMap() { if (!state.txPay || typeof state.txPay !== 'object') state.txPay = {}; return state.txPay; }
+function payOfTx(t) { if (!t || !t.id) return ''; return payMap()[t.id] || t.pay || ''; }
+function payLabel(v) { return PAY_LABEL[v] || ''; }
+function setPaySel(v) {
+  sheetPay = PAY_LABEL[v] ? v : '';
+  document.querySelectorAll('#f-pay .paychip').forEach(b => {
+    const on = (b.getAttribute('data-pay') || '') === sheetPay;
+    b.classList.toggle('on', on);
+    b.setAttribute('aria-pressed', on ? 'true' : 'false');
+  });
+}
+document.addEventListener('click', e => {
+  const b = e.target && e.target.closest ? e.target.closest('#f-pay .paychip') : null;
+  if (!b) return;
+  setPaySel(b.getAttribute('data-pay') || '');
+});
+
 function openSheet(txToEdit) {
   clearVoiceDraft();
   editId = txToEdit ? txToEdit.id : null;
@@ -7210,6 +7395,7 @@ function openSheet(txToEdit) {
   $('#f-amt').value = txToEdit ? fromPiasters(txToEdit.amountP) : '';
   $('#f-date').value = txToEdit ? txToEdit.date : today();
   $('#f-note').value = txToEdit ? (txToEdit.note || '') : '';
+  setPaySel(txToEdit ? payOfTx(txToEdit) : '');
   const editSrc = txToEdit ? (txToEdit.src || (txToEdit.sal ? 'مرتب' : 'دخل تاني')) : 'مرتب';
   fillIncomeSources(editSrc);
   $('#f-sal-period').checked = txToEdit ? txToEdit.startsPeriod !== false : true;
@@ -7580,6 +7766,7 @@ async function saveTx() {
   const dateChk = checkTxDate(dateEl ? dateEl.value : '');
   if (!dateChk.ok) { toast(dateChk.msg, 'err'); return; }
   const date = dateChk.date, note = $('#f-note').value.trim();
+  const payVal = (ty === 'out' && PAY_LABEL[sheetPay]) ? sheetPay : '';
   const memObj = fam.members.find(m => m.id === $('#f-mem').value) || fam.members[0];
   if (!memObj) { toast('ضيف فرد عائلة الأول من الإعدادات', 'err'); return; }
   let catSelId = $('#f-cat').value;
@@ -7620,6 +7807,7 @@ async function saveTx() {
 
   if (state.mode === 'cloud' && sb && state.cloudFamily) {
     const newTxId = editId || uuid();
+    if (payVal) payMap()[newTxId] = payVal; else delete payMap()[newTxId];
     const cloudRow = {
       id: newTxId,
       family_id: fam.id, type: ty, amount_piasters: amountP,
@@ -7631,7 +7819,7 @@ async function saveTx() {
       income_source: srcName,
       idempotency_key: idemKey, created_by: state.cloudUser.id, updated_by: state.cloudUser.id
     };
-    const pendingTx = { id: newTxId, idempotencyKey: idemKey, type: ty, amountP, cat: catOverride || catObj?.name || 'أخرى', sub: subName, catOverride, subOverride, catId:catObj?.id || '', mem: memObj.name, date, note, sal: isSal, startsPeriod: startsNew, src: srcName, ts: Date.now(), syncStatus: 'pending' };
+    const pendingTx = { id: newTxId, idempotencyKey: idemKey, type: ty, amountP, cat: catOverride || catObj?.name || 'أخرى', sub: subName, catOverride, subOverride, catId:catObj?.id || '', mem: memObj.name, date, note, pay: payVal, sal: isSal, startsPeriod: startsNew, src: srcName, ts: Date.now(), syncStatus: 'pending' };
     const keepPending = (msg) => {
       // تعديل لصف لسه مرفوعش: بنعدّل اللي مستني في الطابور ونحتفظ بمفتاحه الأصلي
       const qi = editId ? state.syncQueue.find(q => q.cloudRow && (q.cloudRow.id === editId || (q.cloudRow.idempotency_key && q.cloudRow.idempotency_key === editId))) : null;
@@ -7700,8 +7888,9 @@ async function saveTx() {
   }
 
   const payload = { id: editId || uuid(), idempotencyKey: idemKey, type: ty, amountP, mem: memObj.name, date, note, ts: Date.now(), syncStatus: 'synced' };
-  if (ty === 'out') { payload.cat = catOverride || catObj?.name || 'أخرى'; payload.sub = subName; payload.catOverride=catOverride; payload.subOverride=subOverride; payload.catId=catObj?.id || ''; }
+  if (ty === 'out') { payload.cat = catOverride || catObj?.name || 'أخرى'; payload.sub = subName; payload.catOverride=catOverride; payload.subOverride=subOverride; payload.catId=catObj?.id || ''; payload.pay = payVal; }
   else { payload.sal = isSal; payload.startsPeriod = startsNew; payload.src = srcName; }
+  if (payVal) payMap()[payload.id] = payVal; else delete payMap()[payload.id];
   if (editId) { const idx = fam.tx.findIndex(x => x.id === editId); if (idx !== -1) fam.tx[idx] = payload; }
   else { fam.tx.push(payload); if (isSal && startsNew) pi = 0; }
   if (ty === 'in' && srcName === 'جمعية') savingsGam3eyaMove(fam, amountP, date);
@@ -7852,7 +8041,7 @@ document.addEventListener('click', async e => {
     if (state.cloudUser) { const ok = await syncFromSupabase(); if (ok) { offlineToastShown = false; flushCloudQueue(); } render(false); }
   }
   else if (b.id === 'useLocalBtn') { state.mode = 'local'; saveCache(); render(false); }
-  else if (b.id === 'goCloudBtn' || b.id === 'goCloudTopBtn') {
+  else if (b.id === 'goCloudBtn' || b.id === 'goCloudTopBtn' || b.id === 'goCloudBtnFam') {
     if (!sb) { toast('مكتبة Supabase مش محمّلة — افتح الصفحة والنت شغال وجرّب تاني', 'err'); return; }
     const r = await restoreSession();
     const user = r.user;
