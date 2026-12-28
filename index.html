@@ -904,7 +904,7 @@ const ADMIN_WA = '201211464380';
 const SUB_PRICE_P = 5000;
 const SUB_TRIAL_DAYS = 14;
 // رقم الإصدار الظاهر في الإعدادات — بيتغير مع كل نشرة (قاعدة محمد: الإصدار لازم يبان في الشاشة)
-const APP_VERSION = 'v251';
+const APP_VERSION = 'v253';
 // تنبيهات الميزانية مقفولة مؤقتًا بقرار ٢٢ ديسمبر ٢٠٢٦: أرقامها مضخمة لحد ما مشكلة
 // الفترات تتظبط (كل التاريخ بيتحسب على إنه الشهر الحالي). الرجوع بسطر واحد: خليها true.
 const BUDGET_ALERTS = false;
@@ -2827,7 +2827,11 @@ function vSum(fam, p, P, items) {
   const netP = monthLeftP;
 
   // جملة واحدة تقول هو واقف فين — الرقم الكبير لوحده مش بيقول حاجة
-  const verdict = netP < 0
+  // الفترة اللي مفيهاش ولا حركة مش «قافلة على قدّها» — دي فاضية ولسه محصلش فيها حاجة
+  const periodEmpty = incP === 0 && outP === 0;
+  const verdict = periodEmpty
+    ? 'مفيش حركة في الفترة دي لسه — سجّل أول حركة'
+    : netP < 0
     ? `استلفنا من المدخرات ${fmtExactNum(Math.abs(netP))} ج.م`
     : netP > 0
       ? (carryP > 0 ? `معاك ${fmtExactNum(netP)} ج.م فاضلين بعد ما غطّيت اللي عليك من قبل كده` : `معاك ${fmtExactNum(netP)} ج.م فاضلين من الشهر`)
@@ -2848,7 +2852,7 @@ function vSum(fam, p, P, items) {
       <div class="kpi in"><small>اللي قبضته</small>${fmtExact(incP)}</div>
       <div class="kpi out"><small>اللي صرفته</small>${fmtExact(outP)}</div>
     </div>
-    <div class="hero-meta"><span>${incP > 0 ? '' : (outP > 0 ? 'مصروف من غير دخل مسجّل' : 'لسه مسجلتش دخل — سجّل دخلك الأول')}</span><span>${items.length} حركة</span></div>
+    <div class="hero-meta"><span>${periodEmpty ? '' : (incP > 0 ? '' : 'مصروف من غير دخل مسجّل')}</span><span>${items.length} حركة</span></div>
   </div>`;
 
   // كارت المدخرات اتشال من الملخص
@@ -5560,7 +5564,7 @@ function vMore(fam, p, P, items) {
   </div>`;
 
   activeCats.forEach(c => {
-    h += `<div class="card"><div class="li" style="padding-top:0"><h2 class="sp" style="margin:0">${esc(c.name)}</h2><button type="button" class="x" data-arch-cat="${esc(c.id)}">🗑</button></div><div>${c.subs.map((s, si) => `<span class="chip">${esc(s)}<button type="button" class="x" data-ds="${esc(c.id)}|${si}">✕</button></span>`).join('')}</div><div class="add"><input id="ns-${esc(c.id)}" placeholder="بند جديد"><button type="button" data-as="${esc(c.id)}">إضافة</button></div></div>`;
+    h += `<div class="card"><div class="li" style="padding-top:0"><h2 class="sp" style="margin:0">${esc(c.name)}</h2><button type="button" class="delbtn" data-arch-cat="${esc(c.id)}" data-del-label="🗑 حذف" title="حذف القسم" aria-label="حذف القسم">🗑 حذف</button></div><div>${c.subs.map((s, si) => `<span class="chip">${esc(s)}<button type="button" class="x" data-ds="${esc(c.id)}|${si}">✕</button></span>`).join('')}</div><div class="add"><input id="ns-${esc(c.id)}" placeholder="بند جديد"><button type="button" data-as="${esc(c.id)}">إضافة</button></div></div>`;
   });
   h += `<div class="card"><h2>➕ قسم جديد</h2><div class="add" style="margin:0"><input id="nc" placeholder="مثلاً: الأقساط"><button type="button" data-ac>إضافة</button></div></div>`;
   h += `<div class="card" style="text-align:center"><div class="mut" style="font-size:12.5px">مصروفي · الإصدار <b dir="ltr">${APP_VERSION}</b></div></div>`;
@@ -8722,9 +8726,12 @@ document.addEventListener('click', async e => {
     else { fam.goals = fam.goals.filter(x => x.id !== d.delGoal); saveCache(); render(false); }
   }
   else if (d.archCat) {
-    const c = fam.cats.find(x => x.id === d.archCat); if (!c || fam.cats.filter(x => !x.archived).length <= 1) return;
-    if (!b.dataset.sure) { b.dataset.sure = '1'; b.classList.add('danger'); b.textContent = 'متأكد؟'; setTimeout(() => { b.dataset.sure = ''; b.classList.remove('danger'); b.textContent = '🗑'; }, 2500); return; }
+    const c = fam.cats.find(x => x.id === d.archCat); if (!c) return;
+    // آخر قسم مينفعش يتشال — الزرار مايبقاش ميت من غير ما يقول السبب
+    if (fam.cats.filter(x => !x.archived).length <= 1) { toast('مينفعش تشيل آخر قسم — لازم يفضل قسم واحد على الأقل', 'err'); return; }
+    if (!b.dataset.sure) { b.dataset.sure = '1'; b.classList.add('danger'); b.classList.add('sure'); b.textContent = 'متأكد؟'; setTimeout(() => { b.dataset.sure = ''; b.classList.remove('danger'); b.classList.remove('sure'); b.textContent = b.dataset.delLabel || '🗑 حذف'; }, 3500); return; }
     c.archived = true; saveCache(); render(false);
+    toast('اتشال القسم «' + c.name + '» من القايمة', 'ok');
   }
   else if (d.ds) { const [cid, si] = d.ds.split('|'); const c = fam.cats.find(x => x.id === cid); if (c && c.subs.length > 1) { c.subs.splice(+si, 1); saveCache(); render(false); } }
   else if (d.as) {
