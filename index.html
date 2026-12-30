@@ -3250,6 +3250,11 @@ function vLog(fam, items) {
 const sizeLbl = s => String(Number(s));
 const SAVINGS_KARATS = ['24', '21', '18'];
 const SAVINGS_PRICE_TTL_MS = 60 * 60 * 1000;          // السعر بيفضل «طازة» ساعة
+// سجل الـ٣٠ يوم متوسط بطيء: تحديثه كل ساعة كان بيولّع حد CoinGecko (٤٢٩ بعد ٤ طلبات).
+const SAVINGS_HISTORY_TTL_MS = 12 * 60 * 60 * 1000;   // ١٢ ساعة
+const SAVINGS_HISTORY_BACKOFF_MS = 30 * 60 * 1000;    // بعد فشل: مش بنضرب المصدر مع كل فتحة
+// وقت آخر فشل بيتحفظ مع الحالة، عشان الـbackoff يشتغل بين الفتحات مش جوه الفتحة بس.
+function goldHistoryFailAt(){ return Number(state.savingsHistoryFailAt) || 0; }
 // مدة نافذة «أقل سعر» لسبيكة الجرام. محمد لسه بيحددها (ثابتة زي آخر شهر ولا هو اللي يختارها)،
 // فالتغيير هنا بس لما يرد.
 const GOLD_BAR_WINDOW_DAYS = 30;
@@ -4215,7 +4220,7 @@ function savingsOpen() {
   if (!state.savingsFx || (Date.now() - (state.savingsFx.fetchedAt || 0)) > SAVINGS_PRICE_TTL_MS) {
     fetchFxRates(false).then(() => render(false)).catch(() => {});
   }
-  if (!state.savingsHistory || (Date.now() - (state.savingsHistory.fetchedAt || 0)) > SAVINGS_PRICE_TTL_MS) {
+  if (!state.savingsHistory || (Date.now() - (state.savingsHistory.fetchedAt || 0)) > SAVINGS_HISTORY_TTL_MS) {
     fetchGoldHistory(false).then(() => render(false)).catch(() => {});
   }
 }
@@ -4664,9 +4669,13 @@ const SAVINGS_ANALYST_FRESH_DAYS = 45;
 
 async function fetchGoldHistory(force) {
   const h = state.savingsHistory;
-  if (!force && h && h.fetchedAt && (Date.now() - h.fetchedAt) < SAVINGS_PRICE_TTL_MS) return h;
-  try {
-    const res = await withNetTimeout(fetch('https://api.coingecko.com/api/v3/coins/pax-gold/market_chart?vs_currency=usd&days=30'), 20000);
+  const fresh = h && h.fetchedAt && (Date.now() - h.fetchedAt) < SAVINGS_HISTORY_TTL_MS;
+  if (!force && fresh) return h;
+  // فشل قريب؟ منلفّش على المصدر مع كل فتحة — بنعرض المحفوظ ونقول إنه قديم.
+  if (!force && goldHistoryFailAt() && (Date.now() - goldHistoryFailAt()) < SAVINGS_HISTORY_BACKOFF_MS) return h || null;
+  const HIST_URL = 'https://api.coingecko.com/api/v3/coins/pax-gold/market_chart?vs_currency=usd&days=30';
+  const once = async () => {
+    const res = await withNetTimeout(fetch(HIST_URL), 12000);
     if (!res || !res.ok) throw new Error('HTTP ' + (res ? res.status : 'timeout'));
     const d = await res.json();
     const prices = (d && d.prices) || [];
@@ -4675,7 +4684,7 @@ async function fetchGoldHistory(force) {
     const avg = vals.reduce((a, v) => a + v, 0) / vals.length;
     let low = vals[0], lowAt = prices[0][0];
     prices.forEach(x => { const v = Number(x[1]); if (v > 0 && v < low) { low = v; lowAt = x[0]; } });
-    state.savingsHistory = {
+    return {
       avg30: avg, last: vals[vals.length - 1], points: vals.length,
       min: low, minAt: new Date(lowAt).toISOString(),
       series: prices.map(x => [x[0], Number(x[1])]).filter(x => x[1] > 0),
@@ -4683,10 +4692,25 @@ async function fetchGoldHistory(force) {
       from: new Date(prices[0][0]).toISOString(), to: new Date(prices[prices.length - 1][0]).toISOString(),
       fetchedAt: Date.now()
     };
+  };
+  try {
+    state.savingsHistory = await once();
+    state.savingsHistoryFailAt = 0;
     saveCache(); return state.savingsHistory;
-  } catch (e) {
-    console.warn('[savings history]', e);
-    return state.savingsHistory || null;
+  } catch (e1) {
+    console.warn('[savings history] attempt 1', e1);
+    // محاولة تانية واحدة بس، بعد وقفة قصيرة — مش سلسلة محاولات
+    try {
+      await new Promise(r => setTimeout(r, 1200));
+      state.savingsHistory = await once();
+      state.savingsHistoryFailAt = 0;
+      saveCache(); return state.savingsHistory;
+    } catch (e2) {
+      console.warn('[savings history] attempt 2', e2);
+      state.savingsHistoryFailAt = Date.now();
+      try { saveCache(); } catch (_e) {}
+      return state.savingsHistory || null;
+    }
   }
 }
 
@@ -4828,8 +4852,10 @@ function savingsAdviceCard(fam, t) {
       <div class="mut">سعر الذهب العالمي ${esc(dir)}.${esc(bg)}</div>`;
   }
 
+  const histOld = !!(a && a.h && a.h.fetchedAt && (Date.now() - a.h.fetchedAt) > SAVINGS_HISTORY_TTL_MS);
   return `<div class="card"><h2>💡 نصيحتي ليك</h2>
     ${adviceHtml}
+    ${histOld ? `<div class="alert-banner">⚠️ السجل ده من آخر تحديث ناجح — ${esc(savingsAgo(a.h.fetchedAt))} (${esc(dl(new Date(a.h.fetchedAt).toISOString().slice(0, 10)))}). المصدر مش متاح دلوقتي، فالأرقام اللي فوق من السجل المحفوظ مش قراءة النهاردة.</div>` : ''}
     <h3 style="margin:14px 0 6px">🪙 سبايك تقدر تشتريها</h3>
     ${bars}
     <details style="margin-top:10px"><summary class="mut">ليه؟ (الأرقام والمصادر اللي اتبنت عليها النصيحة)</summary>
