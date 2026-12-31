@@ -792,7 +792,7 @@ const bootRoute = parseRoute(location.hash);
 if (bootRoute) { tab = bootRoute.tab; if (bootRoute.planSub) planSub = bootRoute.planSub; if (bootRoute.moreSub) moreSub = bootRoute.moreSub; }
 let pi = 0, ty = 'out', editId = null, recEditId = null, recConfirmId = null, smartAnswer = null, rtChannel = null;
 let voiceItems = null, voiceText = '', voiceDate = null, voiceFamilyId = null, voiceReviewStatus = '', voiceSaving = false;
-let filters = { q: '', type: 'all', mem: 'all', cat: 'all', sort: 'newest', from: '', to: '', min: '', max: '' };
+let filters = { q: '', type: 'all', mem: 'all', cat: 'all', sort: 'newest', from: '', to: '', min: '', max: '', scope: 'all' };
 
 function activeUser() {
   if (state.mode === 'cloud' && state.cloudUser) return { id: state.cloudUser.id, name: state.cloudUser.user_metadata?.full_name || state.cloudUser.email };
@@ -934,7 +934,7 @@ const ADMIN_WA = '201211464380';
 const SUB_PRICE_P = 5000;
 const SUB_TRIAL_DAYS = 14;
 // رقم الإصدار الظاهر في الإعدادات — بيتغير مع كل نشرة (قاعدة محمد: الإصدار لازم يبان في الشاشة)
-const APP_VERSION = 'v257';
+const APP_VERSION = 'v258';
 // تنبيهات الميزانية مقفولة مؤقتًا بقرار ٢٢ ديسمبر ٢٠٢٦: أرقامها مضخمة لحد ما مشكلة
 // الفترات تتظبط (كل التاريخ بيتحسب على إنه الشهر الحالي). الرجوع بسطر واحد: خليها true.
 const BUDGET_ALERTS = false;
@@ -3128,8 +3128,13 @@ function vLog(fam, items) {
   items = items.concat(debtLogRows(fam));
   const qp = searchParts(filters.q);
   const byAmount = qp.amountP > 0;
-  // البحث بالمبلغ بيدوّر في كل الحركات (كل الفترات)، والبحث بالكلام زي ما هو في الفترة
-  const pool = byAmount ? fam.tx.filter(t => !t.deletedAt).concat(debtLogRows(fam)) : items;
+  // نطاق البحث: «كل الفترات» (الافتراضي) أو «الفترة اللي فوق بس» أو «فترة محددة» بتواريخها.
+  // البحث بالمبلغ بيدوّر في كل الحركات دايمًا، مهما كان النطاق المختار.
+  const scope = (filters.scope === 'period' || filters.scope === 'range') ? filters.scope : 'all';
+  const hasRange = !!(filters.from || filters.to);
+  const allPool = fam.tx.filter(t => !t.deletedAt).concat(debtLogRows(fam));
+  // النطاق بيخص البحث. من غير كلمة بحث ومن غير تواريخ، السجل بيفضل على الفترة اللي فوق زي ما كان.
+  const pool = (byAmount || hasRange || (filters.q && scope !== 'period')) ? allPool : items;
   const allCats = [...new Set(pool.filter(t => t.type === 'out').map(t => t.cat))];
   const allMems = [...new Set(pool.map(t => t.mem))];
   const minP = filters.min ? toPiasters(parseFloat(String(filters.min).replace(/,/g, ''))) : 0;
@@ -3167,9 +3172,9 @@ function vLog(fam, items) {
   const shown = filtered.length ? filtered : nearest.map(n => n.t);
   const outSumP = shown.filter(t => t.type === 'out').reduce((a, t) => a + (t.amountP || 0), 0);
   const inSumP = shown.filter(t => t.type === 'in').reduce((a, t) => a + (t.amountP || 0), 0);
-  const anyFilter = !!(filters.q || filters.from || filters.to || filters.min || filters.max || filters.type !== 'all' || filters.mem !== 'all' || filters.cat !== 'all' || filters.sort !== 'newest');
+  const anyFilter = !!(filters.q || filters.from || filters.to || filters.min || filters.max || filters.type !== 'all' || filters.mem !== 'all' || filters.cat !== 'all' || filters.sort !== 'newest' || scope !== 'all');
 
-  const activeFlt = [filters.q, filters.from, filters.to, filters.min, filters.max, filters.type !== 'all', filters.mem !== 'all', filters.cat !== 'all', filters.sort !== 'newest'].filter(Boolean).length;
+  const activeFlt = [filters.q, filters.from, filters.to, filters.min, filters.max, filters.type !== 'all', filters.mem !== 'all', filters.cat !== 'all', filters.sort !== 'newest', scope !== 'all'].filter(Boolean).length;
   const fltOpen = !!state.logFilterOpen;
   const rowHtml = (t, near) => {
     const isLoan = t.type === 'loan';
@@ -3194,9 +3199,13 @@ function vLog(fam, items) {
       </div>`;
   };
   // السطر اللي فوق النتيجة بيقول بندوّر فين بالظبط — عشان ما يبانش إننا دوّرنا في كل حاجة واحنا مقيّدين
-  const scopeTxt = (filters.from || filters.to)
-    ? 'بندوّر في حدود التواريخ اللي حطيتها فوق.'
-    : 'بندوّر في كل الحركات، مش الفترة اللي فوق بس.';
+  const scopeTxt = scope === 'period'
+    ? 'بندوّر في الفترة اللي فوق بس.'
+    : scope === 'range'
+      ? (hasRange
+          ? `بندوّر في الفترة اللي حددتها${filters.from ? ' من ' + dl(filters.from) : ''}${filters.to ? ' لحد ' + dl(filters.to) : ''}.`
+          : 'اخترت «فترة محددة» من غير تواريخ — بندوّر في كل الفترات لحد ما تحدد.')
+      : 'بندوّر في كل الفترات، مش الفترة اللي فوق بس.';
   // لما مفيش مطابق، الرقم اللي فوق مايتقريش كأنه مجموع المطابق — بنقول بالظبط هو إيه
   const noExact = byAmount && !filtered.length;
   const sumHtml = noExact
@@ -3213,6 +3222,21 @@ function vLog(fam, items) {
       <button type="button" class="btn-sec logflt" id="flt-toggle">🔎 فلترة${activeFlt ? ' · ' + num(activeFlt, 0) : ''}</button>
     </div>
     ${fltOpen ? `<div class="fltpanel">
+      <div class="fltgrid">
+        <label class="fltlab">نطاق البحث
+          <select id="flt-scope">
+            <option value="all"${scope === 'all' ? ' selected' : ''}>كل الفترات</option>
+            <option value="period"${scope === 'period' ? ' selected' : ''}>الفترة اللي فوق بس</option>
+            <option value="range"${scope === 'range' ? ' selected' : ''}>فترة محددة</option>
+          </select>
+        </label>
+        <label class="fltlab">فترة من القايمة
+          <select id="flt-period">
+            <option value="">— اختار فترة —</option>
+            ${periods(fam).map((x, i) => `<option value="${i}"${scope === 'range' && filters.from === x.f && filters.to === (x.t === '9999-12-31' ? '' : x.t) ? ' selected' : ''}>${esc(x.l)}</option>`).join('')}
+          </select>
+        </label>
+      </div>
       <input id="flt-q" value="${esc(filters.q)}" placeholder="🔍 دوّر بالاسم أو الملاحظة أو المبلغ (مثلاً 2000)">
       <div class="fltgrid">
         <select id="flt-type"><option value="all">كله</option><option value="out"${filters.type === 'out' ? ' selected' : ''}>مصروفات</option><option value="in"${filters.type === 'in' ? ' selected' : ''}>دخل</option><option value="loan"${filters.type === 'loan' ? ' selected' : ''}>سلف وديون</option></select>
@@ -3232,8 +3256,9 @@ function vLog(fam, items) {
       </div>
       ${anyFilter ? `<button type="button" class="btn-sec" id="flt-clear" style="width:100%">امسح الفلاتر</button>` : ''}
     </div>` : ''}
+    ${filters.q && !byAmount ? `<div class="note" style="margin-bottom:10px">${scopeTxt}</div>` : ''}
     ${amtNote}
-    ${!shown.length ? (byAmount ? '' : `<div class="empty">مفيش حركات بالوصف ده في الفترة دي.</div>`) : shown.map(t => rowHtml(t, nearest.find(n => n.t === t))).join('')}
+    ${!shown.length ? (byAmount ? '' : `<div class="empty">مفيش حركات بالوصف ده ${scope === 'period' ? 'في الفترة دي' : (scope === 'range' && hasRange ? 'في الفترة اللي حددتها' : 'في كل الفترات')}.</div>`) : shown.map(t => rowHtml(t, nearest.find(n => n.t === t))).join('')}
   </div>`;
 }
 
@@ -5977,9 +6002,30 @@ function bindDynamicInputs() {
   if ($('#flt-mem')) $('#flt-mem').onchange = e => { filters.mem = e.target.value; render(false); };
   if ($('#flt-cat')) $('#flt-cat').onchange = e => { filters.cat = e.target.value; render(false); };
   if ($('#flt-sort')) $('#flt-sort').onchange = e => { filters.sort = e.target.value; render(false); };
+  if ($('#flt-scope')) $('#flt-scope').onchange = e => {
+    filters.scope = e.target.value;
+    // «كل الفترات» و«الفترة اللي فوق» مالهمش تواريخ — لو فيه تواريخ قديمة من «فترة محددة» تتشال
+    // عشان مايفضلش البحث مقيّد بتواريخ مش ظاهرة في الاختيار
+    if (filters.scope !== 'range') { filters.from = ''; filters.to = ''; }
+    render(false);
+  };
+  if ($('#flt-period')) $('#flt-period').onchange = e => {
+    if (e.target.value === '') return;
+    const pp = periods(activeFamily())[Number(e.target.value)];
+    if (!pp) return;
+    filters.from = pp.f || '';
+    filters.to = (pp.t && pp.t !== '9999-12-31') ? pp.t : '';
+    filters.scope = 'range';
+    render(false);
+  };
   ['from', 'to', 'min', 'max'].forEach(k => {
     const el = $('#flt-' + k);
-    if (el) el.onchange = e => { filters[k] = e.target.value; render(false); };
+    if (el) el.onchange = e => {
+      filters[k] = e.target.value;
+      // أي تاريخ بيدخل المستخدم بيخلي النطاق «فترة محددة» — مفيش تواريخ في وضع «كل الفترات»
+      if ((k === 'from' || k === 'to') && e.target.value) filters.scope = 'range';
+      render(false);
+    };
   });
   if ($('#repModeSel')) $('#repModeSel').onchange = e => {
     const v = e.target.value;
@@ -8384,7 +8430,7 @@ document.addEventListener('click', async e => {
     }
   }
   else if (b.id === 'flt-toggle') { state.logFilterOpen = !state.logFilterOpen; render(false); }
-  else if (b.id === 'flt-clear') { filters = { q: '', type: 'all', mem: 'all', cat: 'all', sort: 'newest', from: '', to: '', min: '', max: '' }; render(false); }
+  else if (b.id === 'flt-clear') { filters = { q: '', type: 'all', mem: 'all', cat: 'all', sort: 'newest', from: '', to: '', min: '', max: '', scope: 'all' }; render(false); }
   else if (d.ty && !voiceHold) { clearVoiceDraft(); setTy(d.ty); }
   else if (d.edit) { const item = fam.tx.find(x => x.id === d.edit); if (item) openSheet(item); }
   else if (d.del) {
