@@ -947,7 +947,7 @@ const ADMIN_WA = '201211464380';
 const SUB_PRICE_P = 5000;
 const SUB_TRIAL_DAYS = 14;
 // رقم الإصدار الظاهر في الإعدادات — بيتغير مع كل نشرة (قاعدة محمد: الإصدار لازم يبان في الشاشة)
-const APP_VERSION = 'v263';
+const APP_VERSION = 'v266';
 const APP_URL = 'https://mohamedsherif97.github.io/masroufi/';
 // تنبيهات الميزانية مقفولة مؤقتًا بقرار ٢٢ ديسمبر ٢٠٢٦: أرقامها مضخمة لحد ما مشكلة
 // الفترات تتظبط (كل التاريخ بيتحسب على إنه الشهر الحالي). الرجوع بسطر واحد: خليها true.
@@ -2825,9 +2825,20 @@ async function recordPaidExpense(fam, key, title, amountP, dateStr, catId, subId
     created_by: uid, updated_by: uid
   };
   if (state.mode === 'cloud' && sb) {
-    const r = await sb.from('transactions').insert(row);
-    if (r && r.error) { toast('مش قادر أسجل المصروف: ' + r.error.message, 'err'); return null; }
-    await syncFromSupabase();
+    // الحركة بتتحط في الشاشة والكاش الأول، وبعدها بتتحاول على السيرفر.
+    // لو النت مقفول بتروح الطابور وتترفع لوحدها — مش بتضيع ومش بتفشل في صمت.
+    fam.tx.push({ id: txId, idempotencyKey: row.idempotency_key, type: 'out', amountP: amountP, cat: catName || 'أخرى', sub: 'متفرقات', mem: (fam.members[0] && fam.members[0].name) || '—', date: date, note: title, sal: false, startsPeriod: false, pay: '', ts: Date.now(), syncStatus: 'pending' });
+    saveCache(); render(false);
+    const res = await runCloudWrite({ table: 'transactions', op: 'upsert', onConflict: 'family_id,idempotency_key', payload: row });
+    if (res === 'blocked' || res === 'error') {
+      // السيرفر رفض (اشتراك خلص أو صلاحية): منسيبش الحركة معلّقة في الشاشة
+      fam.tx = fam.tx.filter(t => t && t.id !== txId);
+      saveCache(); render(false);
+      if (res === 'error') toast('مش قادر أسجل المصروف دلوقتي — جرّب تاني', 'err');
+      return null;
+    }
+    if (res === 'done') { await syncFromSupabase(); }
+    else toast('اتسجل على الموبايل — هيتـرفع لوحده أول ما النت يرجع', 'ok');
   } else {
     fam.tx.push({ id: txId, type: 'out', amountP: amountP, cat: 'أخرى', sub: 'متفرقات', mem: (fam.members[0] && fam.members[0].name) || '—', date: date, note: title, sal: false, startsPeriod: false });
     saveCache(); render(false);
@@ -2836,21 +2847,50 @@ async function recordPaidExpense(fam, key, title, amountP, dateStr, catId, subId
 }
 // «تراجع» بيمسح المصروف اللي اتسجل مع الدفع. بيرجع نتيجة حقيقية عشان الرسالة تقول اللي حصل فعلًا:
 // {ok:true} | {ok:false, reason:'no_tx'|'missing'|'edited'|'blocked'|'offline'|'error', amountP?, message?}
+// «تراجع» أوفلاين: بنمسح محليًا وبنحط المسح في الطابور. لو الحركة نفسها لسه في الطابور
+// (اتدفعت أوفلاين وما اترفعتش)، بنشيلها من الطابور بدل ما نبعت تحديث لصف مش موجود.
+function undoPaidExpenseOffline(fam, txId, expectedP) {
+  const t = (fam.tx || []).find(x => x && x.id === txId);
+  if (!t || t.deletedAt) return { ok: false, reason: 'missing' };
+  if (expectedP && Number(t.amountP) !== Number(expectedP)) return { ok: false, reason: 'edited', amountP: Number(t.amountP) };
+  t.deletedAt = new Date().toISOString();
+  const item = { table: 'transactions', op: 'update', payload: { deleted_at: t.deletedAt, ...(state.cloudUser && state.cloudUser.id ? { updated_by: state.cloudUser.id } : {}) }, match: [['id', txId], ['family_id', fam.id]] };
+  const qi = (state.syncQueue || []).findIndex(q => q && q.table === 'transactions' && q.payload && q.payload.id === txId);
+  if (qi >= 0) {
+    const q = state.syncQueue[qi];
+    state.syncQueue.splice(qi, 1);
+    try { clearPendingFor(q); } catch (_) {}
+    if (!state.syncQueue.length) { try { clearPendingFor(item); } catch (_) {} }
+  } else {
+    runCloudWrite(item);
+  }
+  saveCache(); render(false);
+  return { ok: true, offline: true };
+}
 async function removePaidExpense(fam, txId, expectedP) {
   if (!txId) return { ok: false, reason: 'no_tx' };   // علامة قديمة من غير حركة مربوطة
   if (state.mode === 'cloud' && sb) {
+    // نت مقفول: التراجع بيحصل على الموبايل والمسح بيدخل الطابور — مش بيتعلق على الشبكة
+    if (!state.online) return undoPaidExpenseOffline(fam, txId, expectedP);
     let row = null;
     try {
       const r = await sb.from('transactions').select('id,amount_piasters,deleted_at').eq('id', txId).eq('family_id', fam.id).maybeSingle();
-      if (r && r.error) return { ok: false, reason: 'error', message: r.error.message || '' };
+      if (r && r.error) {
+        // الشبكة وقعت في نص الطريق: التراجع بيتعمل محليًا وبيدخل الطابور
+        if (isNetworkError(r.error)) return undoPaidExpenseOffline(fam, txId, expectedP);
+        return { ok: false, reason: 'error', message: r.error.message || '' };
+      }
       row = (r && r.data) || null;
-    } catch (e) { return { ok: false, reason: 'offline' }; }
+    } catch (e) { return undoPaidExpenseOffline(fam, txId, expectedP); }
     if (!row || row.deleted_at) return { ok: false, reason: 'missing' };   // اتمسح قبل كده
     if (expectedP && Number(row.amount_piasters) !== Number(expectedP))
       return { ok: false, reason: 'edited', amountP: Number(row.amount_piasters) };   // اتعدل بإيد — منلمسوش
     // السيرفر في وضع قراءة بس بيرجع 200 وبدون صفوف، فبنعتبر المسح ناجح بس لو الصف رجع فعلاً
     const u = await sb.from('transactions').update({ deleted_at: new Date().toISOString(), ...(fnOn() && state.cloudUser?.id ? {updated_by:state.cloudUser.id} : {}) }).eq('id', txId).eq('family_id', fam.id).is('deleted_at', null).select('id');
-    if (u && u.error) return { ok: false, reason: 'error', message: u.error.message || '' };
+    if (u && u.error) {
+      if (isNetworkError(u.error)) return undoPaidExpenseOffline(fam, txId, expectedP);
+      return { ok: false, reason: 'error', message: u.error.message || '' };
+    }
     if (!u || !Array.isArray(u.data) || !u.data.length) return { ok: false, reason: 'blocked' };
     await syncFromSupabase();
     return { ok: true };
@@ -2984,11 +3024,14 @@ function vCommitments(fam, p, P, items) {
   if (state.commitAdd) {
     h += `<div style="margin-top:8px"><input id="ca-title" placeholder="اسم الحاجة اللي بتتكرر (مثلاً: باقة النت)" maxlength="60"><div class="row" style="margin-top:6px"><input id="ca-amt" type="text" inputmode="decimal" data-money placeholder="المبلغ (ج.م)"><button type="button" class="btn-ok" id="commitAddSave" style="flex:0 0 auto">ضيف</button><button type="button" class="btn-sec" id="commitAddCancel" style="flex:0 0 auto">إلغاء</button></div></div>`;
   }
-  if (!rows.length) return '';   // كارت فاضي مالوش لازمة
+  // الكارت مبيختفيش لو فيه مدفوعات في الفترة — «مدفوع» و«تراجع» لازم يفضلوا في المتناول
+  if (!rows.length && !((c.paid || []).length)) return '';
   const visRows = rows.filter(r => !r.hidden);
   if (!state.commitOpen) {
     // مقفول: الإجمالي بس — مفيش بنود ولا سطر «+ ن التزام كمان»
-    h += `<div class="li"><span class="sp mut">الإجمالي (الفترة دي)</span><b style="font-size:16px">${fmtExact(totalP)}</b></div>`;
+    h += rows.length
+      ? `<div class="li"><span class="sp mut">الإجمالي (الفترة دي)</span><b style="font-size:16px">${fmtExact(totalP)}</b></div>`
+      : `<div class="li"><span class="sp mut">مفيش حاجة مستنية في الفترة دي</span><b style="font-size:16px">0</b></div>`;
     if (c.paidP > 0) h += `<div class="mut" style="margin-top:4px">ومدفوع في الفترة دي ${fmtExact(c.paidP)}</div>`;
     h += `</div>`;
     return h;
@@ -8924,7 +8967,8 @@ document.addEventListener('click', async e => {
         if (e.wasActive !== false) r.active = true;
         saveCache();
         if (state.mode === 'cloud' && sb) {
-          await rawWrite('recurring_transactions', 'update', { next_due_date: e.prevDue, is_active: r.active !== false }, [['id', r.id], ['family_id', fam.id]]);
+          // أوفلاين كمان: رجوع الميعاد بيدخل الطابور، وإلا السيرفر يفضل شايفه مدفوع
+          await runCloudWrite({ table: 'recurring_transactions', op: 'update', payload: { next_due_date: e.prevDue, is_active: r.active !== false }, match: [['id', r.id], ['family_id', fam.id]] });
         }
       }
     }
@@ -8934,7 +8978,7 @@ document.addEventListener('click', async e => {
         db.paidP = Math.max(0, Number(e.debtBefore) || 0);
         saveCache();
         if (state.mode === 'cloud' && sb) {
-          await rawWrite('debts', 'update', { paid_piasters: db.paidP, status: db.paidP >= (db.totalP || 0) ? 'settled' : 'open' }, [['id', db.id], ['family_id', fam.id]]);
+          await runCloudWrite({ table: 'debts', op: 'update', payload: { paid_piasters: db.paidP, status: db.paidP >= (db.totalP || 0) ? 'settled' : 'open' }, match: [['id', db.id], ['family_id', fam.id]] });
         }
       }
     }
