@@ -947,7 +947,8 @@ const ADMIN_WA = '201211464380';
 const SUB_PRICE_P = 5000;
 const SUB_TRIAL_DAYS = 14;
 // رقم الإصدار الظاهر في الإعدادات — بيتغير مع كل نشرة (قاعدة محمد: الإصدار لازم يبان في الشاشة)
-const APP_VERSION = 'v262';
+const APP_VERSION = 'v263';
+const APP_URL = 'https://mohamedsherif97.github.io/masroufi/';
 // تنبيهات الميزانية مقفولة مؤقتًا بقرار ٢٢ ديسمبر ٢٠٢٦: أرقامها مضخمة لحد ما مشكلة
 // الفترات تتظبط (كل التاريخ بيتحسب على إنه الشهر الحالي). الرجوع بسطر واحد: خليها true.
 const BUDGET_ALERTS = false;
@@ -5812,7 +5813,7 @@ function vMore(fam, p, P, items) {
         ${state.mode === 'cloud' ? `<button type="button" class="btn-sec" id="logoutBtn">تسجيل الخروج</button>` : `<button type="button" class="btn-sec" id="goCloudBtn">دخول بحسابك</button>`}
       </div></div>
       ${state.mode === 'cloud'
-        ? `<div class="card"><h2>🔗 كود دعوة العائلة: ${esc(fam.inviteCode)}</h2><button type="button" class="btn-sec" id="copyInvBtn">انسخ الكود</button></div>`
+        ? `<div class="card"><h2>🔗 كود دعوة العائلة: ${esc(fam.inviteCode)}</h2><div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:8px"><button type="button" class="btn-ok" id="waInvBtn" style="padding:9px 14px;font-size:13.5px">📲 ابعت دعوة للعيلة على واتساب</button><button type="button" class="btn-sec" id="copyInvBtn">انسخ الكود</button></div></div>`
         : `<div class="card"><h2>🔗 دعوة العيلة</h2>
       <div class="mut" style="line-height:1.8">دعوة العيلة بتحتاج حساب. انت دلوقتي شغّال من غير حساب، وكل بياناتك محفوظة على الموبايل ده لوحده — مفيش كود دعوة ومفيش مزامنة مع موبايل تاني.</div>
       <button type="button" class="btn-sec" id="goCloudBtnFam" style="margin-top:8px">اعمل حساب عشان تدعو العيلة</button>
@@ -8515,6 +8516,12 @@ document.addEventListener('click', async e => {
     saveCache(); render(false); toast('اتشال القفل — ادخل بحسابك تاني', 'ok');
   }
   else if (b.id === 'copyInvBtn') { if (navigator.clipboard) navigator.clipboard.writeText(fam.inviteCode).catch(() => {}); toast('اتنسخ الكود: ' + fam.inviteCode, 'ok'); }
+  else if (b.id === 'waInvBtn') {
+    const invCode = String((fam && fam.inviteCode) || '').trim();
+    if (!invCode) { toast('مفيش كود دعوة للعيلة دلوقتي', 'err'); return; }
+    const waMsg = 'أهلاً 👋\nتعالى نمسك مصاريف البيت مع بعض على تطبيق «مصروفي».\n\n١) افتح اللينك ده من الموبايل:\n' + APP_URL + '\n\n٢) اعمل «حساب جديد»\n\n٣) بعد كده اختار «عندي كود دعوة من عائلة» واكتب الكود ده:\n' + invCode;
+    window.open('https://wa.me/?text=' + encodeURIComponent(waMsg), '_blank');
+  }
   else if (d.invOk || d.invNo) {
     if (state.mode === 'cloud' && sb) {
       const inv = (fam.invitations || []).find(x => x.id === (d.invOk || d.invNo));
