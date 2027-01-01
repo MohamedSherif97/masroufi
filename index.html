@@ -919,7 +919,9 @@ function scheduleReconnect() {
   reconnectTimer = setTimeout(async () => {
     reconnectTimer = null;
     if (navigator.onLine === false) { scheduleReconnect(); return; }
+    // ممكن نكون فاتحين على صورة محفوظة من غير جلسة (id فاضي) — بنحاول نجيب الجلسة الأول
     if (!state.cloudUser) return;
+    if (!queueOwnerId()) { try { await queueOwnerFromSession(); } catch (_) {} }
     state.online = true;               // جرّب تاني؛ لو فشلت هترجع أوفلاين
     const ok = await syncFromSupabase();
     if (ok) { offlineToastShown = false; flushCloudQueue(); }
@@ -938,7 +940,7 @@ const ADMIN_WA = '201211464380';
 const SUB_PRICE_P = 5000;
 const SUB_TRIAL_DAYS = 14;
 // رقم الإصدار الظاهر في الإعدادات — بيتغير مع كل نشرة (قاعدة محمد: الإصدار لازم يبان في الشاشة)
-const APP_VERSION = 'v260';
+const APP_VERSION = 'v261';
 // تنبيهات الميزانية مقفولة مؤقتًا بقرار ٢٢ ديسمبر ٢٠٢٦: أرقامها مضخمة لحد ما مشكلة
 // الفترات تتظبط (كل التاريخ بيتحسب على إنه الشهر الحالي). الرجوع بسطر واحد: خليها true.
 const BUDGET_ALERTS = false;
@@ -1513,6 +1515,59 @@ async function execCloudWrite(item) {
 
 // ===== الطابور والدمج =====
 // كل تغيير محلي بيتعلّم هنا لحد ما يتأكد رفعه، فأي سحب من السيرفر مش بيدهسه.
+// صاحب الحركة: الجداول اللي فيها created_by إلزامي — الطابور لازم يحمل صاحبها قبل أي رفع
+const QUEUE_OWNER_TABLES = new Set(['transactions','categories','budgets','recurring_transactions','debts','savings_goals','savings_holdings','savings_cash_moves','paid_obligations']);
+function queueItemTable(q) { return q ? (q.table || (q.cloudRow ? 'transactions' : null)) : null; }
+function queueOwnerId() { return (state.cloudUser && state.cloudUser.id) || null; }
+// بتحط صاحب الحركة في الطابور: وقت التسجيل لو الجلسة موجودة، وقبل الرفع لو الجلسة رجعت بعدين.
+// (ده كان سبب الرفض: الحركة بتتحفظ على الموبايل من غير صاحب، والسيرفر بيرفضها بـ 23502)
+function stampQueueOwner(q, uid) {
+  if (!q) return;
+  const owner = uid || q.uid || null;
+  if (uid && !q.uid) q.uid = uid;
+  if (!owner) return;
+  if (q.cloudRow && !q.cloudRow.created_by) q.cloudRow.created_by = owner;
+  if (q.payload && (q.op === 'insert' || q.op === 'upsert')) {
+    const needsCol = ('created_by' in q.payload) || QUEUE_OWNER_TABLES.has(queueItemTable(q)) || !!q.ownerRequired;
+    if (needsCol && !q.payload.created_by) q.payload.created_by = owner;
+    if (('updated_by' in q.payload) && !q.payload.updated_by) q.payload.updated_by = owner;
+  }
+}
+// الحركة بقت جاهزة ترفع؟ (التحديث والحذف مش محتاجين صاحب)
+function queueOwnerReady(q) {
+  if (!q || q.op === 'update' || q.op === 'delete') return true;
+  if (q.cloudRow) return !!q.cloudRow.created_by;
+  const p = q.payload || {};
+  if (p.created_by) return true;
+  if ('created_by' in p) return false;
+  return !(QUEUE_OWNER_TABLES.has(queueItemTable(q)) || q.ownerRequired);
+}
+// الجلسة الحالية. لو مش موجودة بتحاول تجيبها من Supabase قبل الرفع (مرة كل 30 ثانية بالكتير)
+let queueOwnerLookupAt = 0;
+async function queueOwnerFromSession(force) {
+  const uid = queueOwnerId();
+  if (uid) return uid;
+  if (!sb || navigator.onLine === false) return null;
+  const now = Date.now();
+  if (!force && now - queueOwnerLookupAt < 30000) return null;
+  queueOwnerLookupAt = now;
+  try {
+    const r = await restoreSession();
+    if (r && r.user && r.user.id) {
+      state.cloudUser = r.user; state.sessionLost = false;
+      try { saveCache(); render(false); } catch (_) {}
+      return r.user.id;
+    }
+  } catch (_) {}
+  return null;
+}
+// فرصة جديدة لكل اللي السيرفر رفضه قبل كده — «مش هيفضل متعلّم مرفوض للأبد»
+function giveQueueItemsAnotherChance() {
+  let n = 0;
+  (state.syncQueue || []).forEach(q => { if (q && q.stuck) { delete q.stuck; q.tries = 0; delete q.err; n++; } });
+  if (n) { try { saveCache(); } catch (_) {} }
+  return n;
+}
 function pendingKeyOf(item) {
   if (!item) return null;
   const table = item.table || (item.cloudRow ? 'transactions' : null);
@@ -1541,6 +1596,7 @@ function clearPendingFor(item) {
 }
 function pushQueue(item) {
   if (!item.qid) item.qid = uuid();
+  try { stampQueueOwner(item, queueOwnerId()); } catch (_) {}
   markPending(item);
   state.syncQueue.push(item);
   try { scheduleQueueRetry(); } catch (_) {}
@@ -1558,6 +1614,8 @@ async function runCloudWrite(item) {
   // التجربة خلصت: قاعدة البيانات بترفض الكتابة أصلاً — بنقول للمستخدم السبب بدل خطأ خام
   if (!subActive()) { toast(subLockKind() === 'sub' ? 'الاشتراك خلص — جدّد عشان تضيف أو تعدّل' : 'التجربة خلصت — فعّل الاشتراك عشان تضيف أو تعدّل', 'err'); return 'blocked'; }
   if (!state.online) { queueWrite(item); return 'queued'; }
+  // مفيش جلسة (صورة محفوظة بس): منبعتش طلب هيرجع مرفوض — الحركة تتحفظ في الطابور وتترفع لوحدها
+  if (!queueOwnerReady({ table: item.table, op: item.op, payload: item.payload })) { queueWrite(item); return 'queued'; }
   try {
     const res = await execCloudWrite(item);
     if (res && res.error) {
@@ -1601,6 +1659,7 @@ function queueErrText(q) {
 // سبب الرفض بالمصري — الكود الإنجليزي بيفضل تحته بخط أصغر لو حد تقني احتاجه
 function queueErrArabic(q) {
   if (!q) return '';
+  if (q.waitingFor === 'session') return 'مستنية تسجيل الدخول — هتترفع لوحدها أول ما الجلسة ترجع، ومش هتتبعت ناقصة.';
   if (!q.err) return 'لسه ما اتجربتش — هتتجرب لوحدها كل دقيقة.';
   const code = String(q.err.code || '').toUpperCase();
   const msg = String(q.err.message || '').toLowerCase();
@@ -1628,25 +1687,40 @@ async function flushCloudQueue() {
   if (flushInFlight) return;   // حارس: مفيش اتنين flush في نفس الوقت
   flushInFlight = true;
   try {
+    // صاحب الحركة من الجلسة الحالية — قبل أي رفع، مش وقت التسجيل بس
+    const uid = await queueOwnerFromSession();
     const remaining = []; let flushed = 0, stuckNow = 0;
-    for (const q of state.syncQueue) {
-      if (!q) continue;
-      // اللي اتعلّم «واقف» مابنحاولش فيه لوحده تاني — بيتجرب لما محمد يضغط «جرّب»
-      if (q.stuck) { remaining.push(q); continue; }
-      if (state.cloudUser && state.cloudUser.id) {
-        if (q.cloudRow && !q.cloudRow.created_by) q.cloudRow.created_by = state.cloudUser.id;
-        if (q.payload && (q.op === 'insert' || q.op === 'upsert') && q.payload.created_by === undefined) q.payload.created_by = state.cloudUser.id;
-      }
-      let error = null;
+    const writeOnce = async (q) => {
       try {
         const res = q.cloudRow
           ? await withNetTimeout(sb.from('transactions').upsert(q.cloudRow, { onConflict: 'family_id,idempotency_key' }), QUEUE_WRITE_TIMEOUT_MS)
           : await withNetTimeout(execCloudWrite(q), QUEUE_WRITE_TIMEOUT_MS);
-        error = (res && res.error) || null;
+        return (res && res.error) || null;
       } catch (e) {
-        error = { code: (e && e.name === 'TimeoutError') ? 'TIMEOUT' : 'THROW', message: String((e && (e.message || e.name)) || e) };
+        return { code: (e && e.name === 'TimeoutError') ? 'TIMEOUT' : 'THROW', message: String((e && (e.message || e.name)) || e) };
       }
-      if (!error || isDuplicateError(error)) { clearPendingFor(q); flushed++; continue; }
+    };
+    for (const q of state.syncQueue) {
+      if (!q) continue;
+      stampQueueOwner(q, uid);
+      // اللي فشل قبل كده بسبب إن مفيش صاحب (أو مستني جلسة) بيرجع يحاول لوحده أول ما الجلسة تيجي
+      if (q.stuck && uid && (q.waitingFor === 'session' || String((q.err || {}).code) === '23502')) { delete q.stuck; q.tries = 0; delete q.err; }
+      // اللي اتعلّم «واقف» مابنحاولش فيه لوحده تاني — بيتجرب لما محمد يضغط «جرّب» أو أول ما الشبكة ترجع
+      if (q.stuck) { remaining.push(q); continue; }
+      // مفيش جلسة لسه: منبعتش طلب فاشل — الحركة تفضل مستنية على الموبايل لحد ما الجلسة ترجع
+      if (!queueOwnerReady(q)) { q.waitingFor = 'session'; remaining.push(q); continue; }
+      delete q.waitingFor;
+      let error = await writeOnce(q);
+      // السيرفر رفض لأن العمود created_by ناقص: بنحط صاحب الحركة ونحاول تاني مرة واحدة
+      if (error && String(error.code) === '23502' && /created_by|updated_by/i.test(String(error.message || ''))) {
+        if (uid) {
+          const col = /created_by/i.test(String(error.message || '')) ? 'created_by' : 'updated_by';
+          if (q.cloudRow) q.cloudRow[col] = uid; else if (q.payload) q.payload[col] = uid;
+          q.ownerRequired = true;
+          error = await writeOnce(q);
+        }
+      }
+      if (!error || isDuplicateError(error)) { clearPendingFor(q); delete q.waitingFor; flushed++; continue; }
       q.tries = (q.tries || 0) + 1;
       q.err = { code: String(error.code || ''), message: String(error.message || error.details || '').slice(0, 220), at: Date.now() };
       // مؤقت ولسه فيه محاولات: بيفضل مستني. غير كده بيتعلّم «واقف» وبيبان بسببه
@@ -1683,7 +1757,7 @@ function openQueueSheet() {
       const dt = p.tx_date || p.debt_date || p.date || p.next_due_date;
       if (dt) bits.push(dl(dt));
       const head = bits.length ? bits.join(' · ') : ((q.table || 'حركة') + ' · ' + (q.op || ''));
-      const why = q.err ? queueErrText(q) : 'لسه ما اتجربتش';
+      const why = q.err ? queueErrText(q) : (q.waitingFor === 'session' ? 'مستنية تسجيل الدخول' : 'لسه ما اتجربتش');
       return '<div class="qitem' + (q.stuck ? ' bad' : '') + '">'
         + '<div class="qhead">' + (q.stuck ? '🛑 ' : '⏳ ') + head + '</div>'
         + '<div class="qerr ar">' + esc(queueErrArabic(q)) + '</div>'
@@ -1733,12 +1807,15 @@ document.addEventListener('click', e => {
   if (dr) { dropQueueItem(Number(dr.dataset.qdrop)); return; }
 });
 
-window.addEventListener('online', () => {
+window.addEventListener('online', async () => {
   state.online = true; offlineToastShown = false;
   render(false);
   resubscribeRealtime();
+  // الشبكة رجعت: أي حاجة اتعلّمت «مرفوضة» بتاخد فرصة جديدة، والجلسة بترجع الأول
+  try { giveQueueItemsAnotherChance(); } catch (_) {}
+  try { await queueOwnerFromSession(true); } catch (_) {}
   // الطابور الأول: أي حاجة لسه ما اترفعتش تطلع قبل أي سحب، وإلا السحب بيدهسها
-  flushCloudQueue().then(() => { if (state.cloudUser) syncFromSupabase(); });
+  flushCloudQueue().then(() => { if (state.cloudUser && state.cloudUser.id) syncFromSupabase(); });
 });
 // رجوع التطبيق للمقدمة: سحب من السيرفر لو النت رجع، ورفع أي حاجة مستنية
 document.addEventListener('visibilitychange', () => {
@@ -9308,7 +9385,7 @@ function ownerNameOf(fam) {
     render(false);
     if (state.cloudUser && state.cloudUser.id) {
       // السحب التقيل (11 جدول) بيستنى أول رسم: الشاشة تبقى قابلة للاستخدام فورًا والبيانات تيجي بعدها
-      setTimeout(() => { try { syncFromSupabase().then(() => flushCloudQueue()).catch(() => {}); } catch (_) {} }, 0);
+      setTimeout(() => { try { giveQueueItemsAnotherChance(); syncFromSupabase().then(() => flushCloudQueue()).catch(() => {}); } catch (_) {} }, 0);
     }
   } catch (e) {
     console.error('[boot]', e);
