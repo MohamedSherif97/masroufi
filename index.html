@@ -3768,16 +3768,18 @@ function savingsZakatCard(fam, t) {
     : 'النصاب النهارده (' + ZAKAT_GOLD_NISAB_G + ' جرام عيار 21)';
   if (nisabNowP != null) {
     h += `<div class="li" style="padding:2px 0"><span class="sp">${nisabLbl}</span><b>${fmtExact(nisabNowP)}</b></div>`;
+    // سطر واحد جنب الرقم نفسه يقول النصاب على سعر البيع مش الشراء (طلب شريف ١ يناير)
+    const nisabRateX = z.cfg.basis === 'silver' ? z.pAg : z.nisabGram;
+    const shopSellX = z.cfg.basis === 'silver' ? savingsShopGramCurrent('999', 'sell') : savingsShopGramCurrent('21', 'sell');
+    if (z.nisabBasis === 'shop' && shopSellX > 0 && nisabRateX > 0 && Math.abs(shopSellX - nisabRateX) >= 0.5) {
+      h += `<div class="mut" style="margin:2px 0 0;line-height:1.7">النصاب محسوب على <b>سعر البيع</b> (${fmtExact(toPiasters(nisabRateX))} للجرام) — مش سعر الشراء اللي فوق (${fmtExact(toPiasters(shopSellX))}).</div>`;
+    }
     h += `<div class="mut" style="margin:2px 0 0;line-height:1.7">النصاب هو الحد الأدنى: أقل منه مفيش زكاة، ولو فضلت فوقه سنة قمرية (${ZAKAT_HAWL_DAYS} يوم) تطلع 2.5%.</div>`;
     // سعر الجرام اللي النصاب اتحسب بيه، وليه ممكن يختلف عن السعر اللي فوق (طلب محمد ٢٤ ديسمبر)
     const nisabRate = z.cfg.basis === 'silver' ? z.pAg : z.nisabGram;
     const nisabGrams = z.cfg.basis === 'silver' ? ZAKAT_SILVER_NISAB_G : ZAKAT_GOLD_NISAB_G;
     if (nisabRate > 0) {
       h += `<div class="mut" style="margin:2px 0 0">الحساب: ${nisabGrams} جرام × ${fmtExact(toPiasters(nisabRate))} للجرام = ${fmtExact(nisabNowP)}.</div>`;
-      const shopSell = z.cfg.basis === 'silver' ? savingsShopGramCurrent('999', 'sell') : savingsShopGramCurrent('21', 'sell');
-      if (z.nisabBasis === 'shop' && shopSell > 0 && Math.abs(shopSell - nisabRate) >= 0.5) {
-        h += `<div class="mut" style="margin:2px 0 0;line-height:1.7">الـ${fmtExact(toPiasters(nisabRate))} ده سعر المحل لما يشتري منك لو بعت. اللي فوق في كارت السعر ${fmtExact(toPiasters(shopSell))} هو اللي بتدفعه لو اشتريت. الفرق بين الرقمين هو الفرق بين سعر المحل لما يبيع ولما يشتري. النصاب محسوب بسعر اللي هتقبضه لو بعت.</div>`;
-      }
     }
     const px = savingsPrice();
     if (z.nisabBasis === 'global') {
@@ -5810,10 +5812,12 @@ function routeString() {
 function parseRoute(hash) {
   const parts = String(hash || '').replace(/^#\/?/, '').split('/').filter(Boolean);
   const t = parts[0], sub = parts[1] || '';
-  if (['sum', 'log', 'plan', 'more'].indexOf(t) < 0) return null;
+  // #sav و #savings بيفتحوا شاشة المدخرات زي ما هي (طلب شريف ١ يناير) — الشاشة مش لازم تحتاج تعرف اسم المسار
+  if (['sum', 'log', 'plan', 'more', 'sav', 'savings'].indexOf(t) < 0) return null;
+  const isSavings = (t === 'sav' || t === 'savings');
   return {
-    tab: t,
-    planSub: t === 'plan' && ROUTE_PLAN_SUBS.indexOf(sub) >= 0 ? sub : null,
+    tab: isSavings ? 'plan' : t,
+    planSub: isSavings ? 'savings' : (t === 'plan' && ROUTE_PLAN_SUBS.indexOf(sub) >= 0 ? sub : null),
     moreSub: t === 'more' && ROUTE_MORE_SUBS.indexOf(sub) >= 0 ? sub : null
   };
 }
@@ -5830,6 +5834,7 @@ function routeSeed() {
   routeReady = true;
   // أول شاشة بتتبدّل في مكانها مش بتتضاف، عشان زرار الرجوع منها يخرج من البرنامج زي الطبيعي
   try { history.replaceState({ masroufi: routeLast }, '', '#' + routeLast); } catch (_) {}
+  if (tab === 'plan' && planSub === 'savings') { try { savingsOpen(); } catch (_) {} }
 }
 function routeRestore() {
   const r = parseRoute(location.hash);
@@ -5844,6 +5849,8 @@ function routeRestore() {
   if (tab === 'plan' && planSub === 'savings') { try { savingsOpen(); } catch (_) {} }
 }
 window.addEventListener('popstate', routeRestore);
+// أي تغيير في الـhash (لينك أو كتابة في العنوان أو رجوع) لازم يفتح شاشته
+window.addEventListener('hashchange', routeRestore);
 
 function render(preserveInput) {
   __mark('render');
@@ -8039,9 +8046,9 @@ document.addEventListener('click', async e => {
   else if (b.id === 'bankMsgAsIn') { if (bankPending) bankApply(bankPending, 'in'); }
   else if (b.id === 'savAutoLink') { state.savMovOpen = true; render(false); const mc = document.getElementById('movCard'); if (mc) { mc.open = true; mc.scrollIntoView({ block: 'start' }); } }
   else if (d.t) { tab = d.t; if (d.t === 'plan' && planSub === 'savings') planSub = 'budgets'; render(false); scrollTo(0, 0); }
-  else if (d.psub) { planSub = d.psub; render(false); if (planSub === 'savings') savingsOpen(); }
+  else if (d.psub) { planSub = d.psub; render(false); scrollTo(0, 0); if (planSub === 'savings') savingsOpen(); }
   else if (d.gosavings) { tab = 'plan'; planSub = 'savings'; render(false); scrollTo(0, 0); savingsOpen(); }
-  else if (d.msub) { moreSub = d.msub; render(false); }
+  else if (d.msub) { moreSub = d.msub; render(false); scrollTo(0, 0); }
   else if (d.amode) { authMode = d.amode; render(false); }
   else if (b.id === 'vd-save') await saveVoiceDebt();
   else if (b.id === 'vd-cancel') { voiceDebt = null; render(false); }
