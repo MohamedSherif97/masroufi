@@ -741,14 +741,6 @@ const daysBetween = (d1, d2) => {
   const [y2, m2, day2] = d2.split('-').map(Number);
   return Math.max(1, Math.round((Date.UTC(y2, m2 - 1, day2) - Date.UTC(y1, m1 - 1, day1)) / 86400000) + 1);
 };
-function addInterval(dateStr, freq) {
-  const [y, m, d] = dateStr.split('-').map(Number);
-  const dt = new Date(Date.UTC(y, m - 1, d, 12, 0, 0));
-  if (freq === 'weekly') dt.setUTCDate(dt.getUTCDate() + 7);
-  else if (freq === 'yearly') dt.setUTCFullYear(dt.getUTCFullYear() + 1);
-  else dt.setUTCMonth(dt.getUTCMonth() + 1);
-  return dt.toISOString().slice(0, 10);
-}
 
 const defaultLocalState = () => ({
   mode: sb ? 'cloud' : 'local',
@@ -947,7 +939,7 @@ const ADMIN_WA = '201211464380';
 const SUB_PRICE_P = 5000;
 const SUB_TRIAL_DAYS = 14;
 // رقم الإصدار الظاهر في الإعدادات — بيتغير مع كل نشرة (قاعدة محمد: الإصدار لازم يبان في الشاشة)
-const APP_VERSION = 'v269';
+const APP_VERSION = 'v270';
 const APP_URL = 'https://mohamedsherif97.github.io/masroufi/';
 // تنبيهات الميزانية مقفولة مؤقتًا بقرار ٢٢ ديسمبر ٢٠٢٦: أرقامها مضخمة لحد ما مشكلة
 // الفترات تتظبط (كل التاريخ بيتحسب على إنه الشهر الحالي). الرجوع بسطر واحد: خليها true.
