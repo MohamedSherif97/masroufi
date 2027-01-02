@@ -1,5 +1,7 @@
 const CACHE_NAME = 'masroufi-cache-v270';
 const CACHE_PREFIX = 'masroufi-cache-';
+// بنحفظ في الكاش ملفات ثابتة بس. أي استجابة API أو صفحة HTML مالهاش مكان هنا.
+const STATIC_EXT = /\.(?:js|css|png|jpe?g|svg|webp|ico|woff2?|json|pdf)$/i;
 const ASSETS = ['./index.html', './privacy.html', './manifest.json', './supabase.min.js', './payroll.js', './icon-192.png', './icon-512.png', './icon-512-maskable.png', './apple-touch-icon-180.png', './favicon-32.png'];
 // لو الشبكة علّقت (نت ضعيف أو سيرفر نايم) منستناش أكتر من كده وبنفتح من الكاش
 const SHELL_TIMEOUT = 4000;
@@ -141,7 +143,7 @@ self.addEventListener('fetch', event => {
  caches.match(event.request)
  .then(cached => cached || fetch(event.request).then(res => {
  // مش بنحمّل pdf.min.js و pdf.worker.min.js على كل تثبيت (١.٣٩ ميجا) — بنحفظهم أول مرة حد يستخدمهم بس
- if (res && res.ok && !res.redirected) {
+ if (res && res.ok && !res.redirected && STATIC_EXT.test(url.pathname)) {
  const copy = res.clone();
  caches.open(CACHE_NAME).then(c => c.put(event.request, copy)).catch(() => {});
  }
