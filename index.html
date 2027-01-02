@@ -5777,18 +5777,17 @@ async function fillAdminCard() {
 }
 async function activateUser(fid, reqId) {
   if (!sb || !fid) { toast('مفيش عائلة مربوطة بالطلب', 'err'); return; }
-  const until = new Date(Date.now() + 30 * 86400000).toISOString();
-  const up = await sb.from('family_subscriptions').upsert({ family_id: fid, status: 'subscribed', paid_until: until, updated_at: new Date().toISOString() }, { onConflict: 'family_id' });
-  if (up && up.error) { toast('مش قادر أفعّل: ' + (up.error.message || ''), 'err'); return; }
-  if (reqId) await sb.from('subscription_requests').update({ status: 'activated', handled_at: new Date().toISOString(), handled_by: state.cloudUser.id }).eq('id', reqId);
+  const r = await sb.rpc('admin_activate_family', { p_family_id: fid, p_request_id: reqId || null, p_days: 30 });
+  if (r && r.error) { toast('مش قادر أفعّل: ' + (r.error.message || ''), 'err'); return; }
   toast('اتفعّل شهر', 'ok');
   fillAdminCard();
 }
 async function makeCode(uid) {
   if (!sb) return null;
-  const code = 'MS' + Math.random().toString(36).slice(2, 8).toUpperCase();
-  const r = await sb.from('activation_codes').insert({ code, user_id: uid || null, created_by: state.cloudUser.id });
+  const r = await sb.rpc('admin_make_code', { p_user_id: uid || null });
   if (r && r.error) { toast('مش قادر أطلع كود: ' + (r.error.message || ''), 'err'); return null; }
+  const code = (r && r.data) ? String(r.data) : '';
+  if (!code) { toast('مش قادر أطلع كود', 'err'); return null; }
   const out = document.getElementById('admCodeOut'); if (out) out.innerHTML = 'الكود: <b dir="ltr">' + esc(code) + '</b>';
   return code;
 }
