@@ -1,4 +1,4 @@
-const CACHE_NAME = 'masroufi-cache-v270';
+const CACHE_NAME = 'masroufi-cache-v272';
 const CACHE_PREFIX = 'masroufi-cache-';
 // الملفين الوحيدين اللي بيتحفظوا وقت الاستخدام — بالاسم الصريح. أي حاجة تانية (API، صفحة، مستند، صورة) مش بتتحفظ.
 const RUNTIME_CACHE_FILES = ['/pdf.min.js', '/pdf.worker.min.js'];
