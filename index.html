@@ -947,7 +947,7 @@ const ADMIN_WA = '201211464380';
 const SUB_PRICE_P = 5000;
 const SUB_TRIAL_DAYS = 14;
 // رقم الإصدار الظاهر في الإعدادات — بيتغير مع كل نشرة (قاعدة محمد: الإصدار لازم يبان في الشاشة)
-const APP_VERSION = 'v266';
+const APP_VERSION = 'v267';
 const APP_URL = 'https://mohamedsherif97.github.io/masroufi/';
 // تنبيهات الميزانية مقفولة مؤقتًا بقرار ٢٢ ديسمبر ٢٠٢٦: أرقامها مضخمة لحد ما مشكلة
 // الفترات تتظبط (كل التاريخ بيتحسب على إنه الشهر الحالي). الرجوع بسطر واحد: خليها true.
@@ -2981,9 +2981,17 @@ function commitmentsCalc(fam, p) {
     debt.push({ key: k, title: 'قسط ' + (d.person || ''), date: d.dueDate || '', amountP: rem, catId: instCat ? instCat.id : null, catName: instCat ? instCat.name : null, subId: null, memId: null, hidden: paidOblHidden(fam, k, d.dueDate, periodKey) });
   });
   const rows = rec.concat(debt).sort((a, b) => String(a.date || '9999').localeCompare(String(b.date || '9999')));
+  // دفع جزئي: البند بيفضل ظاهر بالباقي منه، وميختفيش غير لما يتدفع كله
+  rows.forEach(r => {
+    const mk = paidOblGet(fam, r.key);
+    const paidP = (mk && String(mk.cycle) === String(periodKey)) ? (Number(mk.amountP) || 0) : 0;
+    r.paidP = Math.max(0, Math.min(paidP, r.amountP || 0));
+    r.remainingP = Math.max(0, (r.amountP || 0) - r.paidP);
+    r.hidden = r.remainingP <= 0;
+  });
   // المدفوع مابيتحسبش ضمن «مطلوب منك» — اللي اتدفع خلاص مش مطلوب تاني
-  const recP = rec.filter(r => !r.hidden).reduce((a, r) => a + r.amountP, 0);
-  const debtP = debt.filter(r => !r.hidden).reduce((a, r) => a + r.amountP, 0);
+  const recP = rec.filter(r => !r.hidden).reduce((a, r) => a + (r.remainingP != null ? r.remainingP : r.amountP), 0);
+  const debtP = debt.filter(r => !r.hidden).reduce((a, r) => a + (r.remainingP != null ? r.remainingP : r.amountP), 0);
   // المدفوع الشهر ده من العلامات نفسها — مش من الصفوف، لأن الصف بيسيب الكارت بعد ما يتدفع
   const cyc = periodKey;
   const paid = paidOblList(fam).filter(o => o.cycle === cyc && (Number(o.amountP) || 0) > 0);
@@ -3037,16 +3045,21 @@ function vCommitments(fam, p, P, items) {
     return h;
   }
   // مفتوح: كل بند بالتاريخ والنوع، ومجموع كل نوع، والمجموعين لازم يساووا الرقم اللي فوق
-  const paidBtn = r => (state.confirmPaid === r.key)
-    ? `<span style="display:flex;gap:6px;flex:0 0 auto"><button type="button" class="btn-ok" data-paid-yes="${esc(r.key)}" style="padding:4px 9px;font-size:12px">أيوه، ${fmtExact(r.amountP)}</button><button type="button" class="btn-sec" id="paidNo" style="padding:4px 9px;font-size:12px">لأ</button></span>`
-    : `<button type="button" class="btn-sec" data-paid="${esc(r.key)}" style="flex:0 0 auto;padding:4px 9px;font-size:12px">دفعت؟</button>`;
+  const paidBtn = r => (state.partialKey === r.key)
+    ? `<span style="display:flex;gap:6px;flex:0 0 auto;align-items:center"><input id="part-amt" inputmode="decimal" data-money placeholder="المبلغ" style="width:88px;padding:4px 8px;font-size:12px"><button type="button" class="btn-ok" id="partSave" style="padding:4px 9px;font-size:12px">سجّل</button><button type="button" class="btn-sec" id="partCancel" style="padding:4px 9px;font-size:12px">لأ</button></span>`
+    : (state.confirmPaid === r.key)
+    ? `<span style="display:flex;gap:6px;flex:0 0 auto"><button type="button" class="btn-ok" data-paid-yes="${esc(r.key)}" style="padding:4px 9px;font-size:12px">أيوه، ${fmtExact(r.remainingP != null ? r.remainingP : r.amountP)}</button><button type="button" class="btn-sec" id="paidNo" style="padding:4px 9px;font-size:12px">لأ</button></span>`
+    : `<span style="display:flex;gap:6px;flex:0 0 auto"><button type="button" class="btn-ok" data-paid="${esc(r.key)}" style="padding:4px 9px;font-size:12px">دفعت؟</button><button type="button" class="btn-sec" data-part="${esc(r.key)}" style="padding:4px 9px;font-size:12px">جزء</button></span>`;
+  const partLine = r => (r.paidP > 0 && !r.hidden)
+    ? `<div class="mut" style="margin:2px 0 4px;font-size:12px">دفعت منه ${fmtExact(r.paidP)} · فاضل ${fmtExact(r.remainingP)} <button type="button" class="btn-sec" data-part-undo="${esc(r.key)}" style="padding:2px 8px;font-size:11px;margin-inline-start:6px">تراجع عن آخر دفعة</button></div>`
+    : '';
   if (c.rec.length) {
     h += `<div class="li" style="margin-top:8px"><span class="sp"><b>مصاريف متكررة</b></span><b>${fmtExact(c.recP)}</b></div>`;
-    c.rec.filter(r => !r.hidden).forEach(r => { h += `<div class="li"><span class="sp">${esc(r.title)}${r.date ? ' · ' + dlLat(r.date) : ''}</span><b>${fmtExact(r.amountP)}</b>${paidBtn(r)}</div>`; });
+    c.rec.filter(r => !r.hidden).forEach(r => { h += `<div class="li"><span class="sp">${esc(r.title)}${r.date ? ' · ' + dlLat(r.date) : ''}</span><b>${fmtExact(r.remainingP != null ? r.remainingP : r.amountP)}</b>${paidBtn(r)}</div>${partLine(r)}`; });
   }
   if (c.debt.length) {
     h += `<div class="li" style="margin-top:8px"><span class="sp"><b>ديون عليك</b></span><b>${fmtExact(c.debtP)}</b></div>`;
-    c.debt.filter(r => !r.hidden).forEach(r => { h += `<div class="li"><span class="sp">${esc(r.title)}${r.date ? ' · ' + dlLat(r.date) : ''}</span><b>${fmtExact(r.amountP)}</b>${paidBtn(r)}</div>`; });
+    c.debt.filter(r => !r.hidden).forEach(r => { h += `<div class="li"><span class="sp">${esc(r.title)}${r.date ? ' · ' + dlLat(r.date) : ''}</span><b>${fmtExact(r.remainingP != null ? r.remainingP : r.amountP)}</b>${paidBtn(r)}</div>${partLine(r)}`; });
   }
   h += `<div class="li" style="margin-top:8px;border-top:1px solid var(--line)"><span class="sp">الإجمالي</span><b>${fmtExact(c.recP + c.debtP)}</b></div>`;
   const paidRows = c.paid || [];
@@ -5715,7 +5728,6 @@ function vSubCard(fam) {
     ${!active && s && s.status === 'subscribed' && s.paidUntil ? `<div class="mut" style="margin-top:-2px">الاشتراك كان لحد ${esc(dl(String(s.paidUntil).slice(0, 10)))}</div>` : ''}
     <div class="li"><span class="sp">السعر</span><b>${subPriceTxt()}</b></div>
     <div class="mut" style="margin:2px 0 0">السعر ده بيغطي العائلة كلها — أي حد فيها بيدخل بنفس الاشتراك. وأول ${num(SUB_TRIAL_DAYS, 0)} يوم مجانًا.</div>
-    <div class="mut" style="margin:4px 0 0">الاسترداد خلال 24 ساعة من الدفع.</div>
     ${!active ? `<div class="alert-banner danger" style="margin-top:8px">${subLockKind() === 'sub' ? 'اشتراكك خلص — بياناتك كلها موجودة وتقدر تقرأها وتصدّرها، بس مش هتقدر تضيف أو تعدّل لحد ما تجدد.' : 'التجربة خلصت — تقدر تقرأ بياناتك وتصدّرها، بس مش هتقدر تضيف أو تعدّل لحد ما تشترك.'}</div>` : ''}
     <div class="mut" style="margin:10px 0 4px;font-weight:700">ادفع على أي رقم من دول</div>
     ${pay('إنستا باي', '01211464380')}${pay('أورنج كاش', '01211464380')}${pay('فودافون كاش', '01061059815')}
@@ -8894,6 +8906,66 @@ document.addEventListener('click', async e => {
     }
     toast('اتضاف للقايمة: ' + title, 'ok');
   }
+  else if (d.part) { state.partialKey = d.part; state.confirmPaid = null; render(false); setTimeout(() => { const i = $('#part-amt'); if (i) i.focus(); }, 60); }
+  else if (b.id === 'partCancel') { state.partialKey = null; render(false); }
+  else if (b.id === 'partSave') {
+    const row = (state.commitRows || []).find(r => r.key === state.partialKey);
+    if (!row) { state.partialKey = null; render(false); return; }
+    const rem = row.remainingP != null ? row.remainingP : row.amountP;
+    const valP = toPiasters(numVal('#part-amt'));
+    if (!(valP > 0)) { toast('اكتب المبلغ اللي دفعته', 'err'); return; }
+    if (valP > rem) { toast('أكبر من الفاضل (' + fmtExact(rem) + ') — لو دفعت كله اضغط «دفعت؟»', 'err'); return; }
+    const txId = await recordPaidExpense(fam, row.key, row.title, valP, row.date, row.catId, row.subId, row.memId, row.catName);
+    if (!txId) return;
+    const prev = paidOblGet(fam, row.key) || {};
+    const parts = (prev.parts || []).filter(x => x && x.txId).slice();
+    parts.push({ txId, amountP: valP });
+    const totalPaid = parts.reduce((a, x) => a + (Number(x.amountP) || 0), 0);
+    const mark = Object.assign({}, prev, { cycle: periodKeyOf(fam, today()), txId: parts[0].txId, title: row.title, amountP: totalPaid, parts, catName: row.catName || null });
+    const full = totalPaid >= (row.amountP || 0);
+    if (full && row.key.indexOf('rec:') === 0) {
+      const r = (fam.recurring || []).find(x => x.id === row.key.slice(4));
+      if (r) {
+        const prevDue = r.nextDueDate, next = prevDue ? advanceDueDate(prevDue, r.freq || 'monthly') : null;
+        const ended = !!(prevDue && r.endsOn && next > r.endsOn);
+        mark.prevDue = prevDue; mark.wasActive = r.active !== false;
+        r.nextDueDate = next; if (ended) r.active = false; saveCache();
+        if (state.mode === 'cloud' && sb) await runCloudWrite({ table: 'recurring_transactions', op: 'update', payload: Object.assign({ next_due_date: next }, ended ? { is_active: false } : {}), match: [['id', r.id], ['family_id', fam.id]] });
+      }
+    } else if (full && row.key.indexOf('debt:') === 0) {
+      const db = (fam.debts || []).find(x => x.id === row.key.slice(5));
+      if (db) {
+        const before = db.paidP || 0; db.paidP = Math.min(db.totalP || 0, before + valP);
+        mark.debtId = db.id; mark.debtBefore = before; saveCache();
+        if (state.mode === 'cloud' && sb) await runCloudWrite({ table: 'debts', op: 'update', payload: { paid_piasters: db.paidP, status: db.paidP >= (db.totalP || 0) ? 'settled' : 'open' }, match: [['id', db.id], ['family_id', fam.id]] });
+      }
+    }
+    await paidOblSet(fam, row.key, mark);
+    state.partialKey = null;
+    render(false);
+    if (state.mode === 'cloud' && sb) { await syncFromSupabase(); render(false); }
+    toast(full ? 'اتسجل كله — البند خلص' : 'اتسجل ' + fmtExact(valP) + ' — فاضل ' + fmtExact(Math.max(0, (row.amountP || 0) - totalPaid)), 'ok');
+  }
+  else if (d.partUndo) {
+    const mk = paidOblGet(fam, d.partUndo) || {};
+    const parts = (mk.parts || []).slice();
+    const last = parts.pop();
+    if (!last || !last.txId) { toast('مفيش دفعة جزئية مسجلة على البند ده', 'err'); return; }
+    const del = await removePaidExpense(fam, last.txId, last.amountP);
+    if (!del.ok) {
+      render(false);
+      toast(del.reason === 'offline' ? 'مفيش نت، فالتراجع ما اتنفذش — جرّب تاني والنت شغال'
+        : del.reason === 'blocked' ? 'مش قادر أرجّع الدفعة — الحساب في وضع قراءة بس'
+        : 'مش قادر أرجّع الدفعة: ' + (del.message || 'السيرفر رفض'), 'err');
+      return;
+    }
+    const totalPaid = parts.reduce((a, x) => a + (Number(x.amountP) || 0), 0);
+    const nextMark = totalPaid > 0 ? Object.assign({}, mk, { amountP: totalPaid, parts, txId: parts[0] ? parts[0].txId : null }) : null;
+    await paidOblSet(fam, d.partUndo, nextMark);
+    render(false);
+    if (state.mode === 'cloud' && sb) { await syncFromSupabase(); render(false); }
+    toast('اتلغت آخر دفعة — البند رجع بالباقي', 'ok');
+  }
   else if (d.paid) { state.confirmPaid = d.paid; render(false); }
   else if (b.id === 'paidNo') { state.confirmPaid = null; render(false); }
   else if (b.id === 'paidOpen') { state.paidOpen = !state.paidOpen; render(false); }
@@ -8901,10 +8973,16 @@ document.addEventListener('click', async e => {
     const rows = state.commitRows || [];
     const row = rows.find(r => r.key === d.paidYes);
     if (!row) return;
-    const txId = await recordPaidExpense(fam, row.key, row.title, row.amountP, row.date, row.catId, row.subId, row.memId, row.catName);
+    // المبلغ اللي بيتسجل = الباقي من البند (مش المبلغ الأصلي) — عشان الدفع الجزئي مايتحسبش مرتين
+    const payP = (row.remainingP != null ? row.remainingP : row.amountP);
+    const txId = await recordPaidExpense(fam, row.key, row.title, payP, row.date, row.catId, row.subId, row.memId, row.catName);
     if (!txId) return;
+    const prevMark = paidOblGet(fam, row.key) || {};
+    const prevParts = (prevMark.parts || []).filter(x => x && x.txId).slice();
+    prevParts.push({ txId, amountP: payP });
+    const paidTotalP = prevParts.reduce((a, x) => a + (Number(x.amountP) || 0), 0);
     // العلامة بتتختم بالفترة اللي هو بيدفع فيها (اللي شايفها على الشاشة)
-    const mark = { cycle: lastCommitPeriodKey || periodKeyOf(fam, today()), txId, title: row.title, amountP: row.amountP, catName: row.catName || null };
+    const mark = { cycle: lastCommitPeriodKey || periodKeyOf(fam, today()), txId: prevParts[0].txId, title: row.title, amountP: paidTotalP, parts: prevParts, catName: row.catName || null };
     let nextTxt = '';
     if (row.key.indexOf('rec:') === 0) {
       // المتكرر لازم يتحرك للميعاد الجاي، وإلا يفضل «مستحق» ويتسجل مرتين
@@ -8929,7 +9007,7 @@ document.addEventListener('click', async e => {
       const db = (fam.debts || []).find(x => x.id === row.key.slice(5));
       if (db) {
         const before = db.paidP || 0;
-        const after = Math.min(db.totalP || 0, before + row.amountP);
+        const after = Math.min(db.totalP || 0, before + payP);
         mark.debtId = db.id; mark.debtBefore = before;
         db.paidP = after;
         nextTxt = after >= (db.totalP || 0) ? ' · الدين خالص' : ' · فاضل ' + fmtExact((db.totalP || 0) - after);
