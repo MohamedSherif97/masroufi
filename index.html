@@ -3036,7 +3036,7 @@ function vDeficitCard(fam) {
     state.deficitAck = state.deficitAck || {};
     if (state.deficitAck[key]) return '';
     return `<div class="card" id="deficitCard" style="border:2px solid #F59E0B"><h2>⚠️ عجز مرحّل من الفترة اللي فاتت</h2>` +
-      `<div class="mut" style="line-height:1.9">الفترة دي بدأت بعجز <b style="font-size:15px">${fmtExact(cur.carryP)}</b> ج.م من اللي فات، ومدخراتك ${fmtExact(savP)} ج.م — مش مكفية تغطيه.<br>الرقم الكبير تحت محسوب بعد العجز ده، مش من غيره.</div>` +
+      `<div class="mut" style="line-height:1.9">الفترة دي بدأت بعجز <b style="font-size:15px">${fmtExact(cur.carryP)}</b> من اللي فات، ومدخراتك ${fmtExact(savP)} — مش مكفية تغطيه.<br>الرقم الكبير تحت محسوب بعد العجز ده، مش من غيره.</div>` +
       `<div class="row" style="margin-top:10px;gap:6px;flex-wrap:wrap">` +
       `<button type="button" class="btn-sec" id="deficitSavBtn">شوف المدخرات</button>` +
       `<button type="button" class="btn-ok" data-deficit-ack="${esc(key)}">تمام، هظبط مصاريفي</button>` +
