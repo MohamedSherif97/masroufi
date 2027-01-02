@@ -1,6 +1,6 @@
-const CACHE_NAME = 'masroufi-cache-v269';
+const CACHE_NAME = 'masroufi-cache-v271';
 const CACHE_PREFIX = 'masroufi-cache-';
-const ASSETS = ['./index.html', './privacy.html', './manifest.json', './supabase.min.js', './payroll.js', './pdf.min.js', './pdf.worker.min.js', './icon-192.png', './icon-512.png', './icon-512-maskable.png', './apple-touch-icon-180.png', './favicon-32.png'];
+const ASSETS = ['./index.html', './privacy.html', './manifest.json', './supabase.min.js', './payroll.js', './icon-192.png', './icon-512.png', './icon-512-maskable.png', './apple-touch-icon-180.png', './favicon-32.png'];
 // لو الشبكة علّقت (نت ضعيف أو سيرفر نايم) منستناش أكتر من كده وبنفتح من الكاش
 const SHELL_TIMEOUT = 4000;
 
@@ -139,7 +139,14 @@ self.addEventListener('fetch', event => {
 
  event.respondWith(
  caches.match(event.request)
- .then(cached => cached || fetch(event.request))
+ .then(cached => cached || fetch(event.request).then(res => {
+ // مش بنحمّل pdf.min.js و pdf.worker.min.js على كل تثبيت (١.٣٩ ميجا) — بنحفظهم أول مرة حد يستخدمهم بس
+ if (res && res.ok && !res.redirected) {
+ const copy = res.clone();
+ caches.open(CACHE_NAME).then(c => c.put(event.request, copy)).catch(() => {});
+ }
+ return res;
+ }))
  .catch(() => new Response('', { status: 504, statusText: 'offline' }))
  );
 });
