@@ -2426,32 +2426,113 @@ function exportCSV(items) {
 }
 // ------------------------------ قفل التطبيق ------------------------------
 const PIN_KEY = 'masroufi_pin';
-let pinSession = false;   // الفتح بيسري على التحميل الحالي بس — أي فتح جديد للتطبيق بيطلب الرقم
+const PIN_GRACE_KEY = 'masroufi_pin_until';      // «افضل مفتوح ٥ دقايق» — بيتخزن للجلسة بس
+const PIN_GRACE_ON_KEY = 'masroufi_pin_grace';
+const PIN_GRACE_MS = 5 * 60 * 1000;
+const PIN_ITER = 150000;
+let pinSession = false;   // الفتح بيسري على التحميل الحالي
 function pinCfg() { try { return JSON.parse(localStorage.getItem(PIN_KEY) || 'null'); } catch (_) { return null; } }
-function pinRequired() { return !!pinCfg() && !pinSession; }
-async function pinHash(pin, salt) {
-  const data = new TextEncoder().encode(salt + ':' + pin);
-  if (window.crypto && crypto.subtle) {
-    const buf = await crypto.subtle.digest('SHA-256', data);
-    return [...new Uint8Array(buf)].map(b => b.toString(16).padStart(2, '0')).join('');
+function pinGraceOn() { try { return localStorage.getItem(PIN_GRACE_ON_KEY) !== '0'; } catch (_) { return true; } }
+function pinGraceLeft() {
+  if (!pinGraceOn()) return 0;
+  try { const until = Number(sessionStorage.getItem(PIN_GRACE_KEY) || '0') || 0; return Math.max(0, until - Date.now()); } catch (_) { return 0; }
+}
+function pinMarkUnlocked() {
+  pinSession = true;
+  try {
+    if (pinGraceOn()) sessionStorage.setItem(PIN_GRACE_KEY, String(Date.now() + PIN_GRACE_MS));
+    else sessionStorage.removeItem(PIN_GRACE_KEY);
+  } catch (_) {}
+}
+function pinRequired() { return !!pinCfg() && !pinSession && pinGraceLeft() <= 0; }
+// الرقم بيتحفظ مشفر (PBKDF2-SHA256 · 150 ألف دورة · ملح عشوائي لكل جهاز) — مش بيتحفظ نفسه أبدًا
+async function pinHash(pin, salt, iter) {
+  const enc = new TextEncoder();
+  if (window.crypto && crypto.subtle && crypto.subtle.importKey && crypto.subtle.deriveBits) {
+    const key = await crypto.subtle.importKey('raw', enc.encode(pin), 'PBKDF2', false, ['deriveBits']);
+    const bits = await crypto.subtle.deriveBits({ name: 'PBKDF2', salt: enc.encode(salt), iterations: iter || PIN_ITER, hash: 'SHA-256' }, key, 256);
+    return [...new Uint8Array(bits)].map(b => b.toString(16).padStart(2, '0')).join('');
   }
+  const data = enc.encode(salt + ':' + pin);
   let h = 2166136261;
   for (let i = 0; i < data.length; i++) { h ^= data[i]; h = Math.imul(h, 16777619); }
   return 'fnv' + (h >>> 0).toString(16);
 }
-async function pinSet(pin) {
-  const salt = Math.random().toString(36).slice(2, 10);
-  localStorage.setItem(PIN_KEY, JSON.stringify({ v: 1, salt, hash: await pinHash(pin, salt), at: today() }));
-  pinSession = true;
+async function pinVerifyHash(cfg, pin) {
+  if (!cfg || !pin) return false;
+  if (cfg.v === 1) {   // رقم محفوظ بالنسخة القديمة (SHA-256) — بيتقبل عادي
+    if (!(window.crypto && crypto.subtle && crypto.subtle.digest)) return false;
+    const buf = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(cfg.salt + ':' + pin));
+    const h = [...new Uint8Array(buf)].map(b => b.toString(16).padStart(2, '0')).join('');
+    return h === cfg.hash;
+  }
+  return (await pinHash(pin, cfg.salt, cfg.iter)) === cfg.hash;
 }
-function pinClear() { localStorage.removeItem(PIN_KEY); pinSession = false; }
+async function pinSet(pin) {
+  const salt = [...crypto.getRandomValues(new Uint8Array(16))].map(b => b.toString(16).padStart(2, '0')).join('');
+  const prev = pinCfg() || {};
+  const next = { v: 2, algo: 'pbkdf2-sha256', iter: PIN_ITER, salt, hash: await pinHash(pin, salt), at: today() };
+  if (prev.bio) next.bio = prev.bio;   // البصمة تفضل مفعّلة لو كانت متسجلة
+  localStorage.setItem(PIN_KEY, JSON.stringify(next));
+  pinMarkUnlocked();
+}
+function pinClear() {
+  localStorage.removeItem(PIN_KEY);
+  pinSession = false;
+  try { sessionStorage.removeItem(PIN_GRACE_KEY); sessionStorage.removeItem('masroufi_pin_tries'); } catch (_) {}
+}
+// ---------- فتح بالبصمة/الوش (WebAuthn · المفتاح على الجهاز نفسه) ----------
+function pinBioSupported() { return !!(window.PublicKeyCredential && navigator.credentials && navigator.credentials.create); }
+async function pinBioPlatformOk() {
+  try { return !!(await PublicKeyCredential.isUserVerifyingPlatformAuthenticatorAvailable()); } catch (_) { return false; }
+}
+function pinB64Url(buf) {
+  let s = ''; const a = new Uint8Array(buf);
+  for (let i = 0; i < a.length; i++) s += String.fromCharCode(a[i]);
+  return btoa(s).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+}
+function pinFromB64Url(v) {
+  const p = String(v || '').replace(/-/g, '+').replace(/_/g, '/');
+  const bin = atob(p); const out = new Uint8Array(bin.length);
+  for (let i = 0; i < bin.length; i++) out[i] = bin.charCodeAt(i);
+  return out;
+}
+async function pinBioRegister() {
+  const challenge = crypto.getRandomValues(new Uint8Array(32));
+  const uid = crypto.getRandomValues(new Uint8Array(16));
+  const cred = await navigator.credentials.create({ publicKey: {
+    challenge,
+    rp: { name: 'مصروفي', id: location.hostname },
+    user: { id: uid, name: 'masroufi-local', displayName: 'مصروفي' },
+    pubKeyCredParams: [{ type: 'public-key', alg: -7 }, { type: 'public-key', alg: -257 }],
+    authenticatorSelection: { authenticatorAttachment: 'platform', userVerification: 'required', residentKey: 'preferred' },
+    timeout: 60000,
+    attestation: 'none'
+  }});
+  return cred ? pinB64Url(cred.rawId) : null;
+}
+async function pinBioUnlock(cfg) {
+  if (!cfg || !cfg.bio) return false;
+  const cred = await navigator.credentials.get({ publicKey: {
+    challenge: crypto.getRandomValues(new Uint8Array(32)),
+    rpId: location.hostname,
+    allowCredentials: [{ type: 'public-key', id: pinFromB64Url(cfg.bio) }],
+    userVerification: 'required',
+    timeout: 60000
+  }});
+  return !!cred;
+}
 function vLock() {
+  const cfg = pinCfg() || {};
+  const bioBtn = cfg.bio ? `<button type="button" class="go ac" id="pinBioBtn" style="width:100%;margin-bottom:10px">افتح بالبصمة / الوش</button>` : '';
   return `<div class="card" style="margin:24px auto;max-width:420px"><h2>🔒 التطبيق مقفول</h2>
-    <p class="mut">اكتب الرقم السري اللي حددته.</p>
+    <p class="mut">اكتب الرقم السري اللي حددته${cfg.bio ? ' — أو افتح بالبصمة' : ''}.</p>
+    ${bioBtn}
     <div class="add" style="margin-top:0"><input id="pinInp" type="password" inputmode="numeric" maxlength="6" autocomplete="off" placeholder="••••"><button type="button" id="pinUnlockBtn">افتح</button></div>
     <div id="pinErr" class="mut" style="margin-top:8px"></div>
     <button type="button" class="btn-sec" id="pinForgotBtn" style="width:100%;margin-top:10px">نسيت الرقم؟</button>
     <div id="pinForgotWrap" hidden><button type="button" class="btn-sec" id="pinRecoverBtn" style="width:100%;margin-top:8px">افتح بحسابي (هيسجّل خروج ويدخل تاني)</button></div>
+    ${pinGraceOn() ? '<div class="mut" style="margin-top:10px;font-size:12px">بعد ما تفتح، التطبيق بيفضل مفتوح ٥ دقايق — وبعدها بيطلب الرقم تاني.</div>' : ''}
   </div>`;
 }
 function backupPayload(fam) {
@@ -5901,10 +5982,15 @@ function vMore(fam, p, P, items) {
   const pc = pinCfg();
   if (noticeContext()) h += `<section class="card" id="familyNoticeCard">${noticeCardContents()}</section>`;
   h += `<div class="card"><h2>🔒 قفل التطبيق</h2>
-    <div class="mut">${pc ? 'مقفول برقم سري — بيتطلب كل ما تفتح التطبيق.' : 'مفيش قفل. حدّد رقم من 4 لـ6 أرقام عشان محدش يفتح التطبيق غيرك.'}</div>
+    <div class="mut">${pc ? 'مقفول برقم سري — بيتطلب لما تفتح التطبيق' + (pinGraceOn() ? ' (وبيفضل مفتوح ٥ دقايق بعده).' : '.') : 'مفيش قفل. حدّد رقم من 4 لـ6 أرقام عشان محدش يفتح التطبيق غيرك.'}</div>
     <div class="add" style="margin-top:8px"><input id="pinNewInp" type="password" inputmode="numeric" maxlength="6" autocomplete="off" placeholder="${pc ? 'رقم جديد (4–6 أرقام)' : 'الرقم السري (4–6 أرقام)'}"><input id="pinConfirmInp" type="password" inputmode="numeric" maxlength="6" autocomplete="off" placeholder="كرّر الرقم"><button type="button" id="pinSaveBtn">${pc ? 'غيّر' : 'حفظ'}</button></div>
     <div class="mut" style="margin-top:8px;line-height:1.7">⚠️ الرقم ده قفل شاشة بس — مش بيشفّر بياناتك، ومفيش طريقة تسترجعه من جوه التطبيق لو نسيته. لو نسيته: سجّل خروج وادخل تاني بحسابك، بياناتك هتفضل زي ما هي على السحابة. في الوضع اللي من غير حساب، الرقم مش بيتشال غير بمسح بيانات الموقع.</div>
-    ${pc ? '<div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:8px"><button type="button" class="btn-sec" id="pinLockNowBtn">اقفل دلوقتي</button><button type="button" class="btn-sec" id="pinClearBtn">شيل القفل</button></div>' : ''}
+    ${pc ? `<label style="display:flex;align-items:center;gap:8px;margin-top:10px;cursor:pointer"><input type="checkbox" id="pinGraceChk" ${pinGraceOn() ? 'checked' : ''}><span>افضل مفتوح ٥ دقايق بعد ما أفتحه</span></label>
+    <div style="margin-top:10px;border-top:1px solid var(--line);padding-top:10px">
+      <div class="mut" style="line-height:1.7">${pc.bio ? '✅ الفتح بالبصمة / الوش مفعّل على الجهاز ده.' : 'تقدر تفتح بالبصمة أو الوش بدل الرقم — المفتاح بيتسجل على الجهاز ده بس ومش بيطلع منه.'}</div>
+      <div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:8px">${pc.bio ? '<button type="button" class="btn-sec" id="pinBioOffBtn">شيل البصمة</button>' : '<button type="button" class="btn-sec" id="pinBioOnBtn">فعّل البصمة / الوش</button>'}</div>
+    </div>
+    <div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:10px"><button type="button" class="btn-sec" id="pinLockNowBtn">اقفل دلوقتي</button><button type="button" class="btn-sec" id="pinClearBtn">شيل القفل</button></div>` : ''}
   </div>`;
   h += `<div class="card"><h2>💾 نسخة احتياطية</h2>
     <div class="mut">كل حاجة في ملف واحد على جهازك: ${num(bkTx.length, 0)} حركة · ${num((fam.debts || []).length, 0)} دين · ${num((savingsOf(fam).holdings || []).length, 0)} حيازة.</div>
@@ -8567,17 +8653,48 @@ document.addEventListener('click', async e => {
     await pinSet(v); render(false); toast('اتحفظ الرقم — التطبيق بقى مقفول بيه. لو نسيته: سجّل خروج وادخل تاني', 'ok');
   }
   else if (b.id === 'pinClearBtn') { pinClear(); render(false); toast('اتشال القفل', 'ok'); }
-  else if (b.id === 'pinLockNowBtn') { pinSession = false; render(false); }
+  else if (b.id === 'pinLockNowBtn') { pinSession = false; try { sessionStorage.removeItem(PIN_GRACE_KEY); } catch (_) {} render(false); }
   else if (b.id === 'pinUnlockBtn') {
     const cfg = pinCfg(); const inp = $('#pinInp'); const err = $('#pinErr');
     const v = (inp && inp.value || '').trim();
     const tries = Number(sessionStorage.getItem('masroufi_pin_tries') || '0');
     if (tries >= 5) { if (err) err.textContent = 'جرّبت كتير — اقفل الصفحة وافتحها تاني.'; return; }
-    const ok = cfg && v && (await pinHash(v, cfg.salt)) === cfg.hash;
-    if (ok) { pinSession = true; sessionStorage.removeItem('masroufi_pin_tries'); render(false); noticeConnect(); return; }
+    const ok = cfg && v && (await pinVerifyHash(cfg, v));
+    if (ok) { pinMarkUnlocked(); sessionStorage.removeItem('masroufi_pin_tries'); render(false); noticeConnect(); return; }
     sessionStorage.setItem('masroufi_pin_tries', String(tries + 1));
     if (err) err.textContent = 'الرقم غلط' + (tries + 1 >= 5 ? ' — جرّبت 5 مرات، اقفل الصفحة وافتحها تاني.' : '.');
     if (inp) inp.value = '';
+  }
+  else if (b.id === 'pinBioBtn') {
+    const cfg = pinCfg(); const err = $('#pinErr');
+    if (err) err.textContent = 'بيتحقق من البصمة…';
+    try {
+      const ok = await pinBioUnlock(cfg);
+      if (ok) { pinMarkUnlocked(); sessionStorage.removeItem('masroufi_pin_tries'); render(false); noticeConnect(); return; }
+      if (err) err.textContent = 'البصمة ماتقبلتش — اكتب الرقم.';
+    } catch (e) {
+      if (err) err.textContent = 'البصمة ماتعرفتش على الجهاز ده — اكتب الرقم.';
+    }
+  }
+  else if (b.id === 'pinGraceChk') {
+    try { localStorage.setItem(PIN_GRACE_ON_KEY, $('#pinGraceChk') && $('#pinGraceChk').checked ? '1' : '0'); } catch (_) {}
+    if (!pinGraceOn()) { try { sessionStorage.removeItem(PIN_GRACE_KEY); } catch (_) {} }
+    render(false); toast(pinGraceOn() ? 'التطبيق هيفضل مفتوح ٥ دقايق بعد الفتح' : 'التطبيق هيطلب الرقم كل ما تفتحه', 'ok');
+  }
+  else if (b.id === 'pinBioOnBtn') {
+    if (!pinBioSupported() || !(await pinBioPlatformOk())) { toast('الجهاز أو المتصفح ده مش بيدعم بصمة/وش — الرقم شغال عادي', 'err'); return; }
+    try {
+      const id = await pinBioRegister();
+      if (!id) { toast('ماتسجلتش بصمة — جرّب تاني', 'err'); return; }
+      const cfg = pinCfg() || {}; cfg.bio = id;
+      localStorage.setItem(PIN_KEY, JSON.stringify(cfg));
+      render(false); toast('اتفعلت البصمة — تقدر تفتح بيها بدل الرقم', 'ok');
+    } catch (e) { toast('ماتسجلتش بصمة — جرّب تاني أو كمّل بالرقم', 'err'); }
+  }
+  else if (b.id === 'pinBioOffBtn') {
+    const cfg = pinCfg() || {}; delete cfg.bio;
+    localStorage.setItem(PIN_KEY, JSON.stringify(cfg));
+    render(false); toast('اتشالت البصمة — الفتح بالرقم', 'ok');
   }
   else if (b.id === 'pinForgotBtn') {
     const err = $('#pinErr');
