@@ -60,25 +60,53 @@
 
   function lineText(l) { return segsText(l && l.segs); }
 
+  // بعض مولّدات الـPDF (زي كروم) بتخزّن العربي في صور الحروف المنفصلة وبترتيب الشاشة
+  // (من الشمال لليمين)، فالقراءة بتطلع مقلوبة: «ﺐﺗﺮﻣ نﺎﻴﺑ» بدل «بيان مرتب».
+  // بنصلّحها بس لما نشوف صور الحروف (U+FB50–FDFF / U+FE70–FEFF) — الورق اللي متخزّن
+  // بترتيب منطقي عادي (وورد) مالوش صور حروف، فمش بنلمسه.
+  function payrollVisualArabic(s) {
+    return /[\uFB50-\uFDFF\uFE70-\uFEFF]/.test(String(s || ''));
+  }
+  function payrollUnvisual(s) {
+    var t = String(s || '');
+    if (!/[\u0600-\u06FF\uFB50-\uFDFF\uFE70-\uFEFF]/.test(t)) return t;
+    // بنقلب السطر كله (حروف وأرقام) وبعدين بنرجّع الأرقام زي ما كانت،
+    // عشان «ﻻ» ترجع «لا» في مكانها الصح مش «ال».
+    var rev = t.split('').reverse().join('');
+    rev = rev.replace(/[0-9][0-9.,:\/-]*/g, function (m) { return m.split('').reverse().join(''); });
+    try { if (rev.normalize) rev = rev.normalize('NFKC'); } catch (_) {}
+    return rev.replace(/\s+/g, ' ').trim();
+  }
+  function payrollLabelText(l) {
+    var t = lineText(l);
+    return payrollVisualArabic(t) ? payrollUnvisual(t) : t;
+  }
+
   // بيفصل اسم البند عن المبلغ: المبلغ هو الرقم اللي على اليمين (أو آخر رقم في السطر)
   function payrollSplit(l, pageWidth) {
     var segs = (l && l.segs) ? l.segs.slice() : [];
     var rightEdge = (pageWidth || 595) * 0.5;
     var amtIdx = -1;
+    // المبلغ على يمين السطر — ده شكل الورقة الإنجليزي، وليه الأولوية
     for (var i = segs.length - 1; i >= 0; i--) {
       var t = payrollLatinDigits(segs[i].s).trim();
       if (t && PURE_NUM.test(t) && segs[i].x >= rightEdge) { amtIdx = i; break; }
     }
+    // ورقة عربي RTL: البند على اليمين والمبلغ على الشمال — أول رقم من الشمال هو المبلغ
     if (amtIdx < 0) {
-      var last = segs[segs.length - 1];
-      if (last && PURE_NUM.test(payrollLatinDigits(last.s).trim())) amtIdx = segs.length - 1;
+      for (var j = 0; j < segs.length; j++) {
+        var tj = payrollLatinDigits(segs[j].s).trim();
+        if (tj && PURE_NUM.test(tj)) { amtIdx = j; break; }
+      }
     }
     var amount = null, labelSegs = segs;
     if (amtIdx >= 0) {
       amount = payrollNum(segs[amtIdx].s);
       labelSegs = segs.filter(function (_, idx) { return idx !== amtIdx; });
     }
-    var label = segsText(labelSegs).replace(/\s*:\s*$/, '').replace(/^[:\s]+/, '').trim();
+    var rawLabel = segsText(labelSegs);
+    var label = (payrollVisualArabic(rawLabel) ? payrollUnvisual(rawLabel) : rawLabel)
+      .replace(/\s*:\s*$/, '').replace(/^[:\s]+/, '').trim();
     return { label: label, amount: amount };
   }
 
@@ -124,13 +152,33 @@
   var AR_MONTHS = { january:'يناير', february:'فبراير', march:'مارس', april:'أبريل', may:'مايو', june:'يونيو',
     july:'يوليو', august:'أغسطس', september:'سبتمبر', october:'أكتوبر', november:'نوفمبر', december:'ديسمبر' };
 
+  // أسماء الشهور بالعربي زي ما بتتكتب في بيان المرتب
+  var AR_MONTH_NUM = {
+    'يناير':1,'فبراير':2,'مارس':3,'ابريل':4,'أبريل':4,'مايو':5,'يونيو':6,'يونيه':6,
+    'يوليو':7,'يوليه':7,'اغسطس':8,'أغسطس':8,'سبتمبر':9,'اكتوبر':10,'أكتوبر':10,
+    'نوفمبر':11,'ديسمبر':12
+  };
+
   function payrollPeriod(text) {
-    var m = String(text || '').match(/([A-Za-z]+)\s+(\d{4})/);
-    if (!m) return null;
-    var idx = ['january','february','march','april','may','june','july','august','september','october','november','december'].indexOf(m[1].toLowerCase());
-    if (idx < 0) return null;
-    var mm = String(idx + 1); if (mm.length < 2) mm = '0' + mm;
-    return { key: m[2] + '-' + mm, label: AR_MONTHS[m[1].toLowerCase()] + ' ' + m[2], month: idx + 1, year: Number(m[2]) };
+    var t = String(text || '');
+    var m = t.match(/([A-Za-z]+)\s+(\d{4})/);
+    if (m) {
+      var idx = ['january','february','march','april','may','june','july','august','september','october','november','december'].indexOf(m[1].toLowerCase());
+      if (idx >= 0) {
+        var mm = String(idx + 1); if (mm.length < 2) mm = '0' + mm;
+        return { key: m[2] + '-' + mm, label: AR_MONTHS[m[1].toLowerCase()] + ' ' + m[2], month: idx + 1, year: Number(m[2]) };
+      }
+    }
+    var y = t.match(/\b(19|20)\d{2}\b/);
+    if (!y) return null;
+    for (var name in AR_MONTH_NUM) {
+      if (new RegExp('(^|\\s)' + name + '(\\s|$)').test(t)) {
+        var num = AR_MONTH_NUM[name];
+        var m2 = String(num); if (m2.length < 2) m2 = '0' + m2;
+        return { key: y[0] + '-' + m2, label: name + ' ' + y[0], month: num, year: Number(y[0]) };
+      }
+    }
+    return null;
   }
 
   // أسماء الإجماليات زي ما بتتكتب في إيصالات حقيقية (إنجليزي وعربي).
@@ -157,7 +205,7 @@
     var seenEarnings = false, seenDeductions = false;
 
     (lines || []).forEach(function (l) {
-      var text = lineText(l);
+      var text = payrollLabelText(l);
       if (!text) return;
       var low = text.toLowerCase();
 
@@ -165,6 +213,11 @@
         var per = payrollPeriod(text);
         if (per) rec.period = per;
         return;
+      }
+      // ورقة عربي من غير العنوان الإنجليزي: بنلقط الشهر والسنة من أول سطر فيهم
+      if (rec.period == null) {
+        var per2 = payrollPeriod(text);
+        if (per2) { rec.period = per2; return; }
       }
       if (low === 'earnings' || low === 'earning' || /^earnings\s*:?$/.test(low) || /^(الاستحقاقات|المستحقات)\s*:?$/.test(low)) { section = 'earnings'; seenEarnings = true; return; }
       if (low === 'deductions' || low === 'deduction' || /^deductions\s*:?$/.test(low) || /^(الخصومات|الخصم|المستقطعات)\s*:?$/.test(low)) { section = 'deductions'; seenDeductions = true; return; }
