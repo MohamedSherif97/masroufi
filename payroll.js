@@ -133,13 +133,19 @@
     return { key: m[2] + '-' + mm, label: AR_MONTHS[m[1].toLowerCase()] + ' ' + m[2], month: idx + 1, year: Number(m[2]) };
   }
 
+  // أسماء الإجماليات زي ما بتتكتب في إيصالات حقيقية (إنجليزي وعربي).
+  // الصافي أول واحد عن قصد: «Total Net Pay» لازم يتقرأ صافي، مش إجمالي.
+  // أي صيغة جديدة تتضاف هنا، مش في عينة الاختبار.
   var TOTALS = [
-    [/^total\s*earnings/i, 'totalEarnings'],
-    [/^total\s*deductions/i, 'totalDeductions'],
-    [/^net\s*salary/i, 'net'],
-    [/^advance\s*received/i, 'advance'],
-    [/^amount\s*due/i, 'amountDue']
+    [/^(net\b|total\s*net\b|take[\s-]*home|th\s+take\s*home|صافي|الصافي|المبلغ\s*الصافي)/i, 'net'],
+    [/^(total\s*(earnings|income|salary|gross)|gross\s*(salary|pay|earnings|income)\b|total\s*gross\b|إجمالي\s*(الاستحقاقات|الدخل|المرتب|الراتب|المستحقات)|اجمالي\s*(الاستحقاقات|الدخل|المرتب|الراتب)|مجموع\s*(الاستحقاقات|الدخل))/i, 'totalEarnings'],
+    [/^(total\s*deductions?\b|إجمالي\s*(الخصومات|الخصم)|اجمالي\s*(الخصومات|الخصم)|مجموع\s*(الخصومات|الخصم))/i, 'totalDeductions'],
+    [/^(advance\s*received|سلفة|سلفه)/i, 'advance'],
+    [/^(amount\s*due|المبلغ\s*المستحق)/i, 'amountDue']
   ];
+
+  // اسم شبيه بالصافي. لو ظهر جوه الخصومات أو الدخل يبقى القارئ مش متأكد، ولازم تحذير.
+  var NET_LIKE = /^(net\b|total\s*net\b|take[\s-]*home|th\s+take\s*home|صافي|الصافي|المبلغ\s*الصافي)/i;
 
   // القارئ نفسه: بياخد السطور ويرجّع شهر مرتب كامل
   function payrollParse(lines, pageWidth) {
@@ -160,8 +166,8 @@
         if (per) rec.period = per;
         return;
       }
-      if (low === 'earnings' || low === 'earning' || /^earnings\s*:?$/.test(low)) { section = 'earnings'; seenEarnings = true; return; }
-      if (low === 'deductions' || low === 'deduction' || /^deductions\s*:?$/.test(low)) { section = 'deductions'; seenDeductions = true; return; }
+      if (low === 'earnings' || low === 'earning' || /^earnings\s*:?$/.test(low) || /^(الاستحقاقات|المستحقات)\s*:?$/.test(low)) { section = 'earnings'; seenEarnings = true; return; }
+      if (low === 'deductions' || low === 'deduction' || /^deductions\s*:?$/.test(low) || /^(الخصومات|الخصم|المستقطعات)\s*:?$/.test(low)) { section = 'deductions'; seenDeductions = true; return; }
 
       var isTotal = false;
       for (var t = 0; t < TOTALS.length; t++) {
@@ -196,6 +202,22 @@
     if (!seenEarnings) rec.warnings.push('مفيش قسم Earnings في الورقة');
     if (!seenDeductions) rec.warnings.push('مفيش قسم Deductions في الورقة');
 
+    // شبكة أمان: بند اسمه شبيه بالصافي اتسجل بند عادي = القارئ مش عارف يقرا الورقة.
+    // لو الصافي نفسه لسه مش معروف، بناخده من البند ده بدل ما يسجّل خصم ويسكت.
+    var netLikeDed = rec.deductions.filter(function (x) { return NET_LIKE.test(String(x.name || '').trim()); });
+    var netLikeEarn = rec.earnings.filter(function (x) { return NET_LIKE.test(String(x.name || '').trim()); });
+    if (netLikeDed.length) {
+      if (rec.totals.net == null) {
+        var promoted = Math.round(netLikeDed.reduce(function (a, x) { return a + x.amount; }, 0) * 100) / 100;
+        rec.totals.net = promoted;
+        rec.deductions = rec.deductions.filter(function (x) { return netLikeDed.indexOf(x) < 0; });
+        rec.warnings.push('البند «' + netLikeDed[0].name + '» في الخصومات شكله صافي المرتب مش خصم، فاتقرأ كصافي (' + promoted + '). راجع الورقة.');
+      } else {
+        rec.warnings.push('البند «' + netLikeDed[0].name + '» في الخصومات شكله صافي المرتب مش خصم — راجع الورقة.');
+      }
+    }
+    if (netLikeEarn.length) rec.warnings.push('البند «' + netLikeEarn[0].name + '» في الدخل شكله صافي المرتب مش دخل — راجع الورقة.');
+
     rec.keptEarnings = rec.earnings.length;
     rec.keptDeductions = rec.deductions.length;
 
@@ -212,6 +234,10 @@
       rec.warnings.push('مجموع الخصومات (' + sumD + ') مش مطابق للمطبوع (' + rec.totals.totalDeductions + ')');
     if (Math.abs((rec.totals.totalEarnings - rec.totals.totalDeductions) - rec.totals.net) > 0.05)
       rec.warnings.push('الصافي مش مطابق: الإجمالي ناقص الخصومات = ' + (Math.round((rec.totals.totalEarnings - rec.totals.totalDeductions) * 100) / 100));
+
+    // صافي صفر أو سالب: مفيش دخل هيتسجل، فلازم يبان للمستخدم إن ده مش طبيعي
+    if (!(Number(rec.totals.net) > 0))
+      rec.warnings.push('الصافي طلع ' + rec.totals.net + ' (مش موجب) — مفيش دخل هيتسجل، راجع الورقة قبل ما تحفظ.');
 
     return rec;
   }
