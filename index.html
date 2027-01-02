@@ -3206,7 +3206,7 @@ function vSum(fam, p, P, items) {
     }
   }
   if (!state.carryNoticeOk) {
-    h += `<div class="card" id="carryNotice" style="border:1px solid #CBD5E1"><div class="mut" style="line-height:1.8">ℹ️ الحسبة بقت بترحّل العجز بين الفترات، فأرقام الفترة الحالية اتظبطت.</div><button type="button" class="btn-sec" data-carry-notice-ok="1" style="margin-top:8px">تمام</button></div>`;
+    h += `<div class="card" id="carryNotice" style="border:1px solid #CBD5E1"><div class="mut" style="line-height:1.8">ℹ️ الحسبة بقت بترحّل العجز بين الفترات. أرقام الفترة الحالية — وبعض الفترات اللي فاتت — اتظبطت.</div><button type="button" class="btn-sec" data-carry-notice-ok="1" style="margin-top:8px">تمام</button></div>`;
   }
   h += vDebtsCard(fam);
   h += vCommitments(fam, p, P, items);
