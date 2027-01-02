@@ -67,21 +67,27 @@
   function payrollVisualArabic(s) {
     return /[\uFB50-\uFDFF\uFE70-\uFEFF]/.test(String(s || ''));
   }
-  function payrollUnvisual(s) {
-    var t = String(s || '');
-    if (!/[\u0600-\u06FF\uFB50-\uFDFF\uFE70-\uFEFF]/.test(t)) return t;
-    // بنقلب السطر كله (حروف وأرقام) وبعدين بنرجّع الأرقام زي ما كانت،
-    // عشان «ﻻ» ترجع «لا» في مكانها الصح مش «ال».
-    var rev = t.split('').reverse().join('');
-    rev = rev.replace(/[0-9][0-9.,:\/-]*/g, function (m) { return m.split('').reverse().join(''); });
-    try { if (rev.normalize) rev = rev.normalize('NFKC'); } catch (_) {}
-    return rev.replace(/\s+/g, ' ').trim();
+  // بنقلب ترتيب المقاطع (مش حروف جوّه المقطع): كروم بيكتب المسافة بين الكلمتين
+  // جوّه مقطع واحد، فقلب الحروف كان بيبدّل الحرفين اللي حوالين المسافة ويطلّع
+  // «التأميناا تلاجتماعية». بقلب ترتيب المقاطع بس، المقطع بيفضل زي ما هو.
+  function payrollUnvisualSegs(segs) {
+    // بنحوّل السطر لتوكنات: كل مقطع توكن، والمسافة اللي بين المقاطع توكن لوحدها،
+    // وبعدين بنقلب ترتيب التوكنات بس — فالمسافات تفضل في مكانها الصح.
+    var toks = [], prev = null;
+    (segs || []).forEach(function (sg) {
+      if (prev && (sg.x - (prev.x + (prev.w || 0))) > 1.2) toks.push(' ');
+      toks.push(sg.s);
+      prev = sg;
+    });
+    var t = toks.reverse().join('');
+    try { if (t.normalize) t = t.normalize('NFKC'); } catch (_) {}
+    return t.replace(/\s+/g, ' ').trim();
   }
   function payrollLabelText(l) {
-    var t = lineText(l);
-    return payrollVisualArabic(t) ? payrollUnvisual(t) : t;
+    var segs = (l && l.segs) || [];
+    var t = segsText(segs);
+    return payrollVisualArabic(t) ? payrollUnvisualSegs(segs) : t;
   }
-
   // بيفصل اسم البند عن المبلغ: المبلغ هو الرقم اللي على اليمين (أو آخر رقم في السطر)
   function payrollSplit(l, pageWidth) {
     var segs = (l && l.segs) ? l.segs.slice() : [];
@@ -105,7 +111,7 @@
       labelSegs = segs.filter(function (_, idx) { return idx !== amtIdx; });
     }
     var rawLabel = segsText(labelSegs);
-    var label = (payrollVisualArabic(rawLabel) ? payrollUnvisual(rawLabel) : rawLabel)
+    var label = (payrollVisualArabic(rawLabel) ? payrollUnvisualSegs(labelSegs) : rawLabel)
       .replace(/\s*:\s*$/, '').replace(/^[:\s]+/, '').trim();
     return { label: label, amount: amount };
   }
