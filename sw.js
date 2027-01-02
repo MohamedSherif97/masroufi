@@ -1,4 +1,4 @@
-const CACHE_NAME = 'masroufi-cache-v272';
+const CACHE_NAME = 'masroufi-cache-v273';
 const CACHE_PREFIX = 'masroufi-cache-';
 // الملفين الوحيدين اللي بيتحفظوا وقت الاستخدام — بالاسم الصريح. أي حاجة تانية (API، صفحة، مستند، صورة) مش بتتحفظ.
 // المسار الكامل جوه موقع النشر، مش نهاية الاسم: /masroufi/pdf.min.js أيوه، /masroufi/uploads/secret/pdf.min.js لأ.
