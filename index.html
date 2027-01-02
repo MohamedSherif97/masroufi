@@ -947,7 +947,7 @@ const ADMIN_WA = '201211464380';
 const SUB_PRICE_P = 5000;
 const SUB_TRIAL_DAYS = 14;
 // رقم الإصدار الظاهر في الإعدادات — بيتغير مع كل نشرة (قاعدة محمد: الإصدار لازم يبان في الشاشة)
-const APP_VERSION = 'v268';
+const APP_VERSION = 'v269';
 const APP_URL = 'https://mohamedsherif97.github.io/masroufi/';
 // تنبيهات الميزانية مقفولة مؤقتًا بقرار ٢٢ ديسمبر ٢٠٢٦: أرقامها مضخمة لحد ما مشكلة
 // الفترات تتظبط (كل التاريخ بيتحسب على إنه الشهر الحالي). الرجوع بسطر واحد: خليها true.
@@ -995,7 +995,7 @@ const WRITE_DATA_KEYS = [
   'paid', 'paidYes', 'unpaid', 'del', 'delBudget', 'delDebt', 'delGoal', 'delHolding', 'raiseBudget',
   'invOk', 'invNo', 'remove', 'saveMem', 'toggleMem', 'setPurpose', 'purposeHolding',
   'resumeRec', 'pauseRec', 'endRec', 'delRec', 'clearRecDate', 'confirmRec', 'payDebt', 'payDebtGo',
-  'addSave', 'addSaveGo', 'delDraft', 'archCat', 'editMem', 'editRec', 'activate', 'gencode'
+  'addSave', 'addSaveGo', 'delDraft', 'archCat', 'editMem', 'editRec', 'activate', 'gencode', 'deficitAck', 'carryNoticeOk'
 ];
 function isWriteAction(b, d) {
   if (b && b.id && WRITE_BTN_IDS.has(b.id)) return true;
@@ -2231,7 +2231,7 @@ function periodLedger(fam) {
     const items = itemsInPeriod(fam, p);
     const incP = items.filter(t => t.type === 'in').reduce((a, t) => a + (t.amountP || 0), 0);
     const outP = items.filter(t => t.type === 'out').reduce((a, t) => a + (t.amountP || 0), 0);
-    if (p.sal) { live = true; outstandingP = 0; }   // أول مرتب: من هنا بس العجز بيترحّل
+    if (p.sal && !live) { live = true; outstandingP = 0; }   // التصفير عند أول مرتب بس — بعد كده العجز بيترحّل للفترة الجاية
     const carryP = live ? Math.min(outstandingP, incP) : 0;
     // قاعدة محمد: «اللي عدّى عدّى» — الفترات المقفولة أرقامها متتحركش أبدًا.
     // السلفة بتتحسب بالفترة المفتوحة بس (اللي بتستلم فيها أو تسلّف فيها دلوقتي).
@@ -3024,6 +3024,25 @@ function payrollDeductionsCardHtml(fam) {
       + `</div>`;
   } catch (_) { return ''; }
 }
+// عجز مرحّل: لو الفترة دي بتبدأ بعجز من اللي فاتت والمدخرات مش مكفية، بنسأله — مش بنقرر عنه ولا بنخفيه
+function vDeficitCard(fam) {
+  try {
+    const lg = periodLedger(fam);
+    const cur = lg[0];
+    if (!cur || !(cur.carryP > 0)) return '';
+    const key = cur.p.f;
+    const savP = savingsTotals(fam).totalP;
+    if (savP >= cur.carryP) return '';           // المدخرات مكفية — الرسالة العادية بتقولها
+    state.deficitAck = state.deficitAck || {};
+    if (state.deficitAck[key]) return '';
+    return `<div class="card" id="deficitCard" style="border:2px solid #F59E0B"><h2>⚠️ عجز مرحّل من الفترة اللي فاتت</h2>` +
+      `<div class="mut" style="line-height:1.9">الفترة دي بدأت بعجز <b style="font-size:15px">${fmtExact(cur.carryP)}</b> ج.م من اللي فات، ومدخراتك ${fmtExact(savP)} ج.م — مش مكفية تغطيه.<br>الرقم الكبير تحت محسوب بعد العجز ده، مش من غيره.</div>` +
+      `<div class="row" style="margin-top:10px;gap:6px;flex-wrap:wrap">` +
+      `<button type="button" class="btn-sec" id="deficitSavBtn">شوف المدخرات</button>` +
+      `<button type="button" class="btn-ok" data-deficit-ack="${esc(key)}">تمام، هظبط مصاريفي</button>` +
+      `</div></div>`;
+  } catch (_) { return ''; }
+}
 function vCommitments(fam, p, P, items) {
   const c = commitmentsCalc(fam, p);
   const rows = c.rows, totalP = c.totalP;
@@ -3186,8 +3205,12 @@ function vSum(fam, p, P, items) {
       h += `<div class="alert-banner" style="display:flex;align-items:center;gap:10px;flex-wrap:wrap"><span>⏳ فاضل ${daysCountAr(dLeft)} في تجربتك المجانية — اشترك عشان تكمّل تضيف وتعدّل.</span><button type="button" class="btn-ok" id="goSubscribeBtn" style="margin-inline-start:auto">اشترك بـ${subPriceTxt()}</button></div>`;
     }
   }
+  if (!state.carryNoticeOk) {
+    h += `<div class="card" id="carryNotice" style="border:1px solid #CBD5E1"><div class="mut" style="line-height:1.8">ℹ️ الحسبة بقت بترحّل العجز بين الفترات. أرقام الفترة الحالية — وبعض الفترات اللي فاتت — اتظبطت.</div><button type="button" class="btn-sec" data-carry-notice-ok="1" style="margin-top:8px">تمام</button></div>`;
+  }
   h += vDebtsCard(fam);
   h += vCommitments(fam, p, P, items);
+  h += vDeficitCard(fam);
 
   if (!outs.length) return h + `<div class="card empty">لسه مفيش مصروفات في الفترة دي.<br>دوس على <b>+</b> تحت وسجّل أول مصروف أو مرتب 👇</div>`;
 
@@ -8739,6 +8762,16 @@ document.addEventListener('click', async e => {
     await writeRecurring('delete', null, [['id', r.id], ['family_id', fam.id]], 'المسح اتحفظ على الموبايل وهيتنفذ لما النت يرجع');
   }
   else if (d.confirmRec) { recConfirmId = d.confirmRec; render(false); setTimeout(() => { const el = document.getElementById('rc-amt'); if (el) el.scrollIntoView({ block: 'center' }); }, 60); }
+  else if (d.deficitAck) {
+    state.deficitAck = state.deficitAck || {};
+    state.deficitAck[d.deficitAck] = true;
+    saveCache(); render(false);
+    toast('تمام — العجز فضل محسوب في الرقم الكبير', 'ok');
+  }
+  else if (d.carryNoticeOk) {
+    state.carryNoticeOk = true;
+    saveCache(); render(false);
+  }
   else if (b.id === 'rc-cancel') { recConfirmId = null; render(false); }
   else if (b.id === 'rc-yes') { await recConfirmAction('pay'); }
   else if (b.id === 'rc-skip') { await recConfirmAction('skip'); }
