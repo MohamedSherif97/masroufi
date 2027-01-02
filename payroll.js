@@ -145,7 +145,7 @@
   ];
 
   // اسم شبيه بالصافي. لو ظهر جوه الخصومات أو الدخل يبقى القارئ مش متأكد، ولازم تحذير.
-  var NET_LIKE = /^(net\b|total\s*net\b|take[\s-]*home|th\s+take\s*home|صافي|الصافي|المبلغ\s*الصافي)/i;
+  var NET_LIKE = /(^|\s)(net|take[\s-]*home|th\s+take\s*home|صافي|الصافي)(\s|$)/i;
 
   // القارئ نفسه: بياخد السطور ويرجّع شهر مرتب كامل
   function payrollParse(lines, pageWidth) {
