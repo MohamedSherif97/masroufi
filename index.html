@@ -2532,7 +2532,7 @@ function vLock() {
     <div id="pinErr" class="mut" style="margin-top:8px"></div>
     <button type="button" class="btn-sec" id="pinForgotBtn" style="width:100%;margin-top:10px">نسيت الرقم؟</button>
     <div id="pinForgotWrap" hidden><button type="button" class="btn-sec" id="pinRecoverBtn" style="width:100%;margin-top:8px">افتح بحسابي (هيسجّل خروج ويدخل تاني)</button></div>
-    ${pinGraceOn() ? '<div class="mut" style="margin-top:10px;font-size:12px">بعد ما تفتح، التطبيق بيفضل مفتوح ٥ دقايق — وبعدها بيطلب الرقم تاني.</div>' : ''}
+    ${pinGraceOn() ? '<div class="mut" style="margin-top:10px;font-size:12px">بعد ما تفتح، التطبيق بيفضل مفتوح 5 دقايق — وبعدها بيطلب الرقم تاني.</div>' : ''}
   </div>`;
 }
 function backupPayload(fam) {
@@ -5982,10 +5982,10 @@ function vMore(fam, p, P, items) {
   const pc = pinCfg();
   if (noticeContext()) h += `<section class="card" id="familyNoticeCard">${noticeCardContents()}</section>`;
   h += `<div class="card"><h2>🔒 قفل التطبيق</h2>
-    <div class="mut">${pc ? 'مقفول برقم سري — بيتطلب لما تفتح التطبيق' + (pinGraceOn() ? ' (وبيفضل مفتوح ٥ دقايق بعده).' : '.') : 'مفيش قفل. حدّد رقم من 4 لـ6 أرقام عشان محدش يفتح التطبيق غيرك.'}</div>
+    <div class="mut">${pc ? 'مقفول برقم سري — بيتطلب لما تفتح التطبيق' + (pinGraceOn() ? ' (وبيفضل مفتوح 5 دقايق بعده).' : '.') : 'مفيش قفل. حدّد رقم من 4 لـ6 أرقام عشان محدش يفتح التطبيق غيرك.'}</div>
     <div class="add" style="margin-top:8px"><input id="pinNewInp" type="password" inputmode="numeric" maxlength="6" autocomplete="off" placeholder="${pc ? 'رقم جديد (4–6 أرقام)' : 'الرقم السري (4–6 أرقام)'}"><input id="pinConfirmInp" type="password" inputmode="numeric" maxlength="6" autocomplete="off" placeholder="كرّر الرقم"><button type="button" id="pinSaveBtn">${pc ? 'غيّر' : 'حفظ'}</button></div>
     <div class="mut" style="margin-top:8px;line-height:1.7">⚠️ الرقم ده قفل شاشة بس — مش بيشفّر بياناتك، ومفيش طريقة تسترجعه من جوه التطبيق لو نسيته. لو نسيته: سجّل خروج وادخل تاني بحسابك، بياناتك هتفضل زي ما هي على السحابة. في الوضع اللي من غير حساب، الرقم مش بيتشال غير بمسح بيانات الموقع.</div>
-    ${pc ? `<label style="display:flex;align-items:center;gap:8px;margin-top:10px;cursor:pointer"><input type="checkbox" id="pinGraceChk" ${pinGraceOn() ? 'checked' : ''}><span>افضل مفتوح ٥ دقايق بعد ما أفتحه</span></label>
+    ${pc ? `<button type="button" class="btn-sec" id="pinGraceBtn" style="margin-top:10px;width:100%">${pinGraceOn() ? '✅ افضل مفتوح 5 دقايق بعد الفتح — شيلها' : '⭕ بيطلب الرقم كل فتح — خلّيه يفضل مفتوح 5 دقايق'}</button>
     <div style="margin-top:10px;border-top:1px solid var(--line);padding-top:10px">
       <div class="mut" style="line-height:1.7">${pc.bio ? '✅ الفتح بالبصمة / الوش مفعّل على الجهاز ده.' : 'تقدر تفتح بالبصمة أو الوش بدل الرقم — المفتاح بيتسجل على الجهاز ده بس ومش بيطلع منه.'}</div>
       <div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:8px">${pc.bio ? '<button type="button" class="btn-sec" id="pinBioOffBtn">شيل البصمة</button>' : '<button type="button" class="btn-sec" id="pinBioOnBtn">فعّل البصمة / الوش</button>'}</div>
@@ -8676,10 +8676,11 @@ document.addEventListener('click', async e => {
       if (err) err.textContent = 'البصمة ماتعرفتش على الجهاز ده — اكتب الرقم.';
     }
   }
-  else if (b.id === 'pinGraceChk') {
-    try { localStorage.setItem(PIN_GRACE_ON_KEY, $('#pinGraceChk') && $('#pinGraceChk').checked ? '1' : '0'); } catch (_) {}
+  else if (b.id === 'pinGraceBtn') {
+    try { localStorage.setItem(PIN_GRACE_ON_KEY, pinGraceOn() ? '0' : '1'); } catch (_) {}
     if (!pinGraceOn()) { try { sessionStorage.removeItem(PIN_GRACE_KEY); } catch (_) {} }
-    render(false); toast(pinGraceOn() ? 'التطبيق هيفضل مفتوح ٥ دقايق بعد الفتح' : 'التطبيق هيطلب الرقم كل ما تفتحه', 'ok');
+    else if (pinSession) { try { sessionStorage.setItem(PIN_GRACE_KEY, String(Date.now() + PIN_GRACE_MS)); } catch (_) {} }
+    render(false); toast(pinGraceOn() ? 'التطبيق هيفضل مفتوح 5 دقايق بعد الفتح' : 'التطبيق هيطلب الرقم كل ما تفتحه', 'ok');
   }
   else if (b.id === 'pinBioOnBtn') {
     if (!pinBioSupported() || !(await pinBioPlatformOk())) { toast('الجهاز أو المتصفح ده مش بيدعم بصمة/وش — الرقم شغال عادي', 'err'); return; }
